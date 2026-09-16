@@ -47,6 +47,49 @@ make lint
 make compose-check
 ```
 
+## MBOX ingestion
+
+The ingestion command reads Gmail Takeout archives without modifying them. It
+creates privacy-reduced JSON Lines staging records and a provenance manifest
+containing source/output checksums, parser version, parameters and record
+counts. Both outputs remain local under the ignored `data/staging/` zone.
+
+Inspect aggregate headers without reading complete bodies or displaying email
+subjects:
+
+```bash
+make inspect-mbox MBOX="/absolute/path/to/job-alerts.mbox"
+```
+
+Begin with a small extraction and review its warnings and staging records:
+
+```bash
+make extract-mbox MBOX="/absolute/path/to/job-alerts.mbox" LIMIT=20
+```
+
+When the sample is satisfactory, omit `LIMIT` to process the complete archive.
+The staging schema represents one email alert per record.
+
+Transform valid alerts into vacancy candidates:
+
+```bash
+make split-vacancies
+```
+
+This produces three ignored local datasets:
+
+- `data/processed/vacancy_candidates.jsonl` contains vacancy-level candidate
+  records with source provenance, deterministic keys and split confidence.
+- `data/staging/quarantined_email_alerts.jsonl` contains source references and
+  recovery actions for truncated, unreadable or invalid records. Quarantined
+  records do not enter vacancy statistics.
+- `data/processed/vacancy_review_issues.jsonl` identifies ambiguous candidates
+  requiring review before canonical publication.
+
+The splitter is intentionally conservative. Explicit numbered or labelled job
+headings can produce multiple candidates; otherwise it emits one low-confidence
+fallback and a review issue instead of inventing vacancy boundaries.
+
 ## Data privacy
 
 Raw email archives, CVs, extracted personal information, generated datasets and
