@@ -1,0 +1,28 @@
+name: temporal-skills-engine-test
+
+services:
+  db-test:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: skillgap_test
+      POSTGRES_USER: skillgap_test
+      POSTGRES_PASSWORD: skillgap_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skillgap_test -d skillgap_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  backend-test:
+    build:
+      context: ./backend
+      target: development
+    environment:
+      ENVIRONMENT: test
+      DATABASE_URL: postgresql+psycopg://skillgap_test:skillgap_test@db-test:5432/skillgap_test
+    command: uv run pytest
+    depends_on:
+      db-test:
+        condition: service_healthy

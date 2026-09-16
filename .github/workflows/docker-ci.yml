@@ -1,0 +1,41 @@
+name: Docker CI
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "compose*.yaml"
+      - ".dockerignore"
+      - ".github/workflows/docker-ci.yml"
+  push:
+    branches: [main, development]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "compose*.yaml"
+      - ".dockerignore"
+      - ".github/workflows/docker-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate development Compose configuration
+        run: docker compose --env-file .env.example config --quiet
+
+      - name: Validate test Compose configuration
+        run: docker compose -f compose.test.yaml config --quiet
+
+      - name: Validate production Compose configuration
+        run: docker compose --env-file .env.example -f compose.production.yaml config --quiet
+
+      - name: Build development images
+        run: docker compose --env-file .env.example build

@@ -1,0 +1,43 @@
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Frontend
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Private and generated data
+*.mbox
+*.mbx
+data/raw/*
+data/staging/*
+data/processed/*
+data/annotations/*
+!data/**/.gitkeep
+!data/**/README.md
+
+# Generated model artifacts
+models/artifacts/
+*.joblib
+*.pkl
+*.pt
+*.onnx
+
+# Local tooling and operating-system files
+.DS_Store
+.idea/
+.vscode/
+*.log
+backups/
