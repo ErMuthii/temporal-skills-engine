@@ -18,8 +18,11 @@ parser version and record counts in a manifest. Never commit personal data.
 The email pipeline uses versioned JSONL contracts:
 
 - `email-alert/v1`: one privacy-reduced source email with provenance.
-- `vacancy-candidate/v1`: one proposed vacancy segment, not yet a canonical
-  demand observation.
+- `vacancy-candidate/v2`: one proposed vacancy segment with inclusive source
+  line numbers, not yet a canonical demand observation.
 - `quarantine-record/v1`: an excluded source reference and recovery action.
 - `review-issue/v1`: an ambiguity that must be resolved or sampled during
   quality evaluation.
+
+Human labels follow `alert-annotation/v1`; see
+`data/annotations/README.md` for the review rubric and evaluation workflow.

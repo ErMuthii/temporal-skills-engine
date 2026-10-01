@@ -30,13 +30,15 @@ class VacancyCandidate(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    schema_version: Literal["vacancy-candidate/v1"] = "vacancy-candidate/v1"
+    schema_version: Literal["vacancy-candidate/v2"] = "vacancy-candidate/v2"
     candidate_key: str
     source_message_key: str
     source_message_index: int
     source_sent_at: str | None
     source_subject: str
     vacancy_ordinal: int = Field(ge=1)
+    source_start_line: int = Field(ge=1)
+    source_end_line: int = Field(ge=1)
     title_candidate: str | None
     description_text: str
     source_links: list[str]

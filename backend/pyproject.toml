@@ -15,6 +15,7 @@ dependencies = [
 
 [project.scripts]
 skillgap-ingest = "skillgap.ingestion.cli:main"
+skillgap-annotate = "skillgap.annotation.cli:main"
 
 [dependency-groups]
 dev = [

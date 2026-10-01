@@ -51,6 +51,9 @@ The analyst will present evidence to business stakeholders.
     assert result.candidates[1].title_candidate == "Data Analyst"
     assert result.candidates[0].source_message_key == alert.message_key
     assert result.candidates[1].vacancy_ordinal == 2
+    assert result.candidates[0].source_start_line == 1
+    assert result.candidates[0].source_end_line == 6
+    assert result.candidates[1].source_start_line == 7
     assert not result.used_fallback
 
 
@@ -85,6 +88,55 @@ def test_fallback_candidate_creates_a_review_issue() -> None:
     assert result.candidates[0].title_candidate == "Cloud Engineer"
     assert result.review_issues[0].candidate_key == result.candidates[0].candidate_key
     assert "no_explicit_vacancy_boundary" in result.review_issues[0].reason_codes
+
+
+def test_starred_company_and_role_pairs_split_without_promoting_section_headings() -> None:
+    alert = staged_alert(
+        """Weekly opportunities
+
+*Acme Labs*
+*Backend Developer*
+Build APIs in Python.
+*Requirements*
+Experience with PostgreSQL.
+
+> *Mosaic Data*
+> *Data Analyst*
+Work with SQL and reporting.
+*How to Apply*
+Send an application before Friday.
+"""
+    )
+
+    result = split_alert(alert)
+
+    assert [row.title_candidate for row in result.candidates] == [
+        "Backend Developer",
+        "Data Analyst",
+    ]
+    assert [row.source_start_line for row in result.candidates] == [3, 9]
+    assert [row.source_end_line for row in result.candidates] == [8, 13]
+    assert all(row.split_method == "starred_company_role" for row in result.candidates)
+    assert all(row.requires_review for row in result.candidates)
+    assert "heuristic_company_role_boundary" in result.review_issues[0].reason_codes
+
+
+def test_starred_section_headings_without_company_role_pair_stay_fallback() -> None:
+    alert = staged_alert(
+        """*Requirements*
+*Bachelor's degree*
+Two years of experience.
+
+*How to Apply*
+*Submit your CV*
+Use the application portal.
+"""
+    )
+
+    result = split_alert(alert)
+
+    assert len(result.candidates) == 1
+    assert result.candidates[0].split_method == "single_alert_fallback"
 
 
 def test_file_pipeline_quarantines_truncated_and_invalid_records(tmp_path: Path) -> None:

@@ -15,7 +15,7 @@ from skillgap.ingestion.manifest import sha256_file, utc_now
 from skillgap.preprocessing.models import QuarantineRecord, StagedEmailAlertInput
 from skillgap.preprocessing.vacancy_splitter import split_alert
 
-PROCESSOR_VERSION = "0.1.0"
+PROCESSOR_VERSION = "0.3.0"
 
 
 class _AtomicJsonlWriter:

@@ -29,6 +29,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-skillgap}:${POSTGRES_PASSWORD:-change-me-for-local-development}@db:5432/${POSTGRES_DB:-skillgap}
       CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-5173}"]'
+      ANNOTATION_REVIEW_ENABLED: "false"
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     volumes:
@@ -55,6 +56,8 @@ services:
     restart: unless-stopped
     environment:
       VITE_API_URL: /api/v1
+      VITE_API_PROXY_TARGET: http://backend:8000
+    command: ["pnpm", "exec", "vite", "--host", "0.0.0.0"]
     ports:
       - "${FRONTEND_PORT:-5173}:5173"
     volumes:

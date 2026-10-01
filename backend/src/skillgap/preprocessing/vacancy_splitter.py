@@ -21,6 +21,8 @@ LABELLED_HEADING_PATTERN = re.compile(
     re.IGNORECASE,
 )
 MARKUP_PATTERN = re.compile(r"^[*_#\s]+|[*_#\s]+$")
+STARRED_LINE_PATTERN = re.compile(r"^\s*(?:>\s*)?(\*{1,2})([^*\n]+)\1\s*$")
+INLINE_URL_PATTERN = re.compile(r"<https?://[^>]+>", re.IGNORECASE)
 
 SECTION_LABELS = {
     "about us",
@@ -34,6 +36,10 @@ SECTION_LABELS = {
     "requirements",
     "responsibilities",
     "skills",
+    "minimum qualifications",
+    "required qualifications",
+    "job requirements",
+    "apply now",
 }
 REQUIREMENT_TERMS = {
     "ability to",
@@ -132,6 +138,41 @@ def _find_headings(lines: list[str]) -> list[Heading]:
     return headings
 
 
+def _starred_text(line: str) -> str | None:
+    match = STARRED_LINE_PATTERN.match(line)
+    if match is None:
+        return None
+    return re.sub(r"\s+", " ", INLINE_URL_PATTERN.sub("", match.group(2))).strip(" :-–—\t")
+
+
+def _find_company_role_headings(lines: list[str]) -> list[Heading]:
+    """Find a blank-line-delimited starred company followed by a starred role.
+
+    This is a deliberately narrow digest-format rule. A lone bold line, or a
+    bold requirement heading, is not enough evidence for a new vacancy.
+    """
+
+    headings: list[Heading] = []
+    for index, line in enumerate(lines):
+        company = _starred_text(line)
+        if company is None or not 2 <= len(company) <= 140:
+            continue
+        if company.casefold().rstrip(":") in SECTION_LABELS:
+            continue
+        if index > 0 and lines[index - 1].strip():
+            continue
+        for title_index in range(index + 1, min(index + 4, len(lines))):
+            if not lines[title_index].strip():
+                break
+            title = _starred_text(lines[title_index])
+            if title is None:
+                continue
+            if _looks_like_title(title, lines=lines, line_index=title_index):
+                headings.append(Heading(index, title, "starred_company_role"))
+                break
+    return headings
+
+
 def _subject_title(subject: str) -> str | None:
     cleaned = re.sub(r"^(?:re|fw|fwd)\s*:\s*", "", subject, flags=re.IGNORECASE).strip()
     if not cleaned or len(cleaned) > 160:
@@ -152,6 +193,8 @@ def _candidate(
     alert: StagedEmailAlertInput,
     *,
     ordinal: int,
+    start_line: int,
+    end_line: int,
     title: str | None,
     description: str,
     method: str,
@@ -176,6 +219,7 @@ def _candidate(
         "no_title_candidate",
         "short_candidate_text",
         "single_explicit_boundary",
+        "heuristic_company_role_boundary",
     }
     requires_review = bool(review_reasons.intersection(warnings)) or base_confidence < 0.7
 
@@ -186,6 +230,8 @@ def _candidate(
         source_sent_at=alert.sent_at,
         source_subject=alert.subject,
         vacancy_ordinal=ordinal,
+        source_start_line=start_line,
+        source_end_line=end_line,
         title_candidate=title,
         description_text=description,
         source_links=alert.links,
@@ -207,6 +253,7 @@ def _review_issue(candidate: VacancyCandidate) -> ReviewIssue:
             "no_title_candidate",
             "short_candidate_text",
             "single_explicit_boundary",
+            "heuristic_company_role_boundary",
         }
     ]
     issue_source = f"{candidate.candidate_key}|{'|'.join(reasons)}"
@@ -223,12 +270,16 @@ def split_alert(alert: StagedEmailAlertInput) -> SplitAlertResult:
 
     lines = alert.text.splitlines()
     headings = _find_headings(lines)
+    if not headings:
+        headings = _find_company_role_headings(lines)
     candidates: list[VacancyCandidate] = []
 
     if not headings:
         candidate = _candidate(
             alert,
             ordinal=1,
+            start_line=1,
+            end_line=max(1, len(lines)),
             title=_subject_title(alert.subject),
             description=alert.text,
             method="single_alert_fallback",
@@ -239,17 +290,33 @@ def split_alert(alert: StagedEmailAlertInput) -> SplitAlertResult:
         used_fallback = True
     else:
         for ordinal, heading in enumerate(headings, start=1):
-            start = 0 if ordinal == 1 else heading.line_index
+            start = (
+                heading.line_index
+                if heading.method == "starred_company_role"
+                else 0
+                if ordinal == 1
+                else heading.line_index
+            )
             end = headings[ordinal].line_index if ordinal < len(headings) else len(lines)
             warnings = ["single_explicit_boundary"] if len(headings) == 1 else []
+            if heading.method == "starred_company_role":
+                warnings.append("heuristic_company_role_boundary")
             candidates.append(
                 _candidate(
                     alert,
                     ordinal=ordinal,
+                    start_line=start + 1,
+                    end_line=max(start + 1, end),
                     title=heading.title,
                     description=_normalise_segment(lines[start:end]),
                     method=heading.method,
-                    base_confidence=0.65 if len(headings) == 1 else 0.8,
+                    base_confidence=(
+                        0.6
+                        if heading.method == "starred_company_role"
+                        else 0.65
+                        if len(headings) == 1
+                        else 0.8
+                    ),
                     warnings=warnings,
                 )
             )

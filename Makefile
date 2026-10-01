@@ -3,13 +3,16 @@ PNPM := pnpm
 
 .PHONY: help bootstrap install-backend install-frontend dev-backend dev-frontend \
 	test test-backend test-frontend lint format up down logs compose-check clean \
-	inspect-mbox extract-mbox split-vacancies
+	dev-review-backend \
+	inspect-mbox extract-mbox split-vacancies \
+	annotation-sample annotation-review annotation-review-fallback annotation-audit annotation-evaluate
 
 help:
 	@echo "Temporal Skills Engine development commands"
 	@echo "  make bootstrap      Install backend and frontend dependencies"
 	@echo "  make dev-backend    Run FastAPI locally with reload"
 	@echo "  make dev-frontend   Run Vite locally"
+	@echo "  make dev-review-backend Run private review API on localhost only"
 	@echo "  make test           Run all tests"
 	@echo "  make lint           Run backend and frontend linters"
 	@echo "  make up             Start the development stack"
@@ -18,6 +21,11 @@ help:
 	@echo "  make inspect-mbox   Inspect MBOX header aggregates"
 	@echo "  make extract-mbox   Extract MBOX staging records"
 	@echo "  make split-vacancies Split alerts into vacancy candidates"
+	@echo "  make annotation-sample Create a private review sample"
+	@echo "  make annotation-review Review the next sampled alert"
+	@echo "  make annotation-review-fallback Review the next fallback alert"
+	@echo "  make annotation-audit Count sampled email format cues (optional MBOX=...)"
+	@echo "  make annotation-evaluate Score completed human labels"
 
 bootstrap: install-backend install-frontend
 
@@ -32,6 +40,9 @@ dev-backend:
 
 dev-frontend:
 	$(PNPM) --dir frontend dev
+
+dev-review-backend:
+	cd backend && ANNOTATION_REVIEW_ENABLED=true $(UV) run uvicorn skillgap.api.main:app --reload --host 127.0.0.1 --port 8000
 
 test: test-backend test-frontend
 
@@ -77,6 +88,21 @@ split-vacancies:
 		--output data/processed/vacancy_candidates.jsonl \
 		--quarantine data/staging/quarantined_email_alerts.jsonl \
 		--review data/processed/vacancy_review_issues.jsonl
+
+annotation-sample:
+	./scripts/annotate.sh sample
+
+annotation-review:
+	./scripts/annotate.sh review
+
+annotation-review-fallback:
+	./scripts/annotate.sh review --stratum fallback
+
+annotation-audit:
+	./scripts/annotate.sh audit $(if $(MBOX),--mbox "$(MBOX)",)
+
+annotation-evaluate:
+	./scripts/annotate.sh evaluate
 
 clean:
 	docker compose down --remove-orphans

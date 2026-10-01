@@ -121,3 +121,351 @@ h1 {
   color: #687970;
   font-size: 0.87rem;
 }
+
+.button {
+  border: 1px solid transparent;
+  border-radius: 0.7rem;
+  padding: 0.7rem 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.button--primary {
+  background: #176c43;
+  color: white;
+}
+.button--primary:hover:not(:disabled) {
+  background: #0e5734;
+}
+.button--outline {
+  border-color: #a9c5b4;
+  background: white;
+  color: #176c43;
+}
+.button--quiet {
+  background: #edf4ef;
+  color: #24593d;
+}
+.home-action {
+  margin-top: 1.5rem;
+}
+
+.shell--review {
+  display: block;
+  padding: 0 1.2rem 3rem;
+}
+.top-nav {
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 1rem 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #176c43;
+  font-weight: 800;
+}
+.top-nav button,
+.text-button {
+  border: 0;
+  background: transparent;
+  color: #176c43;
+  cursor: pointer;
+  font-weight: 700;
+}
+.top-nav button:hover,
+.text-button:hover {
+  text-decoration: underline;
+}
+.review {
+  max-width: 1500px;
+  margin: 0 auto;
+}
+.review__header,
+.review__toolbar,
+.review__columns {
+  display: grid;
+  gap: 1.2rem;
+}
+.review__header {
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  padding: 1.5rem 0;
+}
+.review h2 {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, 3.3rem);
+  letter-spacing: -0.04em;
+}
+.review__intro {
+  color: #597266;
+  max-width: 65ch;
+  line-height: 1.5;
+}
+.review__progress {
+  padding: 1rem 1.3rem;
+  border: 1px solid #cce0d2;
+  border-radius: 1rem;
+  background: #f7fbf8;
+  white-space: nowrap;
+}
+.review__progress strong {
+  color: #176c43;
+}
+.review__progress span {
+  display: block;
+  color: #60766a;
+  font-size: 0.85rem;
+  margin-top: 0.2rem;
+}
+.review__toolbar {
+  grid-template-columns: minmax(12rem, 18rem) minmax(12rem, 20rem) auto;
+  align-items: end;
+  padding: 1rem;
+  border: 1px solid #d9e7dd;
+  border-radius: 1rem;
+  background: white;
+  margin-bottom: 1rem;
+}
+.review__toolbar label,
+.role-card label {
+  display: grid;
+  gap: 0.35rem;
+  color: #3d574a;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.review select,
+.review input {
+  min-width: 0;
+  width: 100%;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid #bdd1c3;
+  border-radius: 0.55rem;
+  background: white;
+  color: #13211c;
+  font-weight: 500;
+}
+.review select:focus,
+.review input:focus,
+.review button:focus-visible {
+  outline: 3px solid #9ad6ad;
+  outline-offset: 2px;
+}
+.review__columns {
+  grid-template-columns: minmax(0, 1.2fr) minmax(22rem, 0.8fr);
+  align-items: start;
+}
+.source-card,
+.label-card {
+  min-width: 0;
+  border: 1px solid #d9e7dd;
+  border-radius: 1rem;
+  background: white;
+  box-shadow: 0 12px 35px rgba(18, 65, 43, 0.07);
+  overflow: hidden;
+}
+.source-card__header,
+.label-card__header {
+  padding: 1.25rem 1.5rem;
+  border-bottom: 1px solid #e5eee7;
+}
+.source-card__header h3,
+.label-card__header h3 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+.source-card__header p:last-child,
+.label-card__header p:last-child {
+  color: #60766a;
+  margin-bottom: 0;
+}
+.source-card__hint {
+  color: #176c43 !important;
+  font-weight: 700;
+}
+.source-card__lines {
+  max-height: min(72vh, 900px);
+  overflow: auto;
+  padding: 0.7rem 0;
+  background: #fbfdfb;
+}
+.source-line {
+  display: grid;
+  grid-template-columns: 3.3rem minmax(0, 1fr);
+  gap: 0.8rem;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0.15rem 1rem;
+  text-align: left;
+  color: #20362a;
+  font:
+    0.84rem/1.55 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  cursor: default;
+}
+.source-line--selecting {
+  cursor: pointer;
+}
+.source-line--selecting:hover {
+  background: #dcf4e4;
+}
+.source-line__number {
+  color: #809488;
+  text-align: right;
+  user-select: none;
+}
+.source-line__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.label-card {
+  max-height: min(82vh, 960px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.label-card__header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: white;
+}
+.decision-fieldset {
+  border: 0;
+  padding: 1.3rem 1.5rem 0.7rem;
+  margin: 0;
+}
+.decision-fieldset legend {
+  font-weight: 800;
+  padding: 0;
+}
+.decision-option {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0.75rem 0;
+  cursor: pointer;
+}
+.decision-option input {
+  width: auto;
+  accent-color: #176c43;
+}
+.roles {
+  padding: 0.5rem 1.5rem;
+}
+.roles__heading,
+.role-card__title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.roles__heading h4 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.roles__heading span,
+.optional {
+  color: #71867a;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+.role-card {
+  display: grid;
+  gap: 0.9rem;
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid #d7e7da;
+  border-radius: 0.8rem;
+  background: #f9fcfa;
+}
+.role-card__range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.7rem;
+}
+.role-card__hint {
+  margin: -0.45rem 0 0;
+  color: #60766a;
+  font-size: 0.78rem;
+}
+.line-picker {
+  display: flex;
+  gap: 0.3rem;
+}
+.line-picker button {
+  border: 1px solid #a9c5b4;
+  border-radius: 0.5rem;
+  background: #edf4ef;
+  color: #176c43;
+  cursor: pointer;
+}
+.line-picker .line-picker__active {
+  background: #176c43;
+  color: white;
+}
+.label-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 1rem 1.5rem;
+  border-top: 1px solid #e5eee7;
+  background: white;
+}
+.review__error,
+.review__notice,
+.review__empty {
+  border-radius: 0.7rem;
+  padding: 1rem 1.2rem;
+}
+.review__error {
+  color: #842d1b;
+  background: #fff0ec;
+}
+.review__notice {
+  color: #176c43;
+  background: #e3f5e9;
+}
+.review__empty {
+  color: #4d6859;
+  background: white;
+}
+
+@media (max-width: 900px) {
+  .review__columns {
+    grid-template-columns: 1fr;
+  }
+  .review__toolbar {
+    grid-template-columns: 1fr 1fr;
+  }
+  .review__toolbar > button {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 600px) {
+  .review__header,
+  .review__toolbar {
+    grid-template-columns: 1fr;
+  }
+  .review__toolbar > button {
+    grid-column: auto;
+  }
+  .source-card__lines {
+    max-height: 45vh;
+  }
+  .label-card {
+    max-height: 78vh;
+  }
+  .shell--review {
+    padding: 0 0.75rem 2rem;
+  }
+}

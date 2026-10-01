@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -20,6 +21,10 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     database_url: str = "postgresql+psycopg://skillgap:skillgap@localhost:5432/skillgap"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    annotation_review_enabled: bool = False
+    annotation_data_root: Path = Field(
+        default_factory=lambda: Path(__file__).resolve().parents[4] / "data"
+    )
 
 
 @lru_cache
