@@ -95,3 +95,74 @@ are `null` until supporting labels exist. Its explicit-market-scope count
 excludes labels supported only by source curation. Previously reviewed fallback
 emails are development examples; do not treat their metrics as final held-out
 performance.
+
+Before further tuning, run `make freeze-split` once. This creates a private,
+checksum-bound assignment of usable alerts to development, untouched holdout,
+and train pool. The existing enriched review sample is development data; exact
+repeated source/candidate text is grouped with it to avoid leakage. Do not
+regenerate or inspect the holdout to guide splitter changes. `make build-dataset`
+then exports only completed human-reviewed role spans and a private aggregate
+quality report; rerun it after adding labels. These rows do not yet contain
+skill spans or normalized skill IDs, so they are not a skill-extraction
+training set.
+
+## Skill review rubric
+
+After `make build-dataset`, the private browser workspace has a separate
+**Annotate verified tech skills** queue. Only completed human-reviewed tech
+roles are eligible; it does not show proposed splitter segments or holdout
+alerts. Select the smallest exact phrase naming a skill or tool. The saved
+range is zero-based, end-exclusive, and counted in Unicode characters within
+the canonical vacancy text. Annotate each distinct explicit occurrence; do
+not infer an unstated skill from the job title or employer. Avoid overlapping
+spans.
+
+Use `required` only when the advert requires the skill, `preferred` for a
+clearly optional advantage, `mentioned` when it is named without either
+qualification, and `unclear` when the wording cannot resolve that distinction.
+Choose a local taxonomy ID only when its meaning matches the phrase; otherwise
+mark it `unmapped` and retain the source term for later curation. The taxonomy
+is a provisional local vocabulary, not a claim of ESCO equivalence. Use **No
+explicit skills** for a genuinely skill-free description and **Defer** when
+evidence is uncertain. Skill labels are private and separate from the
+canonical vacancy dataset; they are not yet a training export.
+
+## Model assistance
+
+`make skill-suggest` generates private GLiNER proposals after the optional
+dependencies are installed. The five earliest verified tech role IDs are
+reserved for a manual pilot. Their proposal text is hidden in the review API;
+label those five without model assistance. Use them for a preliminary error
+check, not as the final project evaluation set.
+
+Other roles have an explicit **Show model suggestions** button. Read the full
+source, since the model can miss skills as well as suggest incorrect ones.
+Add or dismiss each proposal and verify the mapping and requirement wording.
+Scores are model span scores, not calibrated probabilities of correctness.
+Proposals also include explicit vocabulary matches without a model score.
+The expanded v2 vocabulary contains names, categories and aliases; search
+these in the mapping control. Keep genuinely absent terms unmapped rather
+than forcing a similar ID. Vocabulary coverage is intentionally open-ended.
+Skill labels retain `review_method` and `suggestion_run_id`, so assisted labels
+can be distinguished from independent labels. A new proposal run never writes
+human labels and preserves the pilot IDs.
+
+## Skill quality checks and snapshot export
+
+Run `make skill-evaluate` after review. `skill_evaluation.json` checks exact
+source-bound spans, whitespace boundaries, existing-alias mapping conflicts
+and possible omitted vocabulary occurrences. `skill_curation_queue.json`
+groups unmapped terms with source offsets. No command changes human labels;
+revise them in the local dashboard after rereading the source. Only explicit
+technical skills, competencies and development methods are in scope. **No
+explicit skills** means no in-scope technical mentions, not no soft skills.
+
+The manual pilot is a development diagnostic. Other manual labels are reported
+separately; assisted labels measure agreement only, never independent accuracy.
+All scores are provisional if annotations are incomplete or need adjudication.
+
+`make skill-export` freezes completed labels into a content-addressed private
+snapshot under `data/processed/skill_datasets/`. It retains manual/assisted
+separation, original text, source hashes, dates, taxonomy and frozen partition
+provenance. It never converts development data into a training/test split.
+Resolve scope, boundary and vocabulary issues before building a training set.

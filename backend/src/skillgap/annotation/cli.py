@@ -9,10 +9,13 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from skillgap.annotation.audit import audit_formats
+from skillgap.annotation.dataset import build_canonical_dataset, freeze_split
 from skillgap.annotation.evaluation import evaluate_sample
 from skillgap.annotation.review import review_next
 from skillgap.annotation.sampling import create_sample
 from skillgap.annotation.scope_migration import backfill_scope_basis
+from skillgap.annotation.skill_dataset import evaluate_skills, export_skill_dataset
+from skillgap.annotation.suggestions import DEFAULT_MODEL, generate_suggestions
 
 DEFAULT_ALERTS = Path("data/staging/job_alert_emails.jsonl")
 DEFAULT_CANDIDATES = Path("data/processed/vacancy_candidates.jsonl")
@@ -22,6 +25,10 @@ DEFAULT_LABELS = Path("data/annotations/alert_labels.jsonl")
 DEFAULT_EVALUATION = Path("data/annotations/splitter_evaluation.json")
 DEFAULT_AUDIT = Path("data/annotations/format_audit.json")
 DEFAULT_SCOPE_BACKUP = Path("data/annotations/alert_labels.before_scope_basis.jsonl")
+DEFAULT_SPLIT = Path("data/annotations/frozen_alert_split.jsonl")
+DEFAULT_CANONICAL = Path("data/processed/canonical_vacancies.jsonl")
+DEFAULT_QUALITY = Path("data/processed/canonical_quality_report.json")
+DEFAULT_SKILL_SUGGESTIONS = Path("data/annotations/skill_suggestions.jsonl")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -66,6 +73,46 @@ def build_parser() -> argparse.ArgumentParser:
     backfill.add_argument("--labels", type=Path, default=DEFAULT_LABELS)
     backfill.add_argument("--backup", type=Path, default=DEFAULT_SCOPE_BACKUP)
     backfill.add_argument("--apply", action="store_true", help="Back up and update labels")
+    freeze = commands.add_parser("freeze-split", help="Freeze development and held-out alerts")
+    freeze.add_argument("--alerts", type=Path, default=DEFAULT_ALERTS)
+    freeze.add_argument("--candidates", type=Path, default=DEFAULT_CANDIDATES)
+    freeze.add_argument("--quarantine", type=Path, default=DEFAULT_QUARANTINE)
+    freeze.add_argument("--sample", type=Path, default=DEFAULT_SAMPLE)
+    freeze.add_argument("--output", type=Path, default=DEFAULT_SPLIT)
+    freeze.add_argument("--holdout-target", type=int, default=40)
+    freeze.add_argument("--seed", type=int, default=2026)
+    dataset = commands.add_parser("build-dataset", help="Build reviewed canonical vacancies")
+    dataset.add_argument("--alerts", type=Path, default=DEFAULT_ALERTS)
+    dataset.add_argument("--candidates", type=Path, default=DEFAULT_CANDIDATES)
+    dataset.add_argument("--quarantine", type=Path, default=DEFAULT_QUARANTINE)
+    dataset.add_argument("--split", type=Path, default=DEFAULT_SPLIT)
+    dataset.add_argument("--labels", type=Path, default=DEFAULT_LABELS)
+    dataset.add_argument("--output", type=Path, default=DEFAULT_CANONICAL)
+    dataset.add_argument("--report", type=Path, default=DEFAULT_QUALITY)
+    suggest = commands.add_parser("suggest-skills", help="Generate local GLiNER skill proposals")
+    suggest.add_argument("--vacancies", type=Path, default=DEFAULT_CANONICAL)
+    suggest.add_argument("--output", type=Path, default=DEFAULT_SKILL_SUGGESTIONS)
+    suggest.add_argument("--model", default=DEFAULT_MODEL)
+    suggest.add_argument("--revision")
+    suggest.add_argument("--threshold", type=float, default=0.4)
+    suggest.add_argument("--force", action="store_true")
+    skill_evaluate = commands.add_parser(
+        "evaluate-skills", help="Audit skill labels and evaluate independent proposal cohorts"
+    )
+    skill_evaluate.add_argument("--data-root", type=Path, default=Path("data"))
+    skill_evaluate.add_argument(
+        "--output", type=Path, default=Path("data/annotations/skill_evaluation.json")
+    )
+    skill_evaluate.add_argument(
+        "--curation", type=Path, default=Path("data/annotations/skill_curation_queue.json")
+    )
+    skill_export = commands.add_parser(
+        "export-skills", help="Freeze a versioned, source-bound skill annotation snapshot"
+    )
+    skill_export.add_argument("--data-root", type=Path, default=Path("data"))
+    skill_export.add_argument(
+        "--output-root", type=Path, default=Path("data/processed/skill_datasets")
+    )
     return parser
 
 
@@ -103,6 +150,79 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif args.command == "audit":
             result = audit_formats(args.alerts, args.sample, args.output, mbox_path=args.mbox)
+        elif args.command == "freeze-split":
+            result = freeze_split(
+                args.alerts,
+                args.candidates,
+                args.quarantine,
+                args.sample,
+                args.output,
+                holdout_target=args.holdout_target,
+                seed=args.seed,
+            )
+        elif args.command == "build-dataset":
+            result = build_canonical_dataset(
+                args.alerts,
+                args.candidates,
+                args.quarantine,
+                args.split,
+                args.labels,
+                args.output,
+                args.report,
+            )
+        elif args.command == "suggest-skills":
+            result = generate_suggestions(
+                args.vacancies,
+                args.output,
+                model_id=args.model,
+                model_revision=args.revision,
+                threshold=args.threshold,
+                overwrite=args.force,
+            )
+        elif args.command == "evaluate-skills":
+            skill_report = evaluate_skills(args.data_root, args.output, args.curation)
+            result = {
+                "evaluation_file": str(args.output),
+                "curation_file": str(args.curation),
+                "annotation_audit": {
+                    key: value
+                    for key, value in skill_report["annotation_audit"].items()
+                    if key
+                    not in {
+                        "mapped_skill_mention_counts",
+                        "boundary_whitespace_review",
+                        "alias_mapping_review",
+                        "vocabulary_coverage_review",
+                    }
+                },
+                "review_flags": {
+                    key: len(skill_report["annotation_audit"][key])
+                    for key in (
+                        "boundary_whitespace_review",
+                        "alias_mapping_review",
+                        "vocabulary_coverage_review",
+                    )
+                },
+                "cohorts": {
+                    name: {key: value for key, value in cohort.items() if key != "errors"}
+                    for name, cohort in skill_report["cohorts"].items()
+                },
+                "interpretation": "Provisional development diagnostics; adjudicate labels first. "
+                "Assisted agreement is not independent accuracy.",
+            }
+        elif args.command == "export-skills":
+            snapshot = export_skill_dataset(args.data_root, args.output_root)
+            result = {
+                key: snapshot[key]
+                for key in (
+                    "snapshot_directory",
+                    "dataset_version",
+                    "reused_existing_snapshot",
+                    "counts",
+                    "ready_for_model_training",
+                    "ready_for_final_evaluation",
+                )
+            }
         else:
             result = backfill_scope_basis(args.labels, backup_path=args.backup, apply=args.apply)
     except (OSError, ValueError) as error:

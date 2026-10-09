@@ -140,6 +140,135 @@ university-curated Kenyan opportunity is not automatically a verified Kenya
 work location. Existing labels can be reviewed and backed up with
 `./scripts/annotate.sh backfill-scope-basis --apply`.
 
+## Frozen split and canonical vacancy dataset
+
+After the development review sample exists, freeze a separate untouched
+holdout **once**, before further rule or model tuning:
+
+```bash
+make freeze-split
+make build-dataset
+```
+
+`freeze-split` writes an ignored `data/annotations/frozen_alert_split.jsonl`
+and checksum manifest. Existing sampled alerts (including exact duplicates)
+remain development examples. It reserves 40 other usable alerts as a holdout
+using a fixed seed and year/current-layout strata; the remaining alerts are a
+train pool. It refuses to overwrite the split. Exact repeated email or
+candidate text stays in one partition; near-duplicate reposts still need an
+audit. The current review dashboard continues to show only the development
+sample; do not use or tune on holdout labels yet.
+
+`build-dataset` can be rerun as development labels grow. It writes ignored
+`data/processed/canonical_vacancies.jsonl` and an aggregate quality report.
+Each canonical row comes from a completed human-labelled role span, with
+source line numbers, source and text hashes, an email observation time,
+posting-date evidence, Kenyan-scope evidence, review status and partition.
+Unreviewed splitter candidates, non-job alerts and ambiguous/deferred labels
+are excluded. Holdout labels are rejected. The report makes this dataset's
+coverage and limitations visible; it does **not** certify the data for skill
+model training. Skill-span annotation and a held-out evaluation workflow are
+still required.
+
+## Skill-span annotation
+
+Run `make build-dataset` after role review, then start the private local review
+servers with `make dev-review-backend` and `make dev-frontend`. From the home
+page choose **Annotate verified tech skills**. The queue contains only
+human-verified, tech-relevant, non-duplicate canonical vacancies; the frozen
+holdout is excluded. Select the exact skill phrase in the source text, add it,
+then choose a provisional local skill ID or **Unmapped**. Record whether the
+advert states it as required, preferred, merely mentioned, or unclear. You can
+add multiple mentions to one vacancy: highlight the next phrase and choose
+**Add mention** again. The mapping dropdown applies only to its own mention.
+If highlighting is unreliable, enter the source spelling in **Find exact
+skill phrase**, choose an occurrence when repeated, and use **Add exact
+phrase**. This preserves exact source offsets, including Unicode characters.
+Add every explicit skill before saving the vacancy. You can
+also explicitly mark a role as having no extractable skill mentions or defer
+it. Saved labels can be revised.
+
+Labels are stored locally in ignored `data/annotations/skill_labels.jsonl`,
+bound to the canonical vacancy's text hash. The versioned local taxonomy is a
+curated technology vocabulary with categories and spelling aliases, **not**
+an exhaustive list, an ESCO/O*NET mapping, or a trained extractor. Search by
+name, alias (for example ReactJS), or category in the mapping control.
+AngularJS is distinct from Angular; ORM is distinct from frameworks such as
+Hibernate. Existing v1 labels remain readable with their original version.
+Unmapped mentions are retained for later taxonomy curation. Rebuilding the
+canonical dataset after changing a role span will make its old skill label
+stale until you review it; this is intentional. Do not expose the private
+review API publicly.
+
+To prepare optional model proposals before reviewing:
+
+```bash
+make install-suggestions
+make skill-suggest
+```
+
+The first run downloads the GLiNER small checkpoint into ignored
+`models/artifacts/huggingface/` and performs CPU inference locally. Email text
+is not sent to an inference service. Proposals and their checkpoint revision,
+threshold and run ID stay in ignored `data/annotations/skill_suggestions.jsonl`
+and its manifest. The command refuses to replace an existing run unless you
+use `make skill-suggest FORCE=1`; subsequent runs preserve the five pilot role
+IDs. Long role descriptions use overlapping windows, and only exact source
+spans survive validation. Proposals combine GLiNER with bounded vocabulary
+matches; known overlapping phrases prefer the longer explicit term. Ambiguous
+C, R and Go vocabulary matches require nearby programming context. Vocabulary
+matches have no model score and can still be wrong. Mapping uses local aliases;
+unrecognized terms remain unmapped. Requirement evidence is left unclear for
+the reviewer to assess.
+
+If **Show model suggestions** is disabled outside the manual pilot, no current
+proposal file is available for that role. Finish `make skill-suggest`, then
+refresh the page. If the dataset changed, regenerate with `FORCE=1`. The model
+command now prints its loading and inference stages; checkpoint downloads can
+take several minutes. This action never changes saved human labels.
+
+In the skill workspace, the first five roles form a small manual pilot and
+their proposals stay hidden through the API. On other roles, choose **Show
+model suggestions**, then add, dismiss or edit individual proposals. Viewing
+proposals records the label as assisted, even if all proposals are dismissed.
+Every saved label still requires a deliberate reviewer decision. This pilot
+is a quick development check; final performance still needs the untouched
+holdout and independent annotation.
+
+## After completing the skill review
+
+```bash
+make skill-evaluate
+make skill-export
+```
+
+Evaluation writes private `data/annotations/skill_evaluation.json` and
+`skill_curation_queue.json`. It validates source hashes and frozen partitions,
+checks boundaries and obvious alias mapping conflicts, and flags unlabelled
+vocabulary occurrences for a source reread. Flags are not automatic corrections:
+degrees, contextual references and compound phrases require human judgement.
+Unmapped terms remain intact for vocabulary curation. Metrics use exact Unicode
+span boundaries and include roles marked **No explicit skills** as negatives.
+
+The five blind-pilot roles, other manual reviews and model-assisted reviews are
+reported separately. Assisted agreement is **not independent accuracy**. These
+diagnostics evaluate the hybrid GLiNER/vocabulary proposal system, not raw GLiNER
+alone; they are provisional until the human labels are adjudicated. Requirements
+are not scored because the proposal layer intentionally leaves them unclear.
+
+Export requires every eligible role to have a completed decision. It creates an
+immutable, content-addressed folder in `data/processed/skill_datasets/`, containing
+`independent.jsonl`, `assisted.jsonl`, the vocabulary, curation queue and a hashed
+manifest. Exact source text, provenance, observation/posting-date distinctions,
+review method and original partitions are preserved. Repeating unchanged inputs
+verifies and reuses the snapshot; revised inputs create a new version. Human
+labels and frozen holdout assignments are never overwritten.
+
+This is an annotation snapshot, not automatic training readiness. The initial
+20 roles are development data: **do not randomly resplit them into train/test**.
+Resolve label and vocabulary questions, collect reviewed train-pool vacancies,
+and independently annotate the untouched holdout before a final benchmark.
+
 ## Data privacy
 
 Raw email archives, CVs, extracted personal information, generated datasets and

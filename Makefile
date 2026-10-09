@@ -5,7 +5,8 @@ PNPM := pnpm
 	test test-backend test-frontend lint format up down logs compose-check clean \
 	dev-review-backend \
 	inspect-mbox extract-mbox split-vacancies \
-	annotation-sample annotation-review annotation-review-fallback annotation-audit annotation-evaluate
+	annotation-sample annotation-review annotation-review-fallback annotation-audit annotation-evaluate \
+	freeze-split build-dataset install-suggestions skill-suggest skill-evaluate skill-export
 
 help:
 	@echo "Temporal Skills Engine development commands"
@@ -26,6 +27,12 @@ help:
 	@echo "  make annotation-review-fallback Review the next fallback alert"
 	@echo "  make annotation-audit Count sampled email format cues (optional MBOX=...)"
 	@echo "  make annotation-evaluate Score completed human labels"
+	@echo "  make freeze-split    Freeze a private, untouched holdout (run once)"
+	@echo "  make build-dataset   Export human-reviewed canonical vacancies and quality report"
+	@echo "  make install-suggestions Install optional local GLiNER dependencies"
+	@echo "  make skill-suggest   Generate private skill proposals (first run downloads checkpoint)"
+	@echo "  make skill-evaluate Audit skill labels, score proposals and create a curation queue"
+	@echo "  make skill-export   Freeze a private versioned skill annotation snapshot"
 
 bootstrap: install-backend install-frontend
 
@@ -103,6 +110,26 @@ annotation-audit:
 
 annotation-evaluate:
 	./scripts/annotate.sh evaluate
+
+freeze-split:
+	./scripts/annotate.sh freeze-split
+
+build-dataset:
+	./scripts/annotate.sh build-dataset
+
+install-suggestions:
+	cd backend && $(UV) sync --locked --extra suggestions
+
+skill-suggest:
+	HF_HOME="$(CURDIR)/models/artifacts/huggingface" HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_XET=1 \
+		TOKENIZERS_PARALLELISM=false $(UV) run --project backend --extra suggestions \
+		python -m skillgap.annotation.cli suggest-skills $(if $(FORCE),--force,)
+
+skill-evaluate:
+	./scripts/annotate.sh evaluate-skills
+
+skill-export:
+	./scripts/annotate.sh export-skills
 
 clean:
 	docker compose down --remove-orphans

@@ -17,6 +17,12 @@ dependencies = [
 skillgap-ingest = "skillgap.ingestion.cli:main"
 skillgap-annotate = "skillgap.annotation.cli:main"
 
+[project.optional-dependencies]
+suggestions = [
+    "gliner==0.2.24",
+    "transformers>=4.51,<5",
+]
+
 [dependency-groups]
 dev = [
     "httpx>=0.28,<1",

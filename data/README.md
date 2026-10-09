@@ -23,6 +23,14 @@ The email pipeline uses versioned JSONL contracts:
 - `quarantine-record/v1`: an excluded source reference and recovery action.
 - `review-issue/v1`: an ambiguity that must be resolved or sampled during
   quality evaluation.
+- `alert-split/v1`: a frozen, source-bound development/holdout/train-pool
+  assignment that keeps exact repeated text in one partition.
+- `canonical-vacancy/v1`: a human-reviewed role span with provenance and
+  observation/evidence fields, never merely a proposed splitter candidate.
+- `skill-annotation/v1`: exact Unicode-character spans within a canonical
+  vacancy, with provisional local skill IDs or retained unmapped terms.
+- `skill-dataset-row/v1`: a versioned snapshot row combining canonical source
+  and completed human skill annotation without changing the frozen partition.
 
 Human labels follow `alert-annotation/v1`; see
 `data/annotations/README.md` for the review rubric and evaluation workflow.

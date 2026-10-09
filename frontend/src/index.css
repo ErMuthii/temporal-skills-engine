@@ -152,6 +152,7 @@ h1 {
 }
 .home-action {
   margin-top: 1.5rem;
+  margin-right: 0.6rem;
 }
 
 .shell--review {
@@ -440,6 +441,129 @@ h1 {
   background: white;
 }
 
+.skill-review__toolbar {
+  grid-template-columns: minmax(15rem, 28rem) auto 1fr;
+}
+.skill-review__version {
+  justify-self: end;
+  color: #60766a;
+  font-size: 0.85rem;
+}
+.skill-review__text {
+  margin: 0;
+  max-height: min(72vh, 900px);
+  overflow: auto;
+  padding: 1.4rem 1.5rem;
+  background: #fbfdfb;
+  color: #20362a;
+  font:
+    0.9rem/1.7 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.skill-review__text::selection {
+  background: #b5e7c4;
+}
+.skill-review__editor {
+  padding: 1rem 1.5rem;
+}
+.skill-review__suggestions {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid #cce0d2;
+  border-radius: 0.7rem;
+  background: #f7fbf8;
+  color: #3d574a;
+}
+.skill-review__suggestions h4 {
+  margin: 0;
+}
+.skill-review__suggestions p {
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.skill-review__proposal {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.8rem 0;
+  border-top: 1px solid #d9e7dd;
+}
+.skill-review__proposal > div {
+  display: flex;
+  gap: 0.6rem;
+}
+.skill-review__selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 1rem;
+  border: 1px dashed #a9c5b4;
+  border-radius: 0.7rem;
+  color: #3d574a;
+  background: #f7fbf8;
+}
+.skill-review__phrase-entry {
+  display: grid;
+  gap: 0.65rem;
+  padding-block: 1rem;
+}
+.skill-review__phrase-entry label {
+  display: grid;
+  gap: 0.35rem;
+  color: #3d574a;
+  font-weight: 700;
+}
+.skill-review__phrase-entry input,
+.skill-review__phrase-entry select {
+  width: 100%;
+  min-width: 0;
+  font-size: 1rem;
+}
+.skill-review__phrase-entry p,
+.skill-review__mention-count {
+  margin: 0;
+  color: #3d574a;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.skill-review__phrase-entry > button {
+  justify-self: start;
+}
+.skill-review__mention-count {
+  margin-block: 0.5rem 1rem;
+}
+.skill-review .role-card small {
+  color: #60766a;
+}
+.skill-review .role-card label {
+  display: grid;
+  gap: 0.35rem;
+  color: #3d574a;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.skill-picker {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+.skill-picker input,
+.skill-picker select {
+  min-width: 0;
+  width: 100%;
+  font-size: 1rem;
+}
+.skill-picker small {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 900px) {
   .review__columns {
     grid-template-columns: 1fr;
@@ -450,6 +574,16 @@ h1 {
   .review__toolbar > button {
     grid-column: 1 / -1;
   }
+  .skill-review__toolbar {
+    grid-template-columns: 1fr auto;
+  }
+  .skill-review__toolbar > button {
+    grid-column: auto;
+  }
+  .skill-review__version {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
 }
 @media (max-width: 600px) {
   .review__header,
@@ -458,6 +592,9 @@ h1 {
   }
   .review__toolbar > button {
     grid-column: auto;
+  }
+  .skill-review__toolbar {
+    grid-template-columns: 1fr;
   }
   .source-card__lines {
     max-height: 45vh;
