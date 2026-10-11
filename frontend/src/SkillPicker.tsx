@@ -1,3 +1,9 @@
+import { ReviewField } from "./components/ReviewField";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { Input } from "@/components/ui/input";
 import { useId, useState } from "react";
 
 export interface TechnologyTerm {
@@ -31,32 +37,34 @@ export default function SkillPicker({
 
   return (
     <div className="skill-picker">
-      <label>
+      <ReviewField>
         Search technologies and aliases
-        <input
+        <Input
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="e.g. ReactJS, C++, ORM"
           aria-describedby={hintId}
         />
-      </label>
-      <label>
+      </ReviewField>
+      <ReviewField>
         Normalized skill
-        <select
+        <NativeSelect
           value={value}
           onChange={(event) => onChange(event.target.value)}
         >
-          <option value="">Choose a mapping…</option>
+          <NativeSelectOption value="">Choose a mapping…</NativeSelectOption>
           {visible.map((term) => (
-            <option key={term.id} value={term.id}>
+            <NativeSelectOption key={term.id} value={term.id}>
               {term.name}
               {term.category ? ` · ${term.category}` : ""}
-            </option>
+            </NativeSelectOption>
           ))}
-          <option value="unmapped">Unmapped — curate later</option>
-        </select>
-      </label>
+          <NativeSelectOption value="unmapped">
+            Unmapped — curate later
+          </NativeSelectOption>
+        </NativeSelect>
+      </ReviewField>
       <small id={hintId} role="status">
         {matches.length === 0
           ? "No matching technology. Keep the source phrase as Unmapped — curate later."

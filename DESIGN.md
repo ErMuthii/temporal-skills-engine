@@ -1,0 +1,316 @@
+---
+name: Temporal Skills Engine
+description: Restrained dark development workbench for evidence-based review.
+colors:
+  background: "#101011"
+  foreground: "#eeeeef"
+  card: "#19191b"
+  card-foreground: "#eeeeef"
+  popover: "#202023"
+  popover-foreground: "#eeeeef"
+  primary: "#abc5ff"
+  primary-foreground: "#10264c"
+  secondary: "#29292c"
+  secondary-foreground: "#eeeeef"
+  muted: "#212124"
+  muted-foreground: "#aaaab3"
+  accent: "#2b2b30"
+  accent-foreground: "#ffffff"
+  destructive: "#ffaca3"
+  border: "#333338"
+  input: "#414149"
+  ring: "#abc5ff"
+  sidebar: "#18181a"
+  sidebar-foreground: "#dfdfe4"
+  sidebar-primary: "#abc5ff"
+  sidebar-primary-foreground: "#10264c"
+  sidebar-accent: "#2c2c30"
+  sidebar-accent-foreground: "#ffffff"
+  sidebar-border: "#303034"
+  sidebar-ring: "#abc5ff"
+  success: "#a4d9b5"
+  success-surface: "#1b3025"
+  warning: "#e5c58a"
+  warning-surface: "#30291d"
+typography:
+  headline:
+    fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
+    fontSize: "clamp(1.5rem, 2.5vw, 2rem)"
+    fontWeight: 650
+    lineHeight: 1.3
+    letterSpacing: "-0.025em"
+  title:
+    fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
+    fontSize: "1.15rem"
+    fontWeight: 600
+    lineHeight: 1.3
+  subtitle:
+    fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
+    fontSize: "1rem"
+    fontWeight: 600
+    lineHeight: 1.3
+  body:
+    fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
+    fontSize: "14px"
+    fontWeight: 400
+    lineHeight: 1.6
+  label:
+    fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
+    fontSize: "0.875rem"
+    fontWeight: 500
+    lineHeight: "1.25rem"
+  caption:
+    fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
+    fontSize: "0.75rem"
+    fontWeight: 500
+    lineHeight: "1rem"
+  source:
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace"
+    fontSize: "0.83rem"
+    lineHeight: 1.65
+rounded:
+  sm: "8px"
+  md: "10px"
+  lg: "0.75rem"
+  xl: "16px"
+  pill: "2rem"
+spacing:
+  unit: "0.25rem"
+  xs: "0.5rem"
+  sm: "0.75rem"
+  md: "1rem"
+  lg: "1.25rem"
+  xl: "1.5rem"
+  page: "1.75rem"
+components:
+  button-primary:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.primary-foreground}"
+    typography: "{typography.label}"
+    rounded: "{rounded.lg}"
+    padding: "0 0.625rem"
+    height: "2rem"
+  button-outline:
+    backgroundColor: "color-mix(in oklab, #414149 30%, transparent)"
+    textColor: "{colors.foreground}"
+    typography: "{typography.label}"
+    rounded: "{rounded.lg}"
+    padding: "0 0.625rem"
+    height: "2rem"
+  button-secondary:
+    backgroundColor: "{colors.secondary}"
+    textColor: "{colors.secondary-foreground}"
+    typography: "{typography.label}"
+    rounded: "{rounded.lg}"
+    padding: "0 0.625rem"
+    height: "2rem"
+  button-ghost:
+    backgroundColor: "transparent"
+    textColor: "{colors.foreground}"
+    typography: "{typography.label}"
+    rounded: "{rounded.lg}"
+    padding: "0 0.625rem"
+    height: "2rem"
+  button-destructive:
+    backgroundColor: "color-mix(in oklab, #ffaca3 20%, transparent)"
+    textColor: "{colors.destructive}"
+    typography: "{typography.label}"
+    rounded: "{rounded.lg}"
+    padding: "0 0.625rem"
+    height: "2rem"
+  button-link:
+    backgroundColor: "transparent"
+    textColor: "{colors.primary}"
+    typography: "{typography.label}"
+    rounded: "{rounded.lg}"
+    padding: "0 0.625rem"
+    height: "2rem"
+  input:
+    backgroundColor: "color-mix(in oklab, #414149 30%, transparent)"
+    textColor: "{colors.foreground}"
+    rounded: "{rounded.lg}"
+    padding: "0.25rem 0.625rem"
+    height: "36px"
+    width: "100%"
+  navigation-active:
+    backgroundColor: "{colors.sidebar-accent}"
+    textColor: "{colors.sidebar-accent-foreground}"
+    typography: "{typography.label}"
+    rounded: "{rounded.md}"
+    padding: "0.5rem"
+    height: "2rem"
+  badge-secondary:
+    backgroundColor: "{colors.secondary}"
+    textColor: "{colors.secondary-foreground}"
+    typography: "{typography.caption}"
+    rounded: "{rounded.pill}"
+    padding: "0.125rem 0.5rem"
+    height: "1.25rem"
+  source-card:
+    backgroundColor: "{colors.card}"
+    textColor: "{colors.card-foreground}"
+    rounded: "{rounded.lg}"
+    width: "100%"
+---
+
+# Design System: Temporal Skills Engine
+
+## Overview
+
+**Creative North Star: "The Restrained Development Workbench"**
+
+The user-pinned shadcn sidebar-03 example is the visual authority: dark neutral surfaces, persistent grouped navigation, breadcrumbs and a clear active page. This is an Operate interface. Its character is quiet, precise and evidence-led; the work remains more prominent than the shell.
+
+Brand expression lives in the pale blue action accent, Geist Variable typography, compact controls and consistent tonal layering. Source evidence and deliberate human decisions stay visually distinct. No decorative dashboard graphics, promotional hero treatments or fabricated progress belong in this workbench.
+
+**Key Characteristics:**
+
+- Dark neutral shell with gently lighter working surfaces.
+- Grouped workflow navigation and compact, readable controls.
+- Pale blue actions; explicit semantic status text.
+- Evidence-first source/editor panels and restrained borders.
+
+This document captures the implemented system, not a seed. Values come from `frontend/src/index.css`, `frontend/src/components/ui` and the dashboard/workspace components. The frontmatter is normative; the sidecar extends it with previews, motion and responsive metadata.
+
+## Colors
+
+The palette is charcoal and chalk with a restrained pale-blue action accent. Canonical values remain the implemented hex strings; status colors are functional, not decorative.
+
+### Primary
+
+- **Pale Action Blue** (`primary`, `sidebar-primary`): primary actions, brand symbol, selectable-source hints and selected extraction evidence.
+- **Deep Blue Ink** (`primary-foreground`, `sidebar-primary-foreground`): text and icons on the blue fill.
+- **Focus Blue** (`ring`, `sidebar-ring`): visible keyboard focus, not a substitute for an active navigation state.
+
+### Neutral
+
+- **Workbench Charcoal** (`background`): the page and source-reading surface.
+- **Panel Charcoal** (`card`): working cards, sticky editor headers and actions.
+- **Popover Charcoal** (`popover`): transient dialogs and overlays.
+- **Sidebar Charcoal** (`sidebar`): the persistent navigation surface.
+- **Chalk** (`foreground`, `card-foreground`, `popover-foreground`, `secondary-foreground`): primary reading and control text.
+- **Sidebar Chalk** (`sidebar-foreground`): ordinary navigation and shell text.
+- **Quiet Ash** (`muted-foreground`): helper text, metadata, captions and connection checking.
+- **Muted Charcoal** (`muted`): subdued regions and control hover layers.
+- **Secondary Charcoal** (`secondary`): secondary actions and pending-count badges.
+- **Interaction Charcoal** (`accent`): selected extraction rows and interactive source-line hover.
+- **Navigation Charcoal** (`sidebar-accent`): hover and current-page fill.
+- **White Interaction Ink** (`accent-foreground`, `sidebar-accent-foreground`): strong interaction-state text.
+- **Quiet Stroke** (`border`), **Field Stroke** (`input`) and **Sidebar Stroke** (`sidebar-border`): panel, field and navigation separators respectively.
+
+### Semantic status
+
+- **Soft Coral** (`destructive`): unavailable API, errors and the discard-draft action.
+- **Sage** (`success`): connected API and successful review notices.
+- **Warm Sand** (`warning`): queue-unavailable messages.
+- `success-surface` and `warning-surface` are declared support surfaces; current connection/queue states primarily use text rather than filled alerts.
+
+**The Evidence Rule.** Use color with an explicit status label or explanation. A prediction is never styled or described as a verified human annotation.
+
+## Typography
+
+**Display and Body Font:** Geist Variable, with ui-sans-serif, system-ui and sans-serif fallbacks. The project imports the variable font locally. The surface contract's “system UI” shorthand describes its neutral character, not the actual primary font.
+
+**Source Font:** ui-monospace, SFMono-Regular, Menlo and monospace for numbered email lines. Skill source prose remains Geist Variable.
+
+### Hierarchy
+
+- **Headline:** responsive page heading; semibold emphasis and slight negative tracking, as frontmatter specifies. No oversized marketing display scale.
+- **Title / Subtitle:** section headings and working-card hierarchy.
+- **Body:** compact but comfortably spaced prose. Introductory descriptions stop at (72ch); action descriptions at (66ch).
+- **Label / Caption:** controls, navigation, badges and smaller metadata. Recurrent secondary copy also uses (0.78–0.85rem).
+- **Source:** numbered email evidence preserves whitespace, wraps long content and uses tabular line numbers. Skill prose uses (0.88rem/1.8); extraction prose uses (0.9rem/1.8).
+- Queue totals and review progress use tabular numerals.
+
+**The Readability Rule.** Keep helper text legible with the muted-foreground token; do not lower its opacity into decorative grey.
+
+## Layout
+
+The desktop shell is a full-height flex layout with an off-canvas-capable sidebar (16rem), a main inset and a breadcrumb header (minimum 65px). Content is centered, fluid, capped at (1700px), and padded by (1.75rem). The sidebar's mobile sheet is (18rem); its icon-width primitive exists in the library but the shipped shell uses off-canvas collapse.
+
+Review and extraction pair source evidence with an editor/results panel in a (1.1fr / 1fr) grid with (1.25rem) gaps. Toolbars use (1fr / 1.2fr / auto); the skill toolbar uses (2fr / auto / 1fr). Fields have zero-minimum columns and long evidence wraps instead of widening the viewport.
+
+At widths at or below (1100px), source/editor and extraction pairs stack; review headings stack too. Below (768px), navigation becomes a sheet, content padding becomes (1.25rem 1rem), header padding becomes (0.75rem 1rem), toolbars become one column and overview actions stack. The queue table becomes a sequence of vertically grouped rows with its header hidden; role boundary fields become one column. The header connection indicator hides on mobile, but its sidebar-footer status remains available.
+
+Desktop source reading is capped at (64vh), extraction source at (60vh), and the editor at (min(78vh, 1000px)). Below (768px), source caps become (50vh) and the editor cap (78vh). Editor headers and bottom actions remain sticky within the editor's scroll area. Mobile editor action buttons have a minimum height of (40px).
+
+## Elevation & Depth
+
+Working surfaces are flat: tonal separation and single-pixel borders establish hierarchy. Do not add floating-card shadows to resting workspace panels. The mobile sheet uses the existing library shadow; confirmation dialogs use a fine foreground ring instead of an ambient card shadow.
+
+- **Sheet elevation:** `0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)`.
+- **Control focus:** a (3px) half-strength focus-blue ring and focus-border change; global keyboard outlines are (2px) with (3px) offset.
+- **Sidebar focus:** a (2px) sidebar-ring treatment.
+- **Dialog boundary:** a (1px) foreground ring at (10%) opacity.
+- Modal backdrops use black at (10%) with a small backdrop blur when supported.
+
+**The Flat Work Rule.** Reserve elevation for transient layers and focus. Resting evidence, editor and results cards stay flat.
+
+## Shapes
+
+The base radius is (0.75rem). The extracted small, medium, large and extra-large radii correspond to the implemented (base minus 4px), (base minus 2px), base, and (base plus 4px) values. Controls and working cards use the large radius; navigation rows use the medium radius. Brand and compact progress boxes also use (10px). Count badges use a pill silhouette (2rem).
+
+Most separators and card boundaries are (1px). Source/card overflow is clipped at the card edge while reading areas handle their own scrolling. Extraction highlights have a much smaller (2px) radius; these are evidence marks, not pills.
+
+## Components
+
+### Buttons
+
+Compact and restrained. The default button is (32px) high with (10px) horizontal padding, (14px) medium text and (16px) icons. Small buttons are (28px); large are (36px); icon buttons are square variants. Do not treat library button heights as a universal mobile touch-target claim: editor actions receive the explicit mobile (40px) minimum.
+
+- **Primary:** pale-blue fill and blue-ink text; hover reduces fill to (80%).
+- **Outline:** field-stroke border and (30%) field-stroke background in the shipped dark theme; hover reaches (50%).
+- **Secondary:** secondary-charcoal fill; hover mixes (5%) foreground into it in OKLCH.
+- **Ghost:** transparent at rest; dark-theme hover uses muted fill at (50%).
+- **Destructive:** coral text over coral at (20%); hover reaches (30%). Reserved for the explicit discard-draft choice.
+- **Link:** pale-blue text; hover adds an underline with (4px) offset.
+- Focus changes border and adds the focus ring. Disabled controls become non-interactive and (50%) opaque. Non-popup buttons move down (1px) while pressed.
+
+### Badges
+
+Compact count or state capsules, not large promotional chips. Secondary badges show pending counts; outline badges show unsaved changes. They use (20px) height, (12px) medium text and (8px) horizontal padding.
+
+### Cards / Containers
+
+Source and editor cards use card charcoal, a single quiet border and the base radius. Headers use (1.1rem 1.25rem) padding and a lower divider. Source reading is background charcoal. Label cards keep headers and action strips sticky; role/mention rows use dividers rather than another nested card shell.
+
+### Inputs / Fields
+
+Dark fields use a field-stroke border, its (30%) fill, the base radius and (10px) horizontal padding. The global field override establishes a minimum (36px) height for inputs and native selects. Text inputs use (16px) text on mobile and (14px) at the (768px) breakpoint. Labels sit above inputs, with a (0.4rem) gap and (1.5) line-height; radio labels stay inline.
+
+Focus uses the shared ring. Invalid fields use coral borders and a coral ring; disabled fields lower opacity and prevent interaction. Native selects retain native option behavior and show a small chevron. The skill picker is a labeled select-plus-input composition, not a custom faux combobox.
+
+### Navigation
+
+Persistent grouped sidebar-03 navigation uses standard shadcn/Base UI primitives, compact line icons, readable labels and indented submenus with a left border. Hover, press and active use navigation charcoal; the active root item gains medium weight. Current links carry `aria-current="page"`. Breadcrumbs describe the selected workspace.
+
+The mobile sheet has an explicitly labeled close control; choosing a destination closes it. The shell offers a keyboard skip link and a sidebar toggle. The implemented shortcut is Command/Ctrl+B.
+
+### Evidence and state patterns
+
+Numbered email lines can become selectable for boundary picking; hover fill is only enabled in selection mode. Skill source prose preserves text selection. Extraction mention buttons use the accent fill on hover and `aria-pressed="true"`; the selected source span uses primary fill and primary-foreground ink.
+
+Loading uses skeleton or explicit loading text. Errors and unavailable states explain the cause and recovery action without inventing counts. Success notices and progress statuses are announced by existing status/alert semantics. Unsaved drafts are visibly flagged and require an explicit keep-editing or discard decision before navigation.
+
+Transitions are short and functional: standard controls (150ms), desktop sidebar (200ms linear), mobile sheet (200ms ease-in-out), sheet backdrop (150ms), and confirmation dialog (100ms). Reduced-motion preference brings animations and transitions to (0.01ms) and disables smooth scrolling.
+
+## Do's and Don'ts
+
+### Do:
+
+- Do use the shipped Geist Variable font and semantic custom properties.
+- Do preserve the dark neutral sidebar-03 shell, quiet borders and explicit active navigation.
+- Do pair semantic color with readable status text and honest unavailable states.
+- Do wrap long evidence and stack workspaces at the implemented responsive thresholds.
+- Do preserve visible keyboard focus, native fields and the mobile close action.
+- Do keep source evidence visually separate from deliberate human annotations.
+
+### Don't:
+
+- Don't introduce decorative dashboard graphics, gradients or promotional hero treatments.
+- Don't add ambient shadows to resting workspace cards.
+- Don't lower helper-text contrast or remove keyboard focus.
+- Don't fabricate queue totals, model quality claims or successful backend states.
+- Don't turn automatic suggestions into verified-label styling.
+- Don't expose the protected holdout as a navigation destination.
+

@@ -111,7 +111,7 @@ make dev-review-backend
 make dev-frontend
 ```
 
-Open `http://127.0.0.1:5173`, choose **Open local review workspace**, and
+Open `http://127.0.0.1:5173`, choose **Development data → Email boundaries**, and
 review the fallback queue. The page shows line-numbered staged email text,
 supports clicking lines to set each vacancy span, saves one label at a time,
 and lets you revise saved labels. It uses the same ignored JSONL files as the
@@ -156,8 +156,9 @@ remain development examples. It reserves 40 other usable alerts as a holdout
 using a fixed seed and year/current-layout strata; the remaining alerts are a
 train pool. It refuses to overwrite the split. Exact repeated email or
 candidate text stays in one partition; near-duplicate reposts still need an
-audit. The current review dashboard continues to show only the development
-sample; do not use or tune on holdout labels yet.
+audit. The dashboard keeps development and training queues in separate sidebar
+groups. Holdout data is not exposed in either group; do not use or tune on
+holdout labels yet.
 
 `build-dataset` can be rerun as development labels grow. It writes ignored
 `data/processed/canonical_vacancies.jsonl` and an aggregate quality report.
@@ -173,8 +174,8 @@ still required.
 ## Skill-span annotation
 
 Run `make build-dataset` after role review, then start the private local review
-servers with `make dev-review-backend` and `make dev-frontend`. From the home
-page choose **Annotate verified tech skills**. The queue contains only
+servers with `make dev-review-backend` and `make dev-frontend`. Choose
+**Development data → Technical skills** in the sidebar. The queue contains only
 human-verified, tech-relevant, non-duplicate canonical vacancies; the frozen
 holdout is excluded. Select the exact skill phrase in the source text, add it,
 then choose a provisional local skill ID or **Unmapped**. Record whether the
@@ -274,3 +275,58 @@ and independently annotate the untouched holdout before a final benchmark.
 Raw email archives, CVs, extracted personal information, generated datasets and
 model artifacts must not be committed. Only anonymised synthetic fixtures may
 be stored in Git. See `data/README.md` for the data-zone conventions.
+## Training data review
+
+For separate development/training queues, vocabulary curation, and the
+email → verified role → skill annotation workflow, see
+[the training review guide](docs/training-review.md).
+
+## Local extraction workflow (Sprint 2)
+
+```bash
+docker compose up -d db
+make migrate
+make import-vacancies
+make dev-engine-backend
+# In a separate terminal:
+make dev-frontend
+```
+
+If a backend already occupies port 8000, stop it in its own terminal before
+starting `dev-engine-backend`. This command enables the local review/extraction
+routes and retains the optional model dependencies. In the sidebar, select
+**Extraction → Run & inspect results**. Choose a role and method, run it,
+then select a saved mention to highlight its exact source evidence. Runs are
+stored in PostgreSQL with source hashes, taxonomy/model versions and latency;
+repeating the importer leaves existing records unchanged. Changed source or
+taxonomy records are rejected rather than silently overwritten.
+
+The importer validates the canonical and frozen-split checksums and rejects
+holdout sources. All verified vacancies are stored, while only non-duplicate
+tech vacancies are shown for extraction. Human skill labels remain separate
+private files. Do not inspect predictions while collecting blind labels: such
+reviews cannot subsequently be described as independent evaluation.
+
+Dictionary extraction needs no model weights. GLiNER and hybrid use the pinned
+local CPU checkpoint already downloaded by `make skill-suggest`; runtime
+inference is offline. A missing cache or dependency produces an error, not an
+empty successful run. No fine-tuning has occurred. The workflow is disabled in
+production and requires a development opt-in (`EXTRACTION_WORKFLOW_ENABLED`
+or `ANNOTATION_REVIEW_ENABLED`); this is not authentication or public deployment.
+
+```bash
+make baseline-evaluate
+```
+
+This creates a new ignored report under
+`data/processed/baseline_experiments/<run-id>/report.json`. It compares dictionary,
+raw pretrained GLiNER and hybrid using **all completed manual development labels**,
+including negative roles. Assisted labels are excluded from the accuracy cohort;
+the holdout is never evaluated here. Reports include exact-span precision,
+recall/F1, normalization accuracy, error offsets, input/code/weights fingerprints
+and package versions. They are development diagnostics, not final test results.
+
+Backend CI now uses PostgreSQL for synthetic integration tests and validates the
+migrations. Locally, set `TEST_DATABASE_URL` to a disposable PostgreSQL instance
+to include those tests in `make test-backend`; they create and remove only their
+own UUID-named schemas. With no test URL those three integration tests are skipped.

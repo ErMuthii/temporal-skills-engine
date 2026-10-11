@@ -253,11 +253,20 @@ def build_canonical_dataset(
     labels_path: Path,
     output_path: Path,
     report_path: Path,
+    *,
+    additional_labels_paths: tuple[Path, ...] = (),
 ) -> dict[str, object]:
     """Export only complete human-reviewed roles and aggregate readiness metrics."""
 
-    paths = (alerts_path, candidates_path, quarantine_path, split_path, labels_path)
-    if len({path.resolve() for path in (*paths, output_path, report_path)}) != 7:
+    paths = (
+        alerts_path,
+        candidates_path,
+        quarantine_path,
+        split_path,
+        labels_path,
+        *additional_labels_paths,
+    )
+    if len({path.resolve() for path in (*paths, output_path, report_path)}) != len(paths) + 2:
         raise ValueError("All inputs and outputs must use separate paths")
     split_manifest_path = split_path.with_suffix(f"{split_path.suffix}.manifest.json")
     with split_manifest_path.open(encoding="utf-8") as stream:
@@ -266,13 +275,17 @@ def build_canonical_dataset(
         split_manifest.get("input_sha256"), dict
     ):
         raise ValueError("Frozen split manifest is invalid")
-    if (
-        split_manifest.get("schema_version") != "alert-split-manifest/v1"
-        or split_manifest.get("split_sha256") != sha256_file(split_path)
-    ):
+    if split_manifest.get("schema_version") != "alert-split-manifest/v1" or split_manifest.get(
+        "split_sha256"
+    ) != sha256_file(split_path):
         raise ValueError("Frozen split checksum does not match its manifest")
-    if split_manifest.get("input_sha256", {}).get("alerts") != sha256_file(alerts_path):
-        raise ValueError("Staged alerts differ from the frozen split source")
+    for name, path in (
+        ("alerts", alerts_path),
+        ("candidates", candidates_path),
+        ("quarantine", quarantine_path),
+    ):
+        if split_manifest.get("input_sha256", {}).get(name) != sha256_file(path):
+            raise ValueError(f"Staged {name} differ from the frozen split source")
     alerts, candidates = _source_data(alerts_path, candidates_path, quarantine_path)
     split_rows = _unique(read_jsonl(split_path, SplitAssignment), "message_key")
     if set(split_rows) != set(alerts):
@@ -286,6 +299,13 @@ def build_canonical_dataset(
         if len({split_rows[key].partition for key in group}) != 1:
             raise ValueError("An exact duplicate crosses frozen partitions")
     labels = _unique(read_jsonl(labels_path, AlertAnnotation), "message_key")
+    for extra_path in additional_labels_paths:
+        extra = _unique(read_jsonl(extra_path, AlertAnnotation), "message_key")
+        if set(extra) & labels.keys():
+            raise ValueError("Duplicate label across review queues")
+        if any(key not in split_rows or split_rows[key].partition != "train_pool" for key in extra):
+            raise ValueError("Additional labels must belong only to the frozen training pool")
+        labels.update(extra)
     if set(labels) - split_rows.keys():
         raise ValueError("A label refers to an alert outside the frozen split")
     if any(split_rows[key].partition == "holdout" for key in labels):
@@ -355,15 +375,17 @@ def build_canonical_dataset(
             "quarantine": sha256_file(quarantine_path),
             "split": sha256_file(split_path),
             "labels": sha256_file(labels_path),
+            **{
+                f"additional_labels_{index}": sha256_file(path)
+                for index, path in enumerate(additional_labels_paths)
+            },
         },
         "canonical_sha256": sha256_file(output_path),
         "usable_alerts": len(alerts),
         "partition_alerts": dict(Counter(row.partition for row in split_rows.values())),
         "label_decisions": dict(decisions),
         "never_labelled_alerts": len(alerts) - len(labels),
-        "without_completed_decision": len(alerts)
-        - decisions["job_alert"]
-        - decisions["not_job"],
+        "without_completed_decision": len(alerts) - decisions["job_alert"] - decisions["not_job"],
         "human_verified_vacancies": len(rows),
         "unique_exact_text_vacancies": len(rows)
         - sum(row.exact_duplicate_of is not None for row in rows),

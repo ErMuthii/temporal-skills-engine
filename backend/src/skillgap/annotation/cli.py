@@ -16,6 +16,7 @@ from skillgap.annotation.sampling import create_sample
 from skillgap.annotation.scope_migration import backfill_scope_basis
 from skillgap.annotation.skill_dataset import evaluate_skills, export_skill_dataset
 from skillgap.annotation.suggestions import DEFAULT_MODEL, generate_suggestions
+from skillgap.annotation.training import create_training_sample
 
 DEFAULT_ALERTS = Path("data/staging/job_alert_emails.jsonl")
 DEFAULT_CANDIDATES = Path("data/processed/vacancy_candidates.jsonl")
@@ -43,6 +44,12 @@ def build_parser() -> argparse.ArgumentParser:
     sample.add_argument("--target", type=int, default=60)
     sample.add_argument("--seed", type=int, default=42)
     sample.add_argument("--force", action="store_true", help="Replace an existing sample")
+    training = commands.add_parser(
+        "training-sample", help="Prepare or extend a frozen training-only review batch"
+    )
+    training.add_argument("--data-root", type=Path, default=Path("data"))
+    training.add_argument("--target", type=int, default=20)
+    training.add_argument("--seed", type=int, default=2026)
 
     review = commands.add_parser("review", help="Label sampled alerts one at a time")
     review.add_argument("--alerts", type=Path, default=DEFAULT_ALERTS)
@@ -89,6 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
     dataset.add_argument("--labels", type=Path, default=DEFAULT_LABELS)
     dataset.add_argument("--output", type=Path, default=DEFAULT_CANONICAL)
     dataset.add_argument("--report", type=Path, default=DEFAULT_QUALITY)
+    dataset.add_argument("--additional-labels", type=Path, action="append", default=[])
     suggest = commands.add_parser("suggest-skills", help="Generate local GLiNER skill proposals")
     suggest.add_argument("--vacancies", type=Path, default=DEFAULT_CANONICAL)
     suggest.add_argument("--output", type=Path, default=DEFAULT_SKILL_SUGGESTIONS)
@@ -96,6 +104,9 @@ def build_parser() -> argparse.ArgumentParser:
     suggest.add_argument("--revision")
     suggest.add_argument("--threshold", type=float, default=0.4)
     suggest.add_argument("--force", action="store_true")
+    suggest.add_argument(
+        "--partition", choices=("development", "train_pool"), default="development"
+    )
     skill_evaluate = commands.add_parser(
         "evaluate-skills", help="Audit skill labels and evaluate independent proposal cohorts"
     )
@@ -120,7 +131,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         result: Mapping[str, object]
-        if args.command == "sample":
+        if args.command == "training-sample":
+            result = create_training_sample(args.data_root, target=args.target, seed=args.seed)
+        elif args.command == "sample":
             result = create_sample(
                 args.alerts,
                 args.candidates,
@@ -169,6 +182,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.labels,
                 args.output,
                 args.report,
+                additional_labels_paths=tuple(args.additional_labels),
             )
         elif args.command == "suggest-skills":
             result = generate_suggestions(
@@ -178,6 +192,7 @@ def main(argv: list[str] | None = None) -> int:
                 model_revision=args.revision,
                 threshold=args.threshold,
                 overwrite=args.force,
+                partition=args.partition,
             )
         elif args.command == "evaluate-skills":
             skill_report = evaluate_skills(args.data_root, args.output, args.curation)
@@ -207,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
                     name: {key: value for key, value in cohort.items() if key != "errors"}
                     for name, cohort in skill_report["cohorts"].items()
                 },
-                "interpretation": "Provisional development diagnostics; adjudicate labels first. "
+                "interpretation": "Provisional partitioned diagnostics; adjudicate labels first. "
                 "Assisted agreement is not independent accuracy.",
             }
         elif args.command == "export-skills":

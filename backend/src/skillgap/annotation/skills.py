@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from threading import Lock
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from skillgap.annotation.dataset import CanonicalVacancy
+from skillgap.annotation.dataset import CanonicalVacancy, SplitAssignment
 from skillgap.annotation.io import read_jsonl, write_jsonl
 from skillgap.annotation.taxonomy import SKILL_IDS
-from skillgap.ingestion.manifest import utc_now
+from skillgap.ingestion.manifest import sha256_file, utc_now
 
 _save_lock = Lock()
 
@@ -48,7 +49,9 @@ class SkillAnnotation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     schema_version: Literal["skill-annotation/v1"] = "skill-annotation/v1"
-    taxonomy_version: Literal["local-skills/v1", "local-skills/v2"] = "local-skills/v2"
+    taxonomy_version: Literal["local-skills/v1", "local-skills/v2", "local-skills/v3"] = (
+        "local-skills/v3"
+    )
     vacancy_key: str
     source_text_hash: str
     annotated_at: str
@@ -83,7 +86,9 @@ class SkillSuggestionSet(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     schema_version: Literal["skill-suggestions/v1"] = "skill-suggestions/v1"
-    taxonomy_version: Literal["local-skills/v1", "local-skills/v2"] = "local-skills/v2"
+    taxonomy_version: Literal["local-skills/v1", "local-skills/v2", "local-skills/v3"] = (
+        "local-skills/v3"
+    )
     vacancy_key: str
     source_text_hash: str
     run_id: str
@@ -102,17 +107,36 @@ class InvalidSkillAnnotation(ValueError):
 class SkillReviewRepository:
     """Use ignored local JSONL; source text is read from the canonical dataset."""
 
-    def __init__(self, data_root: Path) -> None:
+    def __init__(
+        self, data_root: Path, queue: Literal["development", "train_pool"] | None = None
+    ) -> None:
+        self.queue = queue
+        self.data_root = data_root
         self.vacancies_path = data_root / "processed" / "canonical_vacancies.jsonl"
-        self.labels_path = data_root / "annotations" / "skill_labels.jsonl"
-        self.suggestions_path = data_root / "annotations" / "skill_suggestions.jsonl"
+        prefix = "train_" if queue == "train_pool" else ""
+        self.labels_path = data_root / "annotations" / f"{prefix}skill_labels.jsonl"
+        self.suggestions_path = data_root / "annotations" / f"{prefix}skill_suggestions.jsonl"
+        self.label_paths = [self.labels_path]
+        self.suggestion_paths = [self.suggestions_path]
+        if queue is None:
+            self.label_paths.append(data_root / "annotations" / "train_skill_labels.jsonl")
+            self.suggestion_paths.append(
+                data_root / "annotations" / "train_skill_suggestions.jsonl"
+            )
 
-    def _suggestion_record(self, vacancy_key: str) -> SkillSuggestionSet | None:
-        if not self.suggestions_path.exists():
-            return None
-        rows = read_jsonl(self.suggestions_path, SkillSuggestionSet)
+    def _proposals(self) -> list[SkillSuggestionSet]:
+        rows = [
+            row
+            for path in self.suggestion_paths
+            if path.exists()
+            for row in read_jsonl(path, SkillSuggestionSet)
+        ]
         if len({row.vacancy_key for row in rows}) != len(rows):
             raise ValueError("Duplicate suggestion vacancy keys")
+        return rows
+
+    def _suggestion_record(self, vacancy_key: str) -> SkillSuggestionSet | None:
+        rows = self._proposals()
         return next((row for row in rows if row.vacancy_key == vacancy_key), None)
 
     def suggestions(self, vacancy_key: str) -> dict[str, object]:
@@ -143,6 +167,7 @@ class SkillReviewRepository:
             if row.tech_relevance == "yes"
             and row.partition != "holdout"
             and row.exact_duplicate_of is None
+            and (self.queue is None or row.partition == self.queue)
         ]
         result = {row.vacancy_key: row for row in eligible}
         if len(result) != len(eligible):
@@ -151,10 +176,31 @@ class SkillReviewRepository:
             actual_hash = hashlib.sha256(row.description_text.encode("utf-8")).hexdigest()
             if actual_hash != row.source_text_hash:
                 raise ValueError("Canonical vacancy text differs from its source hash")
+        if self.queue == "train_pool":
+            split_path = self.data_root / "annotations" / "frozen_alert_split.jsonl"
+            manifest = json.loads(
+                split_path.with_suffix(".jsonl.manifest.json").read_text(encoding="utf-8")
+            )
+            if manifest.get("split_sha256") != sha256_file(split_path):
+                raise ValueError("Frozen training split checksum changed")
+            assignments = {row.message_key: row for row in read_jsonl(split_path, SplitAssignment)}
+            for row in eligible:
+                assignment = assignments.get(row.source_message_key)
+                if assignment is None or (
+                    assignment.partition != "train_pool"
+                    or assignment.source_content_hash != row.source_content_hash
+                    or assignment.source_message_index != row.source_message_index
+                ):
+                    raise ValueError("Training role differs from its frozen source partition")
         return result
 
     def _labels(self) -> dict[str, SkillAnnotation]:
-        rows = read_jsonl(self.labels_path, SkillAnnotation) if self.labels_path.exists() else []
+        rows = [
+            row
+            for path in self.label_paths
+            if path.exists()
+            for row in read_jsonl(path, SkillAnnotation)
+        ]
         result = {row.vacancy_key: row for row in rows}
         if len(result) != len(rows):
             raise ValueError("Skill labels contain duplicate vacancy keys")
@@ -165,6 +211,14 @@ class SkillReviewRepository:
         labels = self._labels()
         if set(labels) - vacancies.keys():
             raise ValueError("Skill label refers to a role no longer eligible for review")
+        for path in self.label_paths:
+            if path.exists():
+                expected = "train_pool" if path.name.startswith("train_") else "development"
+                if any(
+                    vacancies[row.vacancy_key].partition != expected
+                    for row in read_jsonl(path, SkillAnnotation)
+                ):
+                    raise ValueError("Skill label is stored in the wrong partition queue")
         for key, label in labels.items():
             vacancy = vacancies[key]
             if label.source_text_hash != vacancy.source_text_hash:
@@ -245,6 +299,10 @@ class SkillReviewRepository:
         suggestion_run_id: str | None = None,
     ) -> SkillAnnotation:
         with _save_lock:
+            if self.queue is None and any(
+                row.partition == "train_pool" for row in self._vacancies().values()
+            ):
+                raise InvalidSkillAnnotation("Select an explicit review queue before saving")
             vacancies, labels = self._checked()
             vacancy = vacancies.get(vacancy_key)
             if vacancy is None:

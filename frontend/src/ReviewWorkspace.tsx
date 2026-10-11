@@ -1,4 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { ReviewField } from "./components/ReviewField";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { Input } from "@/components/ui/input";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useDraftProtection } from "./draftProtection";
+import {
+  WorkspaceEmpty,
+  WorkspaceLoading,
+  WorkspaceNotice,
+} from "./components/WorkspaceFeedback";
+import { queueName, queueUrl, type ReviewQueue } from "./reviewQueue";
 
 type Decision = "job_alert" | "not_job" | "unclear";
 type Scope = "fallback" | "explicit_multi" | "explicit_single" | "all";
@@ -87,10 +101,14 @@ async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
 
 export default function ReviewWorkspace({
   apiBaseUrl,
+  queue = "development",
 }: {
   apiBaseUrl: string;
+  queue?: ReviewQueue;
 }) {
-  const [scope, setScope] = useState<Scope>("fallback");
+  const [scope, setScope] = useState<Scope>(
+    queue === "train_pool" ? "all" : "fallback",
+  );
   const [status, setStatus] = useState<ReviewStatus | null>(null);
   const [labelled, setLabelled] = useState<LabelledSummary[]>([]);
   const [item, setItem] = useState<ReviewItem | null>(null);
@@ -104,8 +122,29 @@ export default function ReviewWorkspace({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const baseline = useRef(JSON.stringify({ decision: "", vacancies: [] }));
+  const currentDraft = JSON.stringify({ decision, vacancies });
+  const dirty = !!item && baseline.current !== currentDraft;
+  useDraftProtection(dirty || saving);
 
   const displayItem = useCallback((next: ReviewItem | null) => {
+    baseline.current = JSON.stringify({
+      decision:
+        next?.label?.decision === "deferred"
+          ? ""
+          : (next?.label?.decision ?? ""),
+      vacancies:
+        next?.label?.vacancies.map((role) => ({
+          ...role,
+          market_scope_basis:
+            role.market_scope_basis === "legacy_unspecified"
+              ? ""
+              : (role.market_scope_basis ?? ""),
+          start_line: String(role.start_line),
+          end_line: String(role.end_line),
+          posting_date: role.posting_date ?? "",
+        })) ?? [],
+    });
     setItem(next);
     setBoundaryTarget(null);
     setDecision(
@@ -130,10 +169,14 @@ export default function ReviewWorkspace({
     setError(null);
     try {
       const [nextStatus, nextLabelled, nextItem] = await Promise.all([
-        apiRequest<ReviewStatus>(`${apiBaseUrl}/annotations/status`),
-        apiRequest<LabelledSummary[]>(`${apiBaseUrl}/annotations/labelled`),
+        apiRequest<ReviewStatus>(
+          queueUrl(`${apiBaseUrl}/annotations/status`, queue),
+        ),
+        apiRequest<LabelledSummary[]>(
+          queueUrl(`${apiBaseUrl}/annotations/labelled`, queue),
+        ),
         apiRequest<ReviewItem | null>(
-          `${apiBaseUrl}/annotations/next?stratum=${scope}`,
+          queueUrl(`${apiBaseUrl}/annotations/next?stratum=${scope}`, queue),
         ),
       ]);
       setStatus(nextStatus);
@@ -148,7 +191,7 @@ export default function ReviewWorkspace({
     } finally {
       setLoading(false);
     }
-  }, [apiBaseUrl, displayItem, scope]);
+  }, [apiBaseUrl, displayItem, scope, queue]);
 
   useEffect(() => {
     void loadQueue();
@@ -156,12 +199,19 @@ export default function ReviewWorkspace({
 
   const openSaved = async (messageKey: string) => {
     if (!messageKey) return;
+    if (
+      dirty &&
+      !window.confirm(
+        "Discard unsaved email annotations and open another alert?",
+      )
+    )
+      return;
     setError(null);
     setNotice(null);
     try {
       displayItem(
         await apiRequest<ReviewItem>(
-          `${apiBaseUrl}/annotations/items/${messageKey}`,
+          queueUrl(`${apiBaseUrl}/annotations/items/${messageKey}`, queue),
         ),
       );
     } catch (caught) {
@@ -214,7 +264,10 @@ export default function ReviewWorkspace({
     setNotice(null);
     try {
       await apiRequest(
-        `${apiBaseUrl}/annotations/items/${item.message_key}/label${item.label ? "?replace=true" : ""}`,
+        queueUrl(
+          `${apiBaseUrl}/annotations/items/${item.message_key}/label${item.label ? "?replace=true" : ""}`,
+          queue,
+        ),
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -233,6 +286,7 @@ export default function ReviewWorkspace({
           }),
         },
       );
+      baseline.current = currentDraft;
       setNotice(chosen === "deferred" ? "Alert deferred." : "Label saved.");
       await loadQueue();
     } catch (caught) {
@@ -267,8 +321,7 @@ export default function ReviewWorkspace({
     <section className="review" aria-label="Private alert review">
       <header className="review__header">
         <div>
-          <p className="eyebrow">Local annotation workspace</p>
-          <h2>Review job alerts</h2>
+          <h1>Review job alerts · {queueName(queue)}</h1>
           <p className="review__intro">
             Read the source independently. Proposed role titles and counts stay
             hidden while you label.
@@ -288,68 +341,83 @@ export default function ReviewWorkspace({
       </header>
 
       <div className="review__toolbar">
-        <label>
+        <ReviewField>
           Review queue
-          <select
+          <NativeSelect
             value={scope}
-            onChange={(event) => setScope(event.target.value as Scope)}
+            onChange={(event) => {
+              if (
+                !dirty ||
+                window.confirm(
+                  "Discard unsaved email annotations and change queue?",
+                )
+              )
+                setScope(event.target.value as Scope);
+            }}
           >
-            <option value="fallback">Fallback first</option>
-            <option value="explicit_multi">Explicit multi-role</option>
-            <option value="explicit_single">Explicit single-role</option>
-            <option value="all">All remaining</option>
-          </select>
-        </label>
-        <label>
+            <NativeSelectOption value="fallback">
+              Fallback first
+            </NativeSelectOption>
+            <NativeSelectOption value="explicit_multi">
+              Explicit multi-role
+            </NativeSelectOption>
+            <NativeSelectOption value="explicit_single">
+              Explicit single-role
+            </NativeSelectOption>
+            <NativeSelectOption value="all">All remaining</NativeSelectOption>
+          </NativeSelect>
+        </ReviewField>
+        <ReviewField>
           Revise a saved label
-          <select
+          <NativeSelect
             value={item?.label ? item.message_key : ""}
             onChange={(event) => void openSaved(event.target.value)}
           >
-            <option value="">Choose an alert…</option>
+            <NativeSelectOption value="">Choose an alert…</NativeSelectOption>
             {labelled.map((row) => (
-              <option key={row.message_key} value={row.message_key}>
+              <NativeSelectOption key={row.message_key} value={row.message_key}>
                 #{row.source_message_index} · {row.source_year} · {row.decision}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-        </label>
-        <button
-          className="button button--quiet"
-          onClick={() => void loadQueue()}
+          </NativeSelect>
+        </ReviewField>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            if (
+              !dirty ||
+              window.confirm(
+                "Discard unsaved email annotations and reload the queue?",
+              )
+            )
+              void loadQueue();
+          }}
           type="button"
         >
           Next unreviewed
-        </button>
+        </Button>
       </div>
 
-      {notice && (
-        <p className="review__notice" role="status">
-          {notice}
-        </p>
-      )}
+      {notice && <WorkspaceNotice>{notice}</WorkspaceNotice>}
       {error && (
-        <p className="review__error" role="alert">
+        <WorkspaceNotice error>
           {error}{" "}
           {error.includes("unavailable") &&
             "Start the local review backend to continue."}
-        </p>
+        </WorkspaceNotice>
       )}
-      {loading && <p className="review__empty">Loading review queue…</p>}
+      {loading && <WorkspaceLoading>Loading review queue…</WorkspaceLoading>}
       {!loading && !error && !item && (
-        <p className="review__empty">
+        <WorkspaceEmpty title="Queue review complete">
           No unreviewed alerts remain in this queue. Choose another queue or
           revise a saved label.
-        </p>
+        </WorkspaceEmpty>
       )}
 
       {item && !loading && (
         <div className="review__columns">
           <article className="source-card">
             <div className="source-card__header">
-              <p className="eyebrow">
-                Source email #{item.source_message_index}
-              </p>
               <h3>{item.subject || "Untitled alert"}</h3>
               <p>
                 {item.sent_at
@@ -385,7 +453,6 @@ export default function ReviewWorkspace({
 
           <section className="label-card" aria-label="Your label">
             <div className="label-card__header">
-              <p className="eyebrow">Your independent judgement</p>
               <h3>{item.label ? "Revise label" : "Label this alert"}</h3>
               <p>
                 Mark distinct role blocks, not every repeated mention of a role.
@@ -400,7 +467,7 @@ export default function ReviewWorkspace({
                   ["unclear", "Cannot determine"],
                 ] as const
               ).map(([value, label]) => (
-                <label key={value} className="decision-option">
+                <ReviewField key={value} className="decision-option">
                   <input
                     checked={decision === value}
                     name="decision"
@@ -413,7 +480,7 @@ export default function ReviewWorkspace({
                     value={value}
                   />
                   {label}
-                </label>
+                </ReviewField>
               ))}
             </fieldset>
 
@@ -429,8 +496,9 @@ export default function ReviewWorkspace({
                   <div className="role-card" key={index}>
                     <div className="role-card__title">
                       <strong>Role {index + 1}</strong>
-                      <button
-                        className="text-button"
+                      <Button
+                        variant="link"
+                        size="sm"
                         onClick={() =>
                           setVacancies((current) =>
                             current.filter((_, position) => position !== index),
@@ -439,27 +507,27 @@ export default function ReviewWorkspace({
                         type="button"
                       >
                         Remove
-                      </button>
+                      </Button>
                     </div>
-                    <label>
+                    <ReviewField>
                       Role title
-                      <input
+                      <Input
                         value={role.title}
                         onChange={(event) =>
                           changeVacancy(index, { title: event.target.value })
                         }
                         placeholder="As stated in the alert"
                       />
-                    </label>
+                    </ReviewField>
                     <p className="role-card__hint">
                       If no title is stated, use “Unknown role”.
                     </p>
                     <div className="role-card__range">
                       {(["start_line", "end_line"] as const).map((field) => (
-                        <label key={field}>
+                        <ReviewField key={field}>
                           {field === "start_line" ? "First line" : "Last line"}
                           <div className="line-picker">
-                            <input
+                            <Input
                               min={1}
                               max={item.lines.length}
                               type="number"
@@ -485,12 +553,12 @@ export default function ReviewWorkspace({
                               Pick
                             </button>
                           </div>
-                        </label>
+                        </ReviewField>
                       ))}
                     </div>
-                    <label>
+                    <ReviewField>
                       Tech relevance
-                      <select
+                      <NativeSelect
                         value={role.tech_relevance}
                         onChange={(event) =>
                           changeVacancy(index, {
@@ -499,14 +567,16 @@ export default function ReviewWorkspace({
                           })
                         }
                       >
-                        <option value="unclear">Unclear</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                      </select>
-                    </label>
-                    <label>
+                        <NativeSelectOption value="unclear">
+                          Unclear
+                        </NativeSelectOption>
+                        <NativeSelectOption value="yes">Yes</NativeSelectOption>
+                        <NativeSelectOption value="no">No</NativeSelectOption>
+                      </NativeSelect>
+                    </ReviewField>
+                    <ReviewField>
                       Market scope
-                      <select
+                      <NativeSelect
                         value={role.market_scope}
                         onChange={(event) => {
                           const nextScope = event.target
@@ -518,18 +588,24 @@ export default function ReviewWorkspace({
                           });
                         }}
                       >
-                        <option value="unclear">Unclear</option>
-                        <option value="kenya">Kenya</option>
-                        <option value="remote_eligible">
+                        <NativeSelectOption value="unclear">
+                          Unclear
+                        </NativeSelectOption>
+                        <NativeSelectOption value="kenya">
+                          Kenya
+                        </NativeSelectOption>
+                        <NativeSelectOption value="remote_eligible">
                           Remote, open to Kenya
-                        </option>
-                        <option value="outside_kenya">Outside Kenya</option>
-                      </select>
-                    </label>
+                        </NativeSelectOption>
+                        <NativeSelectOption value="outside_kenya">
+                          Outside Kenya
+                        </NativeSelectOption>
+                      </NativeSelect>
+                    </ReviewField>
                     {role.market_scope !== "unclear" && (
-                      <label>
+                      <ReviewField>
                         Why is that scope assigned?
-                        <select
+                        <NativeSelect
                           value={role.market_scope_basis}
                           onChange={(event) =>
                             changeVacancy(index, {
@@ -538,20 +614,22 @@ export default function ReviewWorkspace({
                             })
                           }
                         >
-                          <option value="">Choose evidence…</option>
-                          <option value="explicit_in_role">
+                          <NativeSelectOption value="">
+                            Choose evidence…
+                          </NativeSelectOption>
+                          <NativeSelectOption value="explicit_in_role">
                             Stated in this role
-                          </option>
-                          <option value="explicit_in_alert">
+                          </NativeSelectOption>
+                          <NativeSelectOption value="explicit_in_alert">
                             Stated elsewhere in the email
-                          </option>
+                          </NativeSelectOption>
                           {role.market_scope === "kenya" && (
-                            <option value="source_curation">
+                            <NativeSelectOption value="source_curation">
                               Inferred from university curation
-                            </option>
+                            </NativeSelectOption>
                           )}
-                        </select>
-                      </label>
+                        </NativeSelect>
+                      </ReviewField>
                     )}
                     {role.market_scope_basis === "source_curation" && (
                       <p className="role-card__hint">
@@ -559,10 +637,10 @@ export default function ReviewWorkspace({
                         location.
                       </p>
                     )}
-                    <label>
+                    <ReviewField>
                       Explicit posting date{" "}
                       <span className="optional">optional</span>
-                      <input
+                      <Input
                         type="date"
                         value={role.posting_date}
                         onChange={(event) =>
@@ -571,24 +649,24 @@ export default function ReviewWorkspace({
                           })
                         }
                       />
-                    </label>
+                    </ReviewField>
                   </div>
                 ))}
-                <button
-                  className="button button--outline"
+                <Button
+                  variant="outline"
                   onClick={() =>
                     setVacancies((current) => [...current, blankVacancy()])
                   }
                   type="button"
                 >
                   + Add another role
-                </button>
+                </Button>
               </div>
             )}
 
             <div className="label-card__actions">
-              <button
-                className="button button--primary"
+              <Button
+                variant="default"
                 disabled={saving || !decision}
                 onClick={() => void save()}
                 type="button"
@@ -598,15 +676,15 @@ export default function ReviewWorkspace({
                   : item.label
                     ? "Save revision"
                     : "Save label & next"}
-              </button>
-              <button
-                className="button button--quiet"
+              </Button>
+              <Button
+                variant="secondary"
                 disabled={saving}
                 onClick={() => void save("deferred")}
                 type="button"
               >
                 Defer for later
-              </button>
+              </Button>
             </div>
           </section>
         </div>

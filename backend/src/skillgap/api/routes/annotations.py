@@ -20,8 +20,10 @@ def require_review_enabled() -> None:
         raise HTTPException(status_code=404, detail="Local review is unavailable")
 
 
-def get_review_repository() -> ReviewRepository:
-    return ReviewRepository(settings.annotation_data_root)
+def get_review_repository(
+    queue: Literal["development", "train_pool"] = "development",
+) -> ReviewRepository:
+    return ReviewRepository(settings.annotation_data_root, queue=queue)
 
 
 ReviewAccess = Annotated[None, Depends(require_review_enabled)]

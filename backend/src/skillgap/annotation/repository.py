@@ -22,12 +22,21 @@ class InvalidAnnotation(ValueError):
 class ReviewRepository:
     """Use the existing private JSONL files; never copy source text into labels."""
 
-    def __init__(self, data_root: Path) -> None:
+    def __init__(
+        self, data_root: Path, queue: Literal["development", "train_pool"] = "development"
+    ) -> None:
+        self.data_root = data_root
+        self.queue = queue
+        prefix = "train_" if queue == "train_pool" else ""
         self.alerts_path = data_root / "staging" / "job_alert_emails.jsonl"
-        self.sample_path = data_root / "annotations" / "review_sample.jsonl"
-        self.labels_path = data_root / "annotations" / "alert_labels.jsonl"
+        self.sample_path = data_root / "annotations" / f"{prefix}review_sample.jsonl"
+        self.labels_path = data_root / "annotations" / f"{prefix}alert_labels.jsonl"
 
     def _sample(self) -> list[SampleItem]:
+        if self.queue == "train_pool":
+            from skillgap.annotation.training import checked_training_sample
+
+            return checked_training_sample(self.data_root)
         sample = read_jsonl(self.sample_path, SampleItem)
         if len({item.message_key for item in sample}) != len(sample):
             raise ValueError("Sample contains duplicate message keys")

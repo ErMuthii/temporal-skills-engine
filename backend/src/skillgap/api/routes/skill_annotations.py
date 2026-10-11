@@ -20,8 +20,10 @@ router = APIRouter(prefix="/skill-annotations", tags=["local annotation"])
 ReviewAccess = Annotated[None, Depends(require_review_enabled)]
 
 
-def get_skill_repository() -> SkillReviewRepository:
-    return SkillReviewRepository(settings.annotation_data_root)
+def get_skill_repository(
+    queue: Literal["development", "train_pool"] = "development",
+) -> SkillReviewRepository:
+    return SkillReviewRepository(settings.annotation_data_root, queue=queue)
 
 
 Repository = Annotated[SkillReviewRepository, Depends(get_skill_repository)]
@@ -60,6 +62,24 @@ def taxonomy(_access: ReviewAccess) -> dict[str, object]:
 def status(_access: ReviewAccess, repository: Repository) -> dict[str, int]:
     try:
         return repository.status()
+    except (OSError, ValueError) as error:
+        raise _read_error(error) from error
+
+
+@router.get("/curation")
+def curation(_access: ReviewAccess, repository: Repository) -> dict[str, object]:
+    from skillgap.annotation.skill_dataset import _audit
+
+    try:
+        vacancies, labels = repository._checked()
+        audit, result = _audit(vacancies, labels)
+        names = {term.id: term.name for term in TECHNOLOGY_TERMS}
+        for term in result["terms"]:
+            term["existing_alias_name"] = names.get(term["existing_alias_id"])
+            for occurrence in term["occurrences"]:
+                occurrence["title"] = vacancies[occurrence["vacancy_key"]].title
+        result["boundary_whitespace_review"] = audit["boundary_whitespace_review"]
+        return result
     except (OSError, ValueError) as error:
         raise _read_error(error) from error
 

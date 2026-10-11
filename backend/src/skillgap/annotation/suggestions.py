@@ -10,7 +10,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from skillgap.annotation.dataset import CanonicalVacancy
@@ -83,7 +83,7 @@ def _chunks(text: str) -> Iterator[tuple[int, str]]:
 
 
 def propose_spans(
-    text: str, predictor: Predictor, *, threshold: float
+    text: str, predictor: Predictor, *, threshold: float, include_vocabulary: bool = True
 ) -> tuple[list[SuggestedSkill], Counter[str]]:
     """Validate exact offsets, merge window duplicates and resolve overlaps."""
     proposals: dict[tuple[int, int], SuggestedSkill] = {}
@@ -120,7 +120,7 @@ def propose_spans(
             key = (suggestion.start_char, suggestion.end_char)
             if key not in proposals or score > (proposals[key].model_score or 0):
                 proposals[key] = suggestion
-    for suggestion in vocabulary_spans(text):
+    for suggestion in vocabulary_spans(text) if include_vocabulary else ():
         key = (suggestion.start_char, suggestion.end_char)
         if key not in proposals:
             proposals[key] = suggestion
@@ -155,12 +155,17 @@ def generate_suggestions(
     overwrite: bool = False,
     predictor: Predictor | None = None,
     model_revision: str | None = None,
+    partition: Literal["development", "train_pool"] | None = None,
 ) -> dict[str, object]:
     """Run local inference on eligible roles and freeze five blind pilot roles."""
     if not 0 < threshold < 1:
         raise ValueError("threshold must be between zero and one")
     labels_path = vacancies_path.parent.parent / "annotations" / "skill_labels.jsonl"
-    if output_path.resolve() in {vacancies_path.resolve(), labels_path.resolve()}:
+    if output_path.resolve() in {
+        vacancies_path.resolve(),
+        labels_path.resolve(),
+        labels_path.with_name("train_skill_labels.jsonl").resolve(),
+    }:
         raise ValueError("Suggestions output must differ from the canonical input")
     manifest_path = output_path.with_suffix(f"{output_path.suffix}.manifest.json")
     if not overwrite and (output_path.exists() or manifest_path.exists()):
@@ -171,6 +176,7 @@ def generate_suggestions(
         if row.tech_relevance == "yes"
         and row.partition != "holdout"
         and row.exact_duplicate_of is None
+        and (partition is None or row.partition == partition)
     ]
     vacancies.sort(key=lambda row: (row.source_message_index, row.source_start_line))
     if len({row.vacancy_key for row in vacancies}) != len(vacancies):
@@ -239,6 +245,7 @@ def generate_suggestions(
     manifest: dict[str, object] = {
         "schema_version": "skill-suggestions-manifest/v1",
         "taxonomy_version": TAXONOMY_VERSION,
+        "partition": partition,
         "run_id": run_id,
         "generated_at": generated_at,
         "model_id": model_id,

@@ -19,9 +19,15 @@ class Settings(BaseSettings):
     environment: str = "development"
     debug: bool = False
     api_v1_prefix: str = "/api/v1"
-    database_url: str = "postgresql+psycopg://skillgap:skillgap@localhost:5432/skillgap"
+    database_url: str = (
+        "postgresql+psycopg://skillgap:change-me-for-local-development@localhost:5432/skillgap"
+    )
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
     annotation_review_enabled: bool = False
+    extraction_workflow_enabled: bool = False
+    model_cache_root: Path = Field(
+        default_factory=lambda: Path(__file__).resolve().parents[4] / "models/artifacts/huggingface"
+    )
     annotation_data_root: Path = Field(
         default_factory=lambda: Path(__file__).resolve().parents[4] / "data"
     )

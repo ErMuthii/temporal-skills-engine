@@ -6,7 +6,8 @@ PNPM := pnpm
 	dev-review-backend \
 	inspect-mbox extract-mbox split-vacancies \
 	annotation-sample annotation-review annotation-review-fallback annotation-audit annotation-evaluate \
-	freeze-split build-dataset install-suggestions skill-suggest skill-evaluate skill-export
+	freeze-split build-dataset install-suggestions skill-suggest skill-evaluate skill-export \
+	training-sample build-training-dataset train-skill-suggest
 
 help:
 	@echo "Temporal Skills Engine development commands"
@@ -33,6 +34,13 @@ help:
 	@echo "  make skill-suggest   Generate private skill proposals (first run downloads checkpoint)"
 	@echo "  make skill-evaluate Audit skill labels, score proposals and create a curation queue"
 	@echo "  make skill-export   Freeze a private versioned skill annotation snapshot"
+	@echo "  make training-sample Prepare training-only email review (optional TARGET=40)"
+	@echo "  make build-training-dataset Combine verified development and training roles"
+	@echo "  make train-skill-suggest Generate separate training-pool skill proposals"
+	@echo "  make migrate         Apply application database migrations"
+	@echo "  make import-vacancies Import verified canonical records idempotently"
+	@echo "  make dev-engine-backend Run private extraction and review API with local model support"
+	@echo "  make baseline-evaluate Compare dictionary, pretrained GLiNER and hybrid on manual dev labels"
 
 bootstrap: install-backend install-frontend
 
@@ -115,7 +123,7 @@ freeze-split:
 	./scripts/annotate.sh freeze-split
 
 build-dataset:
-	./scripts/annotate.sh build-dataset
+	./scripts/annotate.sh build-dataset $(if $(wildcard data/annotations/train_alert_labels.jsonl),--additional-labels data/annotations/train_alert_labels.jsonl,)
 
 install-suggestions:
 	cd backend && $(UV) sync --locked --extra suggestions
@@ -131,5 +139,33 @@ skill-evaluate:
 skill-export:
 	./scripts/annotate.sh export-skills
 
+training-sample:
+	./scripts/annotate.sh training-sample --target $(if $(TARGET),$(TARGET),20)
+
+build-training-dataset:
+	./scripts/annotate.sh build-dataset --additional-labels data/annotations/train_alert_labels.jsonl
+
+train-skill-suggest:
+	HF_HOME="$(CURDIR)/models/artifacts/huggingface" HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_XET=1 \
+		TOKENIZERS_PARALLELISM=false $(UV) run --project backend --extra suggestions \
+		python -m skillgap.annotation.cli suggest-skills --partition train_pool \
+		--output data/annotations/train_skill_suggestions.jsonl $(if $(FORCE),--force,)
+
 clean:
 	docker compose down --remove-orphans
+
+.PHONY: migrate import-vacancies dev-engine-backend baseline-evaluate
+migrate:
+	cd backend && $(UV) run alembic upgrade head
+
+import-vacancies:
+	$(UV) run --project backend python -m skillgap.extraction.cli import
+
+dev-engine-backend:
+	cd backend && ANNOTATION_REVIEW_ENABLED=true EXTRACTION_WORKFLOW_ENABLED=true \
+		HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false $(UV) run --extra suggestions \
+		uvicorn skillgap.api.main:app --reload --host 127.0.0.1 --port 8000
+
+baseline-evaluate:
+	HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false $(UV) run --project backend --extra suggestions \
+		python -m skillgap.extraction.cli evaluate

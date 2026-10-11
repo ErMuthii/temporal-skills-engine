@@ -63,11 +63,7 @@ def _load(
             or assignment.source_content_hash != vacancy.source_content_hash
         ):
             raise ValueError("Canonical vacancy does not match its frozen source partition")
-    rows = (
-        read_jsonl(repo.suggestions_path, SkillSuggestionSet)
-        if repo.suggestions_path.exists()
-        else []
-    )
+    rows = repo._proposals()
     proposals = {row.vacancy_key: row for row in rows}
     if len(proposals) != len(rows):
         raise ValueError("Suggestions contain duplicate vacancy keys")
@@ -274,6 +270,14 @@ def _inputs(repo: SkillReviewRepository, data_root: Path) -> dict[str, str | Non
     return {
         "canonical_vacancies": sha256_file(repo.vacancies_path),
         "skill_labels": sha256_file(repo.labels_path) if repo.labels_path.exists() else None,
+        "train_skill_labels": sha256_file(data_root / "annotations" / "train_skill_labels.jsonl")
+        if (data_root / "annotations" / "train_skill_labels.jsonl").exists()
+        else None,
+        "train_suggestions": sha256_file(
+            data_root / "annotations" / "train_skill_suggestions.jsonl"
+        )
+        if (data_root / "annotations" / "train_skill_suggestions.jsonl").exists()
+        else None,
         "suggestions": sha256_file(repo.suggestions_path)
         if repo.suggestions_path.exists()
         else None,
@@ -286,6 +290,7 @@ def evaluate_skills(data_root: Path, output_path: Path, curation_path: Path) -> 
     """Strict span metrics; assisted agreement is never independent accuracy."""
     repo, vacancies, labels, proposals, input_hashes = _load(data_root)
     protected = {
+        *(path.resolve() for path in [*repo.label_paths, *repo.suggestion_paths]),
         repo.vacancies_path.resolve(),
         repo.labels_path.resolve(),
         repo.suggestions_path.resolve(),
@@ -326,6 +331,17 @@ def evaluate_skills(data_root: Path, output_path: Path, curation_path: Path) -> 
             {f"{row.model_id}@{row.model_revision}" for row in proposals.values()}
         ),
         "cohorts": {name: _metrics(keys, labels, proposals) for name, keys in groups.items()},
+        "partition_cohorts": {
+            partition: {
+                name: _metrics(
+                    [key for key in keys if vacancies[key].partition == partition],
+                    labels,
+                    proposals,
+                )
+                for name, keys in groups.items()
+            }
+            for partition in ("development", "train_pool")
+        },
         "completed_roles_without_proposals": sorted(complete.keys() - proposals.keys()),
         "assisted_labels_with_different_current_run": sorted(
             key
@@ -338,7 +354,7 @@ def evaluate_skills(data_root: Path, output_path: Path, curation_path: Path) -> 
             "Exact, half-open Unicode-codepoint boundaries are required; no fuzzy span credit.",
             "These evaluate the hybrid proposal system, not isolated raw GLiNER predictions.",
             "Assisted labels measure agreement and cannot establish independent model accuracy.",
-            "The manual pilot is a small development diagnostic, not a final held-out benchmark.",
+            "Manual pilots are small partition-specific diagnostics, not held-out benchmarks.",
             "Human labels have not been independently adjudicated; "
             "review flags make metrics provisional.",
             "Unmapped terms remain visible; normalization accuracy uses mapped gold only.",
@@ -372,6 +388,7 @@ def export_skill_dataset(data_root: Path, output_root: Path) -> dict[str, Any]:
             **existing_manifest,
         }
     if output_root.resolve() in {
+        *(path.resolve() for path in [*repo.label_paths, *repo.suggestion_paths]),
         repo.vacancies_path.resolve(),
         repo.labels_path.resolve(),
         repo.suggestions_path.resolve(),

@@ -41,3 +41,7 @@ models/artifacts/
 .vscode/
 *.log
 backups/
+# Local UI review captures can contain private vacancy text.
+.impeccable/
+# Generated inference-runtime session artifact.
+:memory:.ses

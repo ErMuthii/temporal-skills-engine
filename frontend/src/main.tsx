@@ -5,6 +5,7 @@ import App from "./App.tsx";
 import "./index.css";
 
 const root = document.getElementById("root");
+document.documentElement.classList.add("dark");
 
 if (!root) {
   throw new Error("Root element was not found");

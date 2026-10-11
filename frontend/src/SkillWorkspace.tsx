@@ -1,5 +1,20 @@
+import { Button } from "@/components/ui/button";
+import { ReviewField } from "./components/ReviewField";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { Input } from "@/components/ui/input";
 import { useCallback, useEffect, useRef, useState } from "react";
 import SkillPicker, { type TechnologyTerm } from "./SkillPicker";
+import SkillCuration from "./SkillCuration";
+import { useDraftProtection } from "./draftProtection";
+import {
+  WorkspaceEmpty,
+  WorkspaceLoading,
+  WorkspaceNotice,
+} from "./components/WorkspaceFeedback";
+import { queueName, queueUrl, type ReviewQueue } from "./reviewQueue";
 
 type Requirement = "required" | "preferred" | "mentioned" | "unclear";
 type Decision = "annotated" | "no_explicit_skills" | "deferred";
@@ -86,7 +101,13 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
+export default function SkillWorkspace({
+  apiBaseUrl,
+  queue = "development",
+}: {
+  apiBaseUrl: string;
+  queue?: ReviewQueue;
+}) {
   const textRef = useRef<HTMLPreElement>(null);
   const activeKeyRef = useRef<string | null>(null);
   const [item, setItem] = useState<SkillItem | null>(null);
@@ -110,6 +131,7 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [exactPhrase, setExactPhrase] = useState("");
   const [occurrenceIndex, setOccurrenceIndex] = useState(0);
+  useDraftProtection((!!item && hasUnsavedChanges()) || saving);
 
   const display = useCallback((next: SkillItem | null) => {
     activeKeyRef.current = next?.vacancy_key ?? null;
@@ -134,10 +156,16 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
     try {
       const [nextStatus, nextTaxonomy, nextLabelled, nextItem] =
         await Promise.all([
-          request<SkillStatus>(`${apiBaseUrl}/skill-annotations/status`),
+          request<SkillStatus>(
+            queueUrl(`${apiBaseUrl}/skill-annotations/status`, queue),
+          ),
           request<Taxonomy>(`${apiBaseUrl}/skill-annotations/taxonomy`),
-          request<LabelledItem[]>(`${apiBaseUrl}/skill-annotations/labelled`),
-          request<SkillItem | null>(`${apiBaseUrl}/skill-annotations/next`),
+          request<LabelledItem[]>(
+            queueUrl(`${apiBaseUrl}/skill-annotations/labelled`, queue),
+          ),
+          request<SkillItem | null>(
+            queueUrl(`${apiBaseUrl}/skill-annotations/next`, queue),
+          ),
         ]);
       setStatus(nextStatus);
       setTaxonomy(nextTaxonomy);
@@ -152,7 +180,7 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
     } finally {
       setLoading(false);
     }
-  }, [apiBaseUrl, display]);
+  }, [apiBaseUrl, display, queue]);
 
   useEffect(() => {
     void loadQueue();
@@ -160,12 +188,17 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 
   const openSaved = async (key: string) => {
     if (!key) return;
+    if (
+      hasUnsavedChanges() &&
+      !window.confirm("Discard unsaved skill changes and open another role?")
+    )
+      return;
     setError(null);
     setNotice(null);
     try {
       display(
         await request<SkillItem>(
-          `${apiBaseUrl}/skill-annotations/items/${key}`,
+          queueUrl(`${apiBaseUrl}/skill-annotations/items/${key}`, queue),
         ),
       );
     } catch (caught) {
@@ -273,7 +306,10 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
         state: string;
         proposal?: SuggestionProposal;
       }>(
-        `${apiBaseUrl}/skill-annotations/items/${item.vacancy_key}/suggestions`,
+        queueUrl(
+          `${apiBaseUrl}/skill-annotations/items/${item.vacancy_key}/suggestions`,
+          queue,
+        ),
       );
       if (result.state !== "available" || !result.proposal) {
         throw new Error(
@@ -349,7 +385,10 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
     setNotice(null);
     try {
       await request(
-        `${apiBaseUrl}/skill-annotations/items/${item.vacancy_key}/label${item.label ? "?replace=true" : ""}`,
+        queueUrl(
+          `${apiBaseUrl}/skill-annotations/items/${item.vacancy_key}/label${item.label ? "?replace=true" : ""}`,
+          queue,
+        ),
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -378,6 +417,34 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
       setNotice(
         decision === "deferred" ? "Vacancy deferred." : "Skill label saved.",
       );
+      setItem((current) =>
+        current
+          ? {
+              ...current,
+              label: {
+                decision,
+                suggestion_run_id: suggestionRunId,
+                mentions:
+                  decision === "annotated"
+                    ? mentions.map((mention) => ({
+                        start_char: mention.start_char,
+                        end_char: mention.end_char,
+                        surface: mention.surface,
+                        skill_id:
+                          mention.mapping === "unmapped"
+                            ? null
+                            : mention.mapping,
+                        unmapped_label:
+                          mention.mapping === "unmapped"
+                            ? mention.unmapped_label
+                            : null,
+                        requirement: mention.requirement,
+                      }))
+                    : [],
+              },
+            }
+          : current,
+      );
       await loadQueue();
     } catch (caught) {
       setError(
@@ -390,12 +457,42 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
     }
   };
 
+  function hasUnsavedChanges() {
+    const saved =
+      item?.label?.mentions.map((mention) => ({
+        ...mention,
+        mapping: mention.skill_id ?? "unmapped",
+      })) ?? [];
+    const normalize = (rows: MentionDraft[]) =>
+      rows.map(
+        ({
+          start_char,
+          end_char,
+          surface,
+          mapping,
+          unmapped_label,
+          requirement,
+        }) => ({
+          start_char,
+          end_char,
+          surface,
+          mapping,
+          unmapped_label,
+          requirement,
+        }),
+      );
+    return (
+      JSON.stringify(normalize(mentions)) !==
+        JSON.stringify(normalize(saved)) ||
+      suggestionRunId !== (item?.label?.suggestion_run_id ?? null)
+    );
+  }
+
   return (
     <section className="review skill-review" aria-label="Private skill review">
       <header className="review__header">
         <div>
-          <p className="eyebrow">Local annotation workspace</p>
-          <h2>Mark explicit skills</h2>
+          <h1>Mark explicit skills · {queueName(queue)}</h1>
           <p className="review__intro">
             Select exact phrases in human-verified tech vacancies. Do not infer
             skills absent from the text.
@@ -413,56 +510,81 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
         </div>
       </header>
       <div className="review__toolbar skill-review__toolbar">
-        <label>
+        <ReviewField>
           Revise a skill label
-          <select
+          <NativeSelect
             value={item?.label ? item.vacancy_key : ""}
             onChange={(event) => void openSaved(event.target.value)}
           >
-            <option value="">Choose a vacancy…</option>
+            <NativeSelectOption value="">Choose a vacancy…</NativeSelectOption>
             {labelled.map((row) => (
-              <option key={row.vacancy_key} value={row.vacancy_key}>
+              <NativeSelectOption key={row.vacancy_key} value={row.vacancy_key}>
                 #{row.source_message_index} · {row.title} · {row.decision}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-        </label>
-        <button
-          className="button button--quiet"
-          onClick={() => void loadQueue()}
+          </NativeSelect>
+        </ReviewField>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            if (
+              !hasUnsavedChanges() ||
+              window.confirm(
+                "Discard unsaved skill changes and reload the queue?",
+              )
+            )
+              void loadQueue();
+          }}
           type="button"
         >
           Next unreviewed
-        </button>
+        </Button>
         <span className="skill-review__version">
           Taxonomy {taxonomy?.version ?? "–"}
         </span>
       </div>
-      {notice && (
-        <p className="review__notice" role="status">
-          {notice}
-        </p>
+      {!loading && !error && (
+        <SkillCuration
+          url={queueUrl(`${apiBaseUrl}/skill-annotations/curation`, queue)}
+          onReview={(key) => void openSaved(key)}
+        />
       )}
+      {notice && <WorkspaceNotice>{notice}</WorkspaceNotice>}
       {error && (
-        <p className="review__error" role="alert">
+        <WorkspaceNotice error>
           {error}
           {error.includes("Local review is unavailable") &&
             " Start the local review backend to continue."}
-        </p>
+        </WorkspaceNotice>
       )}
-      {loading && <p className="review__empty">Loading verified tech roles…</p>}
+      {loading && (
+        <WorkspaceLoading>Loading verified tech roles…</WorkspaceLoading>
+      )}
       {!loading && !error && !item && (
-        <p className="review__empty">
-          No unreviewed tech roles remain. You can revise a saved label above.
-        </p>
+        <WorkspaceEmpty
+          title={
+            queue === "train_pool" && status?.total === 0
+              ? "Training roles are not ready yet"
+              : "Queue review complete"
+          }
+        >
+          {queue === "train_pool" && status?.total === 0 ? (
+            <>
+              No verified training tech roles yet. Review training emails first,
+              then run <code>make build-training-dataset</code> and reload.
+            </>
+          ) : (
+            <>
+              No unreviewed tech roles remain. You can revise a saved label
+              above.
+            </>
+          )}
+        </WorkspaceEmpty>
       )}
       {item && !loading && (
         <div className="review__columns">
           <article className="source-card">
             <div className="source-card__header">
-              <p className="eyebrow">
-                Verified role · source email #{item.source_message_index}
-              </p>
               <h3>{item.title}</h3>
               <p>
                 Observed{" "}
@@ -490,7 +612,6 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
           </article>
           <section className="label-card" aria-label="Skill labels">
             <div className="label-card__header">
-              <p className="eyebrow">Your evidence</p>
               <h3>
                 {item.label ? "Revise skill label" : "Label this vacancy"}
               </h3>
@@ -513,8 +634,8 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
                       Suggestions stay hidden until you choose to view them.
                       Check the full description for missed skills.
                     </p>
-                    <button
-                      className="button button--outline"
+                    <Button
+                      variant="outline"
                       type="button"
                       disabled={
                         !item.suggestions_available || loadingSuggestions
@@ -524,7 +645,7 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
                       {loadingSuggestions
                         ? "Loading suggestions…"
                         : "Show model suggestions"}
-                    </button>
+                    </Button>
                     {!item.suggestions_available && (
                       <p>
                         No current proposals are loaded for this role. Run{" "}
@@ -563,17 +684,18 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
                               · {suggestion.skill_id ?? "Unmapped"}
                             </small>
                             <div>
-                              <button
-                                className="button button--outline"
+                              <Button
+                                variant="outline"
                                 type="button"
                                 onClick={() =>
                                   acceptSuggestion(suggestion, index)
                                 }
                               >
                                 Add suggestion
-                              </button>
-                              <button
-                                className="text-button"
+                              </Button>
+                              <Button
+                                variant="link"
+                                size="sm"
                                 type="button"
                                 onClick={() =>
                                   setDismissedSuggestions((current) => [
@@ -583,7 +705,7 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
                                 }
                               >
                                 Dismiss
-                              </button>
+                              </Button>
                             </div>
                           </div>
                         ),
@@ -600,19 +722,19 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
                       ? "Highlight the next skill phrase in the vacancy text to add another mention."
                       : "Highlight a skill phrase in the vacancy text to enable Add mention."}
                 </span>
-                <button
-                  className="button button--outline"
+                <Button
+                  variant="outline"
                   disabled={!selection}
                   onClick={() => addMention()}
                   type="button"
                 >
                   Add mention
-                </button>
+                </Button>
               </div>
               <div className="skill-review__phrase-entry">
-                <label>
+                <ReviewField>
                   Find exact skill phrase
-                  <input
+                  <Input
                     value={exactPhrase}
                     onChange={(event) => {
                       setExactPhrase(event.target.value);
@@ -621,7 +743,7 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
                     placeholder="Type the phrase exactly as shown, e.g. Python"
                     aria-describedby="skill-phrase-hint"
                   />
-                </label>
+                </ReviewField>
                 <p id="skill-phrase-hint" role="status">
                   {!exactPhrase.trim()
                     ? "Alternative to highlighting. Only phrases present in this vacancy can be added."
@@ -630,31 +752,34 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
                       : `${phraseMatches.length} exact ${phraseMatches.length === 1 ? "occurrence" : "occurrences"} found.`}
                 </p>
                 {phraseMatches.length > 1 && (
-                  <label>
+                  <ReviewField>
                     Source occurrence
-                    <select
+                    <NativeSelect
                       value={occurrenceIndex}
                       onChange={(event) =>
                         setOccurrenceIndex(Number(event.target.value))
                       }
                     >
                       {phraseMatches.map((match, index) => (
-                        <option key={match.start_char} value={index}>
+                        <NativeSelectOption
+                          key={match.start_char}
+                          value={index}
+                        >
                           Occurrence {index + 1} · characters {match.start_char}
                           –{match.end_char}
-                        </option>
+                        </NativeSelectOption>
                       ))}
-                    </select>
-                  </label>
+                    </NativeSelect>
+                  </ReviewField>
                 )}
-                <button
-                  className="button button--outline"
+                <Button
+                  variant="outline"
                   type="button"
                   disabled={!phraseMatches[occurrenceIndex]}
                   onClick={() => addMention(phraseMatches[occurrenceIndex])}
                 >
                   Add exact phrase
-                </button>
+                </Button>
               </div>
               <p className="skill-review__mention-count" role="status">
                 {mentions.length}{" "}
@@ -668,8 +793,9 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
                 >
                   <div className="role-card__title">
                     <strong>“{mention.surface}”</strong>
-                    <button
-                      className="text-button"
+                    <Button
+                      variant="link"
+                      size="sm"
                       onClick={() =>
                         setMentions((current) =>
                           current.filter((_, position) => position !== index),
@@ -678,7 +804,7 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
                       type="button"
                     >
                       Remove
-                    </button>
+                    </Button>
                   </div>
                   <small>
                     Characters {mention.start_char}–{mention.end_char}
@@ -689,9 +815,9 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
                     onChange={(mapping) => updateMention(index, { mapping })}
                   />
                   {mention.mapping === "unmapped" && (
-                    <label>
+                    <ReviewField>
                       Unmapped term
-                      <input
+                      <Input
                         value={mention.unmapped_label ?? ""}
                         onChange={(event) =>
                           updateMention(index, {
@@ -699,11 +825,11 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
                           })
                         }
                       />
-                    </label>
+                    </ReviewField>
                   )}
-                  <label>
+                  <ReviewField>
                     How is it requested?
-                    <select
+                    <NativeSelect
                       value={mention.requirement}
                       onChange={(event) =>
                         updateMention(index, {
@@ -711,42 +837,48 @@ export default function SkillWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
                         })
                       }
                     >
-                      <option value="unclear">Unclear</option>
-                      <option value="required">Required</option>
-                      <option value="preferred">Preferred</option>
-                      <option value="mentioned">
+                      <NativeSelectOption value="unclear">
+                        Unclear
+                      </NativeSelectOption>
+                      <NativeSelectOption value="required">
+                        Required
+                      </NativeSelectOption>
+                      <NativeSelectOption value="preferred">
+                        Preferred
+                      </NativeSelectOption>
+                      <NativeSelectOption value="mentioned">
                         Mentioned, not specified
-                      </option>
-                    </select>
-                  </label>
+                      </NativeSelectOption>
+                    </NativeSelect>
+                  </ReviewField>
                 </div>
               ))}
             </div>
             <div className="label-card__actions">
-              <button
-                className="button button--primary"
+              <Button
+                variant="default"
                 disabled={saving}
                 onClick={() => void save("annotated")}
                 type="button"
               >
                 {saving ? "Saving…" : "Save mentions & next"}
-              </button>
-              <button
-                className="button button--outline"
+              </Button>
+              <Button
+                variant="outline"
                 disabled={saving}
                 onClick={() => void save("no_explicit_skills")}
                 type="button"
               >
                 No explicit skills
-              </button>
-              <button
-                className="button button--quiet"
+              </Button>
+              <Button
+                variant="secondary"
                 disabled={saving}
                 onClick={() => void save("deferred")}
                 type="button"
               >
                 Defer
-              </button>
+              </Button>
             </div>
           </section>
         </div>
