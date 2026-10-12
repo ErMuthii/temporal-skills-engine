@@ -10,6 +10,7 @@ from skillgap.annotation.io import read_jsonl, write_jsonl
 from skillgap.annotation.models import AlertAnnotation, SampleItem, VacancyLabel
 from skillgap.ingestion.manifest import utc_now
 from skillgap.preprocessing.models import StagedEmailAlertInput
+from skillgap.preprocessing.vacancy_splitter import BOUNDARY_VERSION, split_alert
 
 ReviewStratum = Literal["fallback", "explicit_multi", "explicit_single"]
 _save_lock = Lock()
@@ -93,6 +94,7 @@ class ReviewRepository:
         label = next((row for row in self._labels() if row.message_key == item.message_key), None)
         return {
             "message_key": item.message_key,
+            "source_content_hash": item.source_content_hash,
             "source_message_index": item.source_message_index,
             "source_year": item.source_year,
             "stratum": item.stratum,
@@ -116,6 +118,32 @@ class ReviewRepository:
             if item.message_key in labels
         ]
 
+    def boundary_proposals(self, message_key: str) -> dict[str, object]:
+        if self.queue != "train_pool":
+            raise KeyError("Boundary assistance is restricted to the training queue")
+        item = next((row for row in self._sample() if row.message_key == message_key), None)
+        if item is None:
+            raise KeyError("Alert is not in the training sample")
+        result = split_alert(self._alert(item))
+        return {
+            "source_content_hash": item.source_content_hash,
+            "version": BOUNDARY_VERSION,
+            "state": "fallback" if result.used_fallback else "proposed",
+            "proposals": []
+            if result.used_fallback
+            else [
+                {
+                    "start_line": row.source_start_line,
+                    "end_line": row.source_end_line,
+                    "title": row.title_candidate,
+                    "method": row.split_method,
+                    "warnings": row.warnings,
+                }
+                for row in result.candidates
+            ],
+            "interpretation": "Unverified rule-based boundaries; not jobs or accuracy scores.",
+        }
+
     def save(
         self,
         message_key: str,
@@ -123,8 +151,20 @@ class ReviewRepository:
         vacancies: list[VacancyLabel],
         *,
         replace: bool = False,
+        review_method: Literal["manual", "assisted"] = "manual",
+        boundary_proposal_version: str | None = None,
+        boundaries_confirmed: bool = False,
     ) -> AlertAnnotation:
         with _save_lock:
+            if review_method == "assisted":
+                if self.queue != "train_pool" or boundary_proposal_version != BOUNDARY_VERSION:
+                    raise InvalidAnnotation(
+                        "Boundary assistance requires the current training proposal version"
+                    )
+                if decision == "job_alert" and not boundaries_confirmed:
+                    raise InvalidAnnotation(
+                        "Confirm proposed boundaries and relevance before saving"
+                    )
             item = next((row for row in self._sample() if row.message_key == message_key), None)
             if item is None:
                 raise KeyError("Message key is absent from the review sample")
@@ -147,6 +187,8 @@ class ReviewRepository:
                 annotated_at=utc_now().isoformat(),
                 decision=decision,
                 vacancies=vacancies,
+                review_method=review_method,
+                boundary_proposal_version=boundary_proposal_version,
             )
             by_label[message_key] = label
             write_jsonl(self.labels_path, list(by_label.values()))

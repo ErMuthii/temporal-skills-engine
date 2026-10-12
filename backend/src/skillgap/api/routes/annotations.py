@@ -59,9 +59,14 @@ class VacancyInput(BaseModel):
 class LabelInput(BaseModel):
     decision: Literal["job_alert", "not_job", "unclear", "deferred"]
     vacancies: list[VacancyInput] = Field(default_factory=list)
+    review_method: Literal["manual", "assisted"] = "manual"
+    boundary_proposal_version: str | None = None
+    boundaries_confirmed: bool = False
 
     @model_validator(mode="after")
     def validate_decision(self) -> LabelInput:
+        if (self.review_method == "assisted") != bool(self.boundary_proposal_version):
+            raise ValueError("Assisted boundary review needs a proposal version")
         if (self.decision == "job_alert") != bool(self.vacancies):
             raise ValueError("Job alerts need at least one role; other decisions need none")
         previous_end = 0
@@ -139,7 +144,15 @@ def save_label(
             )
             for row in body.vacancies
         ]
-        label = repository.save(message_key, body.decision, vacancies, replace=replace)
+        label = repository.save(
+            message_key,
+            body.decision,
+            vacancies,
+            replace=replace,
+            review_method=body.review_method,
+            boundary_proposal_version=body.boundary_proposal_version,
+            boundaries_confirmed=body.boundaries_confirmed,
+        )
     except KeyError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except FileExistsError as error:
@@ -149,3 +162,17 @@ def save_label(
     except (OSError, ValueError) as error:
         raise _read_error(error) from error
     return {"label": label.model_dump(mode="json")}
+
+
+@router.get("/items/{message_key}/boundary-proposals")
+def boundary_proposals(
+    message_key: str,
+    _access: ReviewAccess,
+    repository: Repository,
+) -> dict[str, object]:
+    try:
+        return repository.boundary_proposals(message_key)
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except (OSError, ValueError) as error:
+        raise _read_error(error) from error

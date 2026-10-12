@@ -23,6 +23,13 @@ LABELLED_HEADING_PATTERN = re.compile(
 MARKUP_PATTERN = re.compile(r"^[*_#\s]+|[*_#\s]+$")
 STARRED_LINE_PATTERN = re.compile(r"^\s*(?:>\s*)?(\*{1,2})([^*\n]+)\1\s*$")
 INLINE_URL_PATTERN = re.compile(r"<https?://[^>]+>", re.IGNORECASE)
+BOUNDARY_VERSION = "company-role/v2"
+ROLE_WORD_PATTERN = re.compile(
+    r"\b(?:engineer|developer|analyst|manager|officer|intern|internship|assistant|"
+    r"specialist|administrator|architect|consultant|designer|technician|scientist|"
+    r"accountant|coordinator|director|associate|lead|executive|trainee)\b",
+    re.IGNORECASE,
+)
 
 SECTION_LABELS = {
     "about us",
@@ -40,7 +47,25 @@ SECTION_LABELS = {
     "required qualifications",
     "job requirements",
     "apply now",
+    "apply here",
+    "internships",
+    "experienced hire roles",
+    "minimum requirements",
+    "technical skills",
+    "required skills",
 }
+NON_ROLE_PREFIXES = (
+    "application deadline",
+    "application link",
+    "apply here",
+    "send your",
+    "see attached",
+    "closing date",
+    "deadline",
+    "email",
+    "direct line",
+    "enquiries",
+)
 REQUIREMENT_TERMS = {
     "ability to",
     "bachelor",
@@ -113,7 +138,7 @@ def _looks_like_title(value: str, *, lines: list[str], line_index: int) -> bool:
         return False
     if not any(character.isalpha() for character in cleaned):
         return False
-    if folded.rstrip(":") in SECTION_LABELS:
+    if folded.rstrip(":;") in SECTION_LABELS or folded.startswith(NON_ROLE_PREFIXES):
         return False
     if cleaned.endswith((".", ";", ",")):
         return False
@@ -153,23 +178,46 @@ def _find_company_role_headings(lines: list[str]) -> list[Heading]:
     """
 
     headings: list[Heading] = []
+    role_lines: set[int] = set()
+    company_context = False
     for index, line in enumerate(lines):
+        if _clean_heading(line).casefold().rstrip(",:") in {"best", "regards", "kind regards"}:
+            break
         company = _starred_text(line)
         if company is None or not 2 <= len(company) <= 140:
             continue
-        if company.casefold().rstrip(":") in SECTION_LABELS:
+        if company.casefold().rstrip(":;") in SECTION_LABELS or company.casefold().startswith(
+            NON_ROLE_PREFIXES
+        ):
+            continue
+        if index in role_lines:
+            continue
+        # A role title cannot also become the company of a following bold heading.
+        if ROLE_WORD_PATTERN.search(company):
+            if company_context and _looks_like_title(company, lines=lines, line_index=index):
+                following = [
+                    _clean_heading(value).casefold().rstrip(":")
+                    for value in lines[index + 1 : index + 6]
+                    if value.strip()
+                ]
+                if any(value in REQUIREMENT_CONTEXT for value in following[:2]):
+                    headings.append(Heading(index, company, "starred_company_role"))
+                    role_lines.add(index)
             continue
         if index > 0 and lines[index - 1].strip():
             continue
-        for title_index in range(index + 1, min(index + 4, len(lines))):
+        for title_index in range(index + 1, min(index + 5, len(lines))):
             if not lines[title_index].strip():
-                break
+                continue
             title = _starred_text(lines[title_index])
             if title is None:
-                continue
+                break
             if _looks_like_title(title, lines=lines, line_index=title_index):
                 headings.append(Heading(index, title, "starred_company_role"))
+                role_lines.add(title_index)
+                company_context = True
                 break
+            break
     return headings
 
 

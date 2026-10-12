@@ -16,6 +16,7 @@ from skillgap.annotation.dataset import (
 )
 from skillgap.annotation.io import read_jsonl, write_jsonl
 from skillgap.annotation.models import AlertAnnotation, SampleItem, VacancyLabel
+from skillgap.annotation.refresh import audit_refresh, evaluate_boundaries
 from skillgap.annotation.repository import ReviewRepository
 from skillgap.annotation.skill_dataset import evaluate_skills, export_skill_dataset
 from skillgap.annotation.skills import SkillAnnotation, SkillMention, SkillReviewRepository
@@ -24,7 +25,7 @@ from skillgap.annotation.training import checked_training_sample, create_trainin
 from skillgap.core.config import settings
 from skillgap.ingestion.manifest import sha256_file
 from skillgap.preprocessing.models import StagedEmailAlertInput
-from skillgap.preprocessing.vacancy_splitter import split_alert
+from skillgap.preprocessing.vacancy_splitter import BOUNDARY_VERSION, split_alert
 
 
 def _prepare(root: Path) -> dict[str, Path]:
@@ -95,6 +96,181 @@ def _build(paths: dict[str, Path], extra: Path | None = None) -> None:
         paths["report"],
         additional_labels_paths=(extra,) if extra else (),
     )
+
+
+def test_refresh_preserves_working_files_and_flags_changed_eligibility(tmp_path: Path) -> None:
+    paths = _prepare(tmp_path)
+    repository = ReviewRepository(tmp_path)
+    key = read_jsonl(paths["sample"], SampleItem)[0].message_key
+    role = VacancyLabel(
+        start_line=1,
+        end_line=2,
+        title="Engineer",
+        tech_relevance="yes",
+        market_scope="unclear",
+        market_scope_basis="unknown",
+    )
+    repository.save(key, "job_alert", [role])
+    _build(paths)
+    vacancy = read_jsonl(paths["output"], CanonicalVacancy)[0]
+    skill_path = tmp_path / "annotations/skill_labels.jsonl"
+    write_jsonl(
+        skill_path,
+        [
+            SkillAnnotation(
+                vacancy_key=vacancy.vacancy_key,
+                source_text_hash=vacancy.source_text_hash,
+                annotated_at="2026-10-11T00:00:00+00:00",
+                decision="no_explicit_skills",
+                mentions=[],
+            )
+        ],
+    )
+    repository.save(
+        key, "job_alert", [role.model_copy(update={"tech_relevance": "no"})], replace=True
+    )
+    protected = [
+        paths["output"],
+        paths["report"],
+        paths["candidates"],
+        paths["split"],
+        paths["labels"],
+        skill_path,
+    ]
+    before = {path: sha256_file(path) for path in protected}
+    result = audit_refresh(tmp_path)
+    assert result["blocking_issue_count"] == 1
+    assert result["safe_to_replace_after_review"] is False
+    assert result["change_counts"]["eligibility_changed"] == 1
+    assert before == {path: sha256_file(path) for path in protected}
+
+
+def test_refresh_checks_character_spans_and_boundary_key_changes(tmp_path: Path) -> None:
+    paths = _prepare(tmp_path)
+    repository = ReviewRepository(tmp_path)
+    key = read_jsonl(paths["sample"], SampleItem)[0].message_key
+    role = VacancyLabel(
+        start_line=1,
+        end_line=2,
+        title="Engineer",
+        tech_relevance="yes",
+        market_scope="unclear",
+        market_scope_basis="unknown",
+    )
+    repository.save(key, "job_alert", [role])
+    _build(paths)
+    vacancy = read_jsonl(paths["output"], CanonicalVacancy)[0]
+    start = vacancy.description_text.index("Python")
+    write_jsonl(
+        tmp_path / "annotations/skill_labels.jsonl",
+        [
+            SkillAnnotation(
+                vacancy_key=vacancy.vacancy_key,
+                source_text_hash=vacancy.source_text_hash,
+                annotated_at="2026-10-11T00:00:00+00:00",
+                decision="annotated",
+                mentions=[
+                    SkillMention(
+                        start_char=start,
+                        end_char=start + 6,
+                        surface="Python",
+                        unmapped_label="Python",
+                        requirement="mentioned",
+                    )
+                ],
+            )
+        ],
+    )
+    assert audit_refresh(tmp_path)["blocking_issue_count"] == 0
+    skill_path = tmp_path / "annotations/skill_labels.jsonl"
+    annotation = read_jsonl(skill_path, SkillAnnotation)[0]
+    bad_mention = annotation.mentions[0].model_copy(update={"surface": "wrong!"})
+    write_jsonl(skill_path, [annotation.model_copy(update={"mentions": [bad_mention]})])
+    assert audit_refresh(tmp_path)["blocking_issue_count"] == 1
+    write_jsonl(skill_path, [annotation])
+    repository.save(key, "job_alert", [role.model_copy(update={"start_line": 2})], replace=True)
+    result = audit_refresh(tmp_path)
+    assert result["blocking_issue_count"] == 1
+    assert result["change_counts"]["removed"] == 1
+    assert result["change_counts"]["added"] == 1
+
+
+def test_refresh_fails_if_review_inputs_change_during_build(tmp_path: Path, monkeypatch) -> None:
+    from skillgap.annotation import refresh
+
+    paths = _prepare(tmp_path)
+    _build(paths)
+    old_hash = sha256_file(paths["output"])
+    original = refresh.build_canonical_dataset
+
+    def racing_build(*args, **kwargs):
+        result = original(*args, **kwargs)
+        repository = ReviewRepository(tmp_path)
+        key = read_jsonl(paths["sample"], SampleItem)[0].message_key
+        repository.save(key, "not_job", [])
+        return result
+
+    monkeypatch.setattr(refresh, "build_canonical_dataset", racing_build)
+    with pytest.raises(ValueError, match="changed during the audit"):
+        audit_refresh(tmp_path)
+    assert sha256_file(paths["output"]) == old_hash
+
+
+def test_boundary_proposals_are_read_only_training_only_and_confirmation_required(
+    tmp_path: Path,
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    paths = _prepare(tmp_path)
+    create_training_sample(tmp_path, target=2)
+    monkeypatch.setattr(settings, "annotation_data_root", tmp_path)
+    monkeypatch.setattr(settings, "annotation_review_enabled", True)
+    monkeypatch.setattr(settings, "environment", "development")
+    key = checked_training_sample(tmp_path)[0].message_key
+    api = f"/api/v1/annotations/items/{key}"
+    protected = [
+        paths["labels"],
+        paths["split"],
+        paths["candidates"],
+        tmp_path / "annotations/train_alert_labels.jsonl",
+    ]
+    before = {path: sha256_file(path) for path in protected}
+    assert client.get(f"{api}/boundary-proposals").status_code == 404
+    assert client.get(f"{api}/boundary-proposals?queue=holdout").status_code == 422
+    result = client.get(f"{api}/boundary-proposals?queue=train_pool")
+    assert result.status_code == 200
+    assert result.json()["version"] == BOUNDARY_VERSION
+    assert result.json()["state"] == "proposed"
+    assert before == {path: sha256_file(path) for path in protected}
+    body = {
+        "decision": "job_alert",
+        "review_method": "assisted",
+        "boundary_proposal_version": BOUNDARY_VERSION,
+        "vacancies": [
+            {
+                "start_line": 1,
+                "end_line": 2,
+                "title": "Engineer",
+                "tech_relevance": "yes",
+                "market_scope": "unclear",
+                "market_scope_basis": "unknown",
+            }
+        ],
+    }
+    assert client.put(f"{api}/label?queue=train_pool", json=body).status_code == 422
+    body["boundaries_confirmed"] = True
+    saved = client.put(f"{api}/label?queue=train_pool", json=body)
+    assert saved.status_code == 200
+    assert saved.json()["label"]["review_method"] == "assisted"
+    assert sha256_file(paths["labels"]) == before[paths["labels"]]
+
+
+def test_boundary_comparison_keeps_frozen_candidates_intact(tmp_path: Path) -> None:
+    paths = _prepare(tmp_path)
+    before = sha256_file(paths["candidates"])
+    result = evaluate_boundaries(tmp_path)
+    assert result["baseline"]["sample_size"] == result["proposed"]["sample_size"]
+    assert sha256_file(paths["candidates"]) == before
 
 
 def test_training_batch_extends_without_changing_labels_or_holdout(tmp_path: Path) -> None:

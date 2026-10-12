@@ -49,9 +49,56 @@ Existing human labels are never replaced by sampling.
 
 ## Review roles before skills
 
+Before rebuilding the working canonical dataset after editing existing email
+labels, run the non-destructive refresh audit:
+
+```sh
+make dataset-refresh-audit
+make boundary-evaluate
+```
+
+The first command rebuilds into a new ignored `data/processed/dataset_refreshes/`
+directory, compares changed records and eligibility, then checks every existing
+skill label and suggestion against the proposed canonical text and partition.
+It flags removed/boundary-changed records, ineligible roles, stale source hashes,
+incorrect spans, overlapping suggestions and duplicate records. It **never**
+replaces the working dataset, relocates offsets, deletes labels, regenerates
+suggestions or changes the frozen split. If an input changes during the audit,
+the command fails; the snapshot is not approval to overwrite the dataset.
+
+Review `blocking_issues` in the printed audit path before any normal dataset
+build. Correct mistaken email relevance labels through the development dashboard.
+If a role truly ceased to be eligible or its boundaries changed, preserve its
+old annotation/proposal in a separate private archive and explicitly adjudicate
+the replacement; do not silently shift spans. Archiving/adjudication is not
+automated by this command. Rerun the audit after those decisions. The existing
+`build-training-dataset` command is a write operation, not a guarded audit: do
+not run it while blockers remain or use an old audit after further edits.
+
+The second command compares original and revised splitting on the same reviewed
+development sample, writing proposed candidates and comparison metrics separately
+under `data/processed/boundary_evaluations/`. It does not overwrite the candidate
+or quarantine files bound into the frozen split. These are small, unweighted
+development diagnostics, not archive-wide accuracy or untouched test results.
+Do not rerun `split-vacancies` against the frozen source files to get new proposals.
+
 1. Open **Review training emails** on the overview.
-2. Read every source email; label all role boundaries and relevance, including
-   non-tech roles. Do not treat splitter candidates as ground truth.
+2. Click **Prefill proposed boundaries**. Proposed titles and source-line ranges
+   become editable drafts only; relevance, scope and dates remain unknown.
+   Read the whole email, correct ranges, remove false positives, add missing roles
+   and label relevance including non-tech roles. For an unsupported layout, no
+   whole-email fallback is accepted automatically: enter the boundaries manually.
+   Check **I checked all boundaries, missing roles and technical relevance**
+   before saving an assisted job-alert label. Any role edit clears confirmation.
+   To insert a missed role between proposals, click **Add another role**, fill
+   its fields, then use **Move up** / **Move down** in its header. Moving a role
+   preserves all of its fields and any active source-line picker; it does not
+   change the line ranges. Keep roles in source order with non-overlapping
+   inclusive ranges. Reordering clears confirmation and stays unsaved until you
+   explicitly save the label. The same controls work when revising saved labels.
+   Saved assisted labels preserve the boundary-rule version; merely loading drafts
+   makes no file changes. Development email review stays independent and has no
+   proposal button. The protected holdout is never exposed.
 3. Use explicit posting dates only when present. Email time remains the observed
    time, not an inferred posting date. Kenyan source curation is not verified
    work location.

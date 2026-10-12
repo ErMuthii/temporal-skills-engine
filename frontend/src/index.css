@@ -490,6 +490,14 @@
 .role-card__title strong {
   overflow-wrap: anywhere;
 }
+.role-card__title {
+  flex-wrap: wrap;
+}
+.role-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
 .role-card__range {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -834,7 +842,8 @@
   .role-card__range {
     grid-template-columns: minmax(0, 1fr);
   }
-  .label-card__actions > button {
+  .label-card__actions > button,
+  .role-card__actions > button {
     min-height: 40px;
   }
 }

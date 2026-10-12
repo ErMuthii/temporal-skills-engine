@@ -6,6 +6,7 @@ import {
 } from "@/components/ui/native-select";
 import { Input } from "@/components/ui/input";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useDraftProtection } from "./draftProtection";
 import {
   WorkspaceEmpty,
@@ -21,6 +22,7 @@ type MarketBasis =
   "explicit_in_role" | "explicit_in_alert" | "source_curation" | "unknown" | "";
 
 interface VacancyDraft {
+  draft_id: number;
   start_line: string;
   end_line: string;
   title: string;
@@ -31,6 +33,8 @@ interface VacancyDraft {
 }
 
 interface SavedLabel {
+  review_method?: "manual" | "assisted";
+  boundary_proposal_version?: string | null;
   decision: Decision | "deferred";
   vacancies: Array<{
     start_line: number;
@@ -45,6 +49,7 @@ interface SavedLabel {
 
 interface ReviewItem {
   message_key: string;
+  source_content_hash: string;
   source_message_index: number;
   source_year: string;
   stratum: Exclude<Scope, "all">;
@@ -74,7 +79,16 @@ interface LabelledSummary {
   decision: SavedLabel["decision"];
 }
 
+interface BoundaryProposals {
+  source_content_hash: string;
+  version: string;
+  state: "fallback" | "proposed";
+  proposals: Array<{ start_line: number; end_line: number; title: string }>;
+}
+
+let nextDraftId = 0;
 const blankVacancy = (): VacancyDraft => ({
+  draft_id: ++nextDraftId,
   start_line: "",
   end_line: "",
   title: "",
@@ -122,46 +136,53 @@ export default function ReviewWorkspace({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const baseline = useRef(JSON.stringify({ decision: "", vacancies: [] }));
-  const currentDraft = JSON.stringify({ decision, vacancies });
+  const [proposalVersion, setProposalVersion] = useState<string | null>(null);
+  const [boundariesConfirmed, setBoundariesConfirmed] = useState(false);
+  const [proposalLoading, setProposalLoading] = useState(false);
+  const proposalRequest = useRef<AbortController | null>(null);
+  const baseline = useRef(
+    JSON.stringify({ decision: "", vacancies: [], proposalVersion: null }),
+  );
+  const currentDraft = JSON.stringify({ decision, vacancies, proposalVersion });
+  const draftRef = useRef(currentDraft);
+  useEffect(() => {
+    draftRef.current = currentDraft;
+  }, [currentDraft]);
+  useEffect(() => () => proposalRequest.current?.abort(), []);
   const dirty = !!item && baseline.current !== currentDraft;
   useDraftProtection(dirty || saving);
 
   const displayItem = useCallback((next: ReviewItem | null) => {
+    const nextVacancies =
+      next?.label?.vacancies.map((role) => ({
+        ...blankVacancy(),
+        ...role,
+        market_scope_basis:
+          role.market_scope_basis === "legacy_unspecified"
+            ? ("" as const)
+            : (role.market_scope_basis ?? ""),
+        start_line: String(role.start_line),
+        end_line: String(role.end_line),
+        posting_date: role.posting_date ?? "",
+      })) ?? [];
+    proposalRequest.current?.abort();
+    setProposalLoading(false);
+    setBoundariesConfirmed(false);
+    setProposalVersion(next?.label?.boundary_proposal_version ?? null);
     baseline.current = JSON.stringify({
       decision:
         next?.label?.decision === "deferred"
           ? ""
           : (next?.label?.decision ?? ""),
-      vacancies:
-        next?.label?.vacancies.map((role) => ({
-          ...role,
-          market_scope_basis:
-            role.market_scope_basis === "legacy_unspecified"
-              ? ""
-              : (role.market_scope_basis ?? ""),
-          start_line: String(role.start_line),
-          end_line: String(role.end_line),
-          posting_date: role.posting_date ?? "",
-        })) ?? [],
+      vacancies: nextVacancies,
+      proposalVersion: next?.label?.boundary_proposal_version ?? null,
     });
     setItem(next);
     setBoundaryTarget(null);
     setDecision(
       next?.label?.decision === "deferred" ? "" : (next?.label?.decision ?? ""),
     );
-    setVacancies(
-      next?.label?.vacancies.map((role) => ({
-        ...role,
-        market_scope_basis:
-          role.market_scope_basis === "legacy_unspecified"
-            ? ""
-            : (role.market_scope_basis ?? ""),
-        start_line: String(role.start_line),
-        end_line: String(role.end_line),
-        posting_date: role.posting_date ?? "",
-      })) ?? [],
-    );
+    setVacancies(nextVacancies);
   }, []);
 
   const loadQueue = useCallback(async () => {
@@ -224,11 +245,141 @@ export default function ReviewWorkspace({
   };
 
   const changeVacancy = (index: number, patch: Partial<VacancyDraft>) => {
+    setBoundariesConfirmed(false);
     setVacancies((current) =>
       current.map((vacancy, position) =>
         position === index ? { ...vacancy, ...patch } : vacancy,
       ),
     );
+  };
+
+  const moveVacancy = (index: number, direction: -1 | 1) => {
+    const destination = index + direction;
+    if (
+      saving ||
+      proposalLoading ||
+      destination < 0 ||
+      destination >= vacancies.length
+    )
+      return;
+    setBoundariesConfirmed(false);
+    setVacancies((current) => {
+      const reordered = [...current];
+      [reordered[index], reordered[destination]] = [
+        reordered[destination],
+        reordered[index],
+      ];
+      return reordered;
+    });
+    setBoundaryTarget((current) => {
+      if (!current) return null;
+      if (current.role === index) return { ...current, role: destination };
+      if (current.role === destination) return { ...current, role: index };
+      return current;
+    });
+    setNotice(
+      `Role ${index + 1} moved to position ${destination + 1}. Line ranges are unchanged.`,
+    );
+    setError(null);
+  };
+
+  const removeVacancy = (index: number) => {
+    if (saving || proposalLoading) return;
+    setBoundariesConfirmed(false);
+    setVacancies((current) =>
+      current.filter((_, position) => position !== index),
+    );
+    setBoundaryTarget((current) => {
+      if (!current || current.role === index) return null;
+      return current.role > index
+        ? { ...current, role: current.role - 1 }
+        : current;
+    });
+  };
+
+  const prefillBoundaries = async () => {
+    if (!item || queue !== "train_pool" || saving || proposalLoading) return;
+    if (
+      vacancies.length > 0 &&
+      !window.confirm(
+        "Replace the current draft roles with unverified boundary proposals? Saved labels will not change until you save.",
+      )
+    )
+      return;
+    const controller = new AbortController();
+    proposalRequest.current?.abort();
+    proposalRequest.current = controller;
+    const draftAtRequest = currentDraft;
+    setProposalLoading(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await apiRequest<BoundaryProposals>(
+        queueUrl(
+          `${apiBaseUrl}/annotations/items/${item.message_key}/boundary-proposals`,
+          queue,
+        ),
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      if (draftRef.current !== draftAtRequest)
+        throw new Error(
+          "Your draft changed while proposals loaded. Nothing was replaced; try again when ready.",
+        );
+      if (result.source_content_hash !== item.source_content_hash)
+        throw new Error(
+          "Proposals refer to a different source version. Reload this alert.",
+        );
+      if (result.state === "fallback" || result.proposals.length === 0) {
+        setNotice(
+          "No reliable heading pattern found. Add the role boundaries manually; the whole email has not been accepted as one job.",
+        );
+        return;
+      }
+      let previousEnd = 0;
+      for (const role of result.proposals) {
+        if (
+          !Number.isInteger(role.start_line) ||
+          !Number.isInteger(role.end_line) ||
+          role.start_line <= previousEnd ||
+          role.end_line < role.start_line ||
+          role.end_line > item.lines.length ||
+          !role.title?.trim()
+        )
+          throw new Error(
+            "Boundary proposals are invalid. Your draft was preserved; use manual boundaries.",
+          );
+        previousEnd = role.end_line;
+      }
+      if (!result.version)
+        throw new Error(
+          "Proposal version is missing. Your draft was preserved.",
+        );
+      setVacancies(
+        result.proposals.map((role) => ({
+          ...blankVacancy(),
+          start_line: String(role.start_line),
+          end_line: String(role.end_line),
+          title: role.title,
+        })),
+      );
+      setDecision("job_alert");
+      setProposalVersion(result.version);
+      setBoundariesConfirmed(false);
+      setBoundaryTarget(null);
+      setNotice(
+        `${result.proposals.length} unverified role proposals loaded. Check every range, add missing roles, and choose technical relevance and scope before confirming.`,
+      );
+    } catch (caught) {
+      if (!controller.signal.aborted)
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : "Could not load proposals. Your draft was preserved.",
+        );
+    } finally {
+      if (proposalRequest.current === controller) setProposalLoading(false);
+    }
   };
 
   const selectLine = (lineNumber: number) => {
@@ -240,7 +391,7 @@ export default function ReviewWorkspace({
   };
 
   const save = async (overrideDecision?: "deferred") => {
-    if (!item || saving) return;
+    if (!item || saving || proposalLoading) return;
     const chosen = overrideDecision ?? decision;
     if (!chosen) {
       setError("Choose a decision before saving.");
@@ -248,6 +399,42 @@ export default function ReviewWorkspace({
     }
     if (chosen === "job_alert" && vacancies.length === 0) {
       setError("Add at least one role before saving a job alert.");
+      return;
+    }
+    if (chosen === "job_alert") {
+      let previousEnd = 0;
+      for (const [index, role] of vacancies.entries()) {
+        const start = Number(role.start_line);
+        const end = Number(role.end_line);
+        if (!role.title.trim()) {
+          setError(`Role ${index + 1}: enter a title, or use “Unknown role”.`);
+          return;
+        }
+        if (
+          !Number.isInteger(start) ||
+          !Number.isInteger(end) ||
+          start < 1 ||
+          end < start ||
+          end > item.lines.length
+        ) {
+          setError(
+            `Role ${index + 1}: enter a valid first and last line between 1 and ${item.lines.length}.`,
+          );
+          return;
+        }
+        if (start <= previousEnd) {
+          setError(
+            `Role ${index + 1}: roles must follow the email’s line order without overlapping. Use Move up / Move down, or correct the line ranges.`,
+          );
+          return;
+        }
+        previousEnd = end;
+      }
+    }
+    if (chosen === "job_alert" && proposalVersion && !boundariesConfirmed) {
+      setError(
+        "Confirm all proposed boundaries and technical relevance before saving.",
+      );
       return;
     }
     if (
@@ -273,13 +460,18 @@ export default function ReviewWorkspace({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             decision: chosen,
+            review_method: proposalVersion ? "assisted" : "manual",
+            boundary_proposal_version: proposalVersion,
+            boundaries_confirmed: boundariesConfirmed,
             vacancies:
               chosen === "job_alert"
                 ? vacancies.map((role) => ({
-                    ...role,
                     start_line: Number(role.start_line),
                     end_line: Number(role.end_line),
                     title: role.title.trim(),
+                    tech_relevance: role.tech_relevance,
+                    market_scope: role.market_scope,
+                    market_scope_basis: role.market_scope_basis,
                     posting_date: role.posting_date || null,
                   }))
                 : [],
@@ -323,8 +515,9 @@ export default function ReviewWorkspace({
         <div>
           <h1>Review job alerts · {queueName(queue)}</h1>
           <p className="review__intro">
-            Read the source independently. Proposed role titles and counts stay
-            hidden while you label.
+            {queue === "train_pool"
+              ? "Load boundary proposals, correct their ranges, and confirm each role’s relevance. Nothing is saved automatically."
+              : "Read the source independently. Proposed role titles and counts stay hidden while you label."}
           </p>
         </div>
         <div className="review__progress" aria-live="polite">
@@ -458,6 +651,25 @@ export default function ReviewWorkspace({
                 Mark distinct role blocks, not every repeated mention of a role.
               </p>
             </div>
+            {queue === "train_pool" && (
+              <div className="flex flex-col gap-3 p-5">
+                <Button
+                  variant="outline"
+                  disabled={proposalLoading || saving}
+                  onClick={() => void prefillBoundaries()}
+                  type="button"
+                >
+                  {proposalLoading
+                    ? "Loading boundary proposals…"
+                    : "Prefill proposed boundaries"}
+                </Button>
+                <p className="role-card__hint">
+                  Rule-based drafts may miss roles or include extra text.
+                  Technical relevance, location evidence and dates remain your
+                  decisions.
+                </p>
+              </div>
+            )}
             <fieldset className="decision-fieldset">
               <legend>What does this email contain?</legend>
               {(
@@ -472,6 +684,7 @@ export default function ReviewWorkspace({
                     checked={decision === value}
                     name="decision"
                     onChange={() => {
+                      setBoundariesConfirmed(false);
                       setDecision(value);
                       if (value === "job_alert" && vacancies.length === 0)
                         setVacancies([blankVacancy()]);
@@ -492,22 +705,51 @@ export default function ReviewWorkspace({
                     {vacancies.length} role{vacancies.length === 1 ? "" : "s"}
                   </span>
                 </div>
+                <p className="role-card__hint">
+                  Keep roles in the same order as the email. Add a missed role
+                  below, then use Move up / Move down to place it correctly.
+                </p>
                 {vacancies.map((role, index) => (
-                  <div className="role-card" key={index}>
+                  <div className="role-card" key={role.draft_id}>
                     <div className="role-card__title">
                       <strong>Role {index + 1}</strong>
-                      <Button
-                        variant="link"
-                        size="sm"
-                        onClick={() =>
-                          setVacancies((current) =>
-                            current.filter((_, position) => position !== index),
-                          )
-                        }
-                        type="button"
-                      >
-                        Remove
-                      </Button>
+                      <div className="role-card__actions">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          aria-label={`Move role ${index + 1} up`}
+                          disabled={index === 0 || saving || proposalLoading}
+                          onClick={() => moveVacancy(index, -1)}
+                        >
+                          <ArrowUpIcon data-icon="inline-start" />
+                          Move up
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          aria-label={`Move role ${index + 1} down`}
+                          disabled={
+                            index === vacancies.length - 1 ||
+                            saving ||
+                            proposalLoading
+                          }
+                          onClick={() => moveVacancy(index, 1)}
+                        >
+                          <ArrowDownIcon data-icon="inline-start" />
+                          Move down
+                        </Button>
+                        <Button
+                          variant="link"
+                          size="sm"
+                          onClick={() => removeVacancy(index)}
+                          disabled={saving || proposalLoading}
+                          type="button"
+                        >
+                          Remove
+                        </Button>
+                      </div>
                     </div>
                     <ReviewField>
                       Role title
@@ -654,9 +896,10 @@ export default function ReviewWorkspace({
                 ))}
                 <Button
                   variant="outline"
-                  onClick={() =>
-                    setVacancies((current) => [...current, blankVacancy()])
-                  }
+                  onClick={() => {
+                    setBoundariesConfirmed(false);
+                    setVacancies((current) => [...current, blankVacancy()]);
+                  }}
                   type="button"
                 >
                   + Add another role
@@ -664,10 +907,37 @@ export default function ReviewWorkspace({
               </div>
             )}
 
+            {proposalVersion && decision === "job_alert" && (
+              <div className="p-5">
+                <ReviewField className="decision-option">
+                  <input
+                    type="checkbox"
+                    checked={boundariesConfirmed}
+                    onChange={(event) =>
+                      setBoundariesConfirmed(event.target.checked)
+                    }
+                  />
+                  I checked all boundaries, missing roles and technical
+                  relevance.
+                </ReviewField>
+                <p className="role-card__hint">
+                  Editing any role clears this confirmation. This label will be
+                  recorded as assisted review.
+                </p>
+              </div>
+            )}
+
             <div className="label-card__actions">
               <Button
                 variant="default"
-                disabled={saving || !decision}
+                disabled={
+                  saving ||
+                  proposalLoading ||
+                  !decision ||
+                  (!!proposalVersion &&
+                    decision === "job_alert" &&
+                    !boundariesConfirmed)
+                }
                 onClick={() => void save()}
                 type="button"
               >
@@ -679,7 +949,7 @@ export default function ReviewWorkspace({
               </Button>
               <Button
                 variant="secondary"
-                disabled={saving}
+                disabled={saving || proposalLoading}
                 onClick={() => void save("deferred")}
                 type="button"
               >

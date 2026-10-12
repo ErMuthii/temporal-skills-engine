@@ -139,6 +139,47 @@ Use the application portal.
     assert result.candidates[0].split_method == "single_alert_fallback"
 
 
+def test_blank_company_role_gap_and_multiple_roles_under_one_company() -> None:
+    result = split_alert(
+        staged_alert(
+            "*Acme Labs*\n\n*Backend Developer*\nRequirements:\nUse Python.\n"
+            "Work with the product team.\n\n*Data Analyst*\n*Qualifications*\nUse SQL."
+        )
+    )
+    assert [row.title_candidate for row in result.candidates] == [
+        "Backend Developer",
+        "Data Analyst",
+    ]
+    assert [row.source_start_line for row in result.candidates] == [1, 8]
+    assert all(row.requires_review for row in result.candidates)
+
+
+def test_bold_requirement_role_words_do_not_create_extra_jobs() -> None:
+    result = split_alert(
+        staged_alert(
+            "*Acme Labs*\n*Backend Developer*\nRequirements:\n*Cloud Engineer*\n"
+            "Five years of experience.\n\n*Skills*\n*Database Administrator*\nUse SQL."
+        )
+    )
+    assert len(result.candidates) == 1
+    assert result.candidates[0].title_candidate == "Backend Developer"
+
+
+def test_digest_sections_application_metadata_and_signatures_are_not_roles() -> None:
+    result = split_alert(
+        staged_alert(
+            "*INTERNSHIPS*\n\n*Acme Labs*\n\n*Backend Developer*\nUse Python.\n\n"
+            "*Application Deadline: Friday*\n\n*Apply Here*\n\n"
+            "*EXPERIENCED HIRE ROLES*\n\n*Mosaic Data*\n\n*Data Analyst*\nUse SQL.\n\n"
+            "Best,\n\n*Example Person*\n*Associate Manager*\nContact us."
+        )
+    )
+    assert [row.title_candidate for row in result.candidates] == [
+        "Backend Developer",
+        "Data Analyst",
+    ]
+
+
 def test_file_pipeline_quarantines_truncated_and_invalid_records(tmp_path: Path) -> None:
     valid = staged_alert(
         "1. Backend Developer\nPython and PostgreSQL are required for this permanent role.",

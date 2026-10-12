@@ -67,9 +67,13 @@ class AlertAnnotation(BaseModel):
     annotated_at: str
     decision: Literal["job_alert", "not_job", "unclear", "deferred"]
     vacancies: list[VacancyLabel]
+    review_method: Literal["manual", "assisted"] = "manual"
+    boundary_proposal_version: str | None = None
 
     @model_validator(mode="after")
     def check_decision_and_spans(self) -> AlertAnnotation:
+        if (self.review_method == "assisted") != bool(self.boundary_proposal_version):
+            raise ValueError("Assisted boundary review needs a proposal version")
         if self.decision == "job_alert" and not self.vacancies:
             raise ValueError("job_alert requires at least one vacancy")
         if self.decision != "job_alert" and self.vacancies:

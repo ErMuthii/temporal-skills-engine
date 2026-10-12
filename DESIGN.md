@@ -292,6 +292,12 @@ Numbered email lines can become selectable for boundary picking; hover fill is o
 
 Loading uses skeleton or explicit loading text. Errors and unavailable states explain the cause and recovery action without inventing counts. Success notices and progress statuses are announced by existing status/alert semantics. Unsaved drafts are visibly flagged and require an explicit keep-editing or discard decision before navigation.
 
+Training email review includes an outline **Prefill proposed boundaries** action
+inside the editor. Loaded proposals remain editable, explicitly unverified drafts.
+Relevance, market evidence and dates are never inferred by this control. An inline
+confirmation field precedes the sticky save actions; role edits clear confirmation.
+Development email review keeps proposals hidden for independent evaluation.
+
 Transitions are short and functional: standard controls (150ms), desktop sidebar (200ms linear), mobile sheet (200ms ease-in-out), sheet backdrop (150ms), and confirmation dialog (100ms). Reduced-motion preference brings animations and transitions to (0.01ms) and disables smooth scrolling.
 
 ## Do's and Don'ts
@@ -313,4 +319,3 @@ Transitions are short and functional: standard controls (150ms), desktop sidebar
 - Don't fabricate queue totals, model quality claims or successful backend states.
 - Don't turn automatic suggestions into verified-label styling.
 - Don't expose the protected holdout as a navigation destination.
-

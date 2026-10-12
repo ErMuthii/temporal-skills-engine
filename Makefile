@@ -7,7 +7,7 @@ PNPM := pnpm
 	inspect-mbox extract-mbox split-vacancies \
 	annotation-sample annotation-review annotation-review-fallback annotation-audit annotation-evaluate \
 	freeze-split build-dataset install-suggestions skill-suggest skill-evaluate skill-export \
-	training-sample build-training-dataset train-skill-suggest
+	training-sample build-training-dataset train-skill-suggest dataset-refresh-audit boundary-evaluate
 
 help:
 	@echo "Temporal Skills Engine development commands"
@@ -37,12 +37,20 @@ help:
 	@echo "  make training-sample Prepare training-only email review (optional TARGET=40)"
 	@echo "  make build-training-dataset Combine verified development and training roles"
 	@echo "  make train-skill-suggest Generate separate training-pool skill proposals"
+	@echo "  make dataset-refresh-audit Rebuild privately and check existing skill labels (no replacement)"
+	@echo "  make boundary-evaluate Compare revised splitting without changing frozen candidates"
 	@echo "  make migrate         Apply application database migrations"
 	@echo "  make import-vacancies Import verified canonical records idempotently"
 	@echo "  make dev-engine-backend Run private extraction and review API with local model support"
 	@echo "  make baseline-evaluate Compare dictionary, pretrained GLiNER and hybrid on manual dev labels"
 
 bootstrap: install-backend install-frontend
+
+dataset-refresh-audit:
+	./scripts/annotate.sh refresh-audit
+
+boundary-evaluate:
+	./scripts/annotate.sh evaluate-boundaries
 
 install-backend:
 	cd backend && $(UV) sync --locked --all-groups

@@ -11,6 +11,7 @@ from pathlib import Path
 from skillgap.annotation.audit import audit_formats
 from skillgap.annotation.dataset import build_canonical_dataset, freeze_split
 from skillgap.annotation.evaluation import evaluate_sample
+from skillgap.annotation.refresh import audit_refresh, evaluate_boundaries
 from skillgap.annotation.review import review_next
 from skillgap.annotation.sampling import create_sample
 from skillgap.annotation.scope_migration import backfill_scope_basis
@@ -35,6 +36,12 @@ DEFAULT_SKILL_SUGGESTIONS = Path("data/annotations/skill_suggestions.jsonl")
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    refresh = commands.add_parser("refresh-audit", help="Rebuild separately and flag stale labels")
+    refresh.add_argument("--data-root", type=Path, default=Path("data"))
+    boundaries = commands.add_parser(
+        "evaluate-boundaries", help="Compare isolated boundary proposals"
+    )
+    boundaries.add_argument("--data-root", type=Path, default=Path("data"))
 
     sample = commands.add_parser("sample", help="Create a reproducible review sample")
     sample.add_argument("--alerts", type=Path, default=DEFAULT_ALERTS)
@@ -131,7 +138,11 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         result: Mapping[str, object]
-        if args.command == "training-sample":
+        if args.command == "refresh-audit":
+            result = audit_refresh(args.data_root)
+        elif args.command == "evaluate-boundaries":
+            result = evaluate_boundaries(args.data_root)
+        elif args.command == "training-sample":
             result = create_training_sample(args.data_root, target=args.target, seed=args.seed)
         elif args.command == "sample":
             result = create_sample(

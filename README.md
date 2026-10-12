@@ -173,6 +173,19 @@ still required.
 
 ## Skill-span annotation
 
+When revising already annotated email labels, run `make dataset-refresh-audit`
+before replacing canonical data. It rebuilds into a separate private snapshot
+and flags changed eligibility, source text and stale skill labels/proposals;
+the working dataset and all human labels are left untouched. Resolve blockers
+before running a normal dataset build.
+
+Training email review now offers **Prefill proposed boundaries**: rule-based
+titles/ranges are editable drafts and require explicit confirmation before save.
+Relevance, location evidence and posting dates remain human decisions.
+`make boundary-evaluate` compares revised and original splitting separately,
+without overwriting the inputs bound into the frozen split. Development email
+review remains independent. See [the review guide](docs/training-review.md).
+
 Run `make build-dataset` after role review, then start the private local review
 servers with `make dev-review-backend` and `make dev-frontend`. Choose
 **Development data → Technical skills** in the sidebar. The queue contains only
