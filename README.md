@@ -1,8 +1,18 @@
 # Temporal Skills Engine
 
-A final-year Computer Science capstone for detecting temporal skill gaps in the
-Kenyan technology labour market and generating evidence-based learning
-recommendations.
+A final-year Computer Science capstone for analysing technical-skill mentions
+in international job postings over time and generating evidence-based learning
+priorities. The initial global prototype uses a versioned historical hiring-post
+cohort; its data cutoff is displayed explicitly. The Kenyan email pipeline remains
+available for later local-market research.
+
+## Global market workflow
+
+The public corpus audit, freeze, PostgreSQL import, resumable batch extraction,
+and read-only trend/evidence API are documented in [the global workflow guide](docs/global-workflow.md).
+The schema-aware OpenJobData adapter and broader paired coverage audit are
+documented in [the OpenJobData workflow guide](docs/openjobdata-workflow.md).
+Start with `make global-fetch`, `make global-audit`, and `make global-freeze`.
 
 ## Architecture
 
@@ -343,3 +353,10 @@ Backend CI now uses PostgreSQL for synthetic integration tests and validates the
 migrations. Locally, set `TEST_DATABASE_URL` to a disposable PostgreSQL instance
 to include those tests in `make test-backend`; they create and remove only their
 own UUID-named schemas. With no test URL those three integration tests are skipped.
+
+## Offline boundary comparison
+
+To compare the existing and revised splitters on a frozen development subset,
+run `make boundary-benchmark`. See [offline benchmark instructions](docs/boundary-benchmark.md)
+for the prediction JSONL contract and later external-model import. This command
+does not send email text to any provider.

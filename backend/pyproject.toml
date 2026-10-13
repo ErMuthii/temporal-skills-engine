@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.16,<2",
     "fastapi>=0.116,<1",
+    "httpx>=0.28,<1",
     "psycopg[binary]>=3.2,<4",
     "pydantic-settings>=2.10,<3",
     "python-multipart>=0.0.20,<1",
@@ -18,6 +19,7 @@ skillgap-ingest = "skillgap.ingestion.cli:main"
 skillgap-annotate = "skillgap.annotation.cli:main"
 
 [project.optional-dependencies]
+global-data = ["pyarrow==26.0.0"]
 suggestions = [
     "gliner==0.2.24",
     "transformers>=4.51,<5",
@@ -25,7 +27,6 @@ suggestions = [
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28,<1",
     "mypy>=1.17,<2",
     "pytest>=8.4,<9",
     "pytest-asyncio>=1.1,<2",

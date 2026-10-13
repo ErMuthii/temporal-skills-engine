@@ -9,8 +9,14 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from skillgap.annotation.audit import audit_formats
+from skillgap.annotation.boundary_benchmark import (
+    import_predictions,
+    prepare_benchmark,
+    score_benchmark,
+)
 from skillgap.annotation.dataset import build_canonical_dataset, freeze_split
 from skillgap.annotation.evaluation import evaluate_sample
+from skillgap.annotation.groq_benchmark import run_groq_benchmark
 from skillgap.annotation.refresh import audit_refresh, evaluate_boundaries
 from skillgap.annotation.review import review_next
 from skillgap.annotation.sampling import create_sample
@@ -42,6 +48,38 @@ def build_parser() -> argparse.ArgumentParser:
         "evaluate-boundaries", help="Compare isolated boundary proposals"
     )
     boundaries.add_argument("--data-root", type=Path, default=Path("data"))
+    benchmark = commands.add_parser(
+        "benchmark-prepare", help="Freeze an offline development comparison"
+    )
+    benchmark.add_argument("--data-root", type=Path, default=Path("data"))
+    benchmark.add_argument("--target", type=int, default=16)
+    benchmark.add_argument("--calibration", type=int, default=4)
+    benchmark.add_argument("--seed", type=int, default=2026)
+    groq = commands.add_parser(
+        "benchmark-groq", help="Preflight or explicitly send frozen boundary requests to Groq"
+    )
+    groq.add_argument("--benchmark", type=Path, required=True)
+    groq.add_argument("--cohort", choices=("calibration", "comparison"), default="calibration")
+    groq.add_argument(
+        "--send", action="store_true", help="Authorize cloud requests for this cohort"
+    )
+    groq.add_argument("--output", type=Path)
+    groq.add_argument("--interval-seconds", type=float, default=65)
+    groq.add_argument("--max-input-chars", type=int, default=18_000)
+    imported = commands.add_parser(
+        "benchmark-import", help="Validate and score an external prediction JSONL"
+    )
+    imported.add_argument("--benchmark", type=Path, required=True)
+    imported.add_argument("--predictions", type=Path, required=True)
+    imported.add_argument("--provider", required=True)
+    imported.add_argument("--model", required=True)
+    imported.add_argument("--prompt-sha256", required=True)
+    imported.add_argument("--cost-usd", type=float)
+    imported.add_argument("--elapsed-seconds", type=float)
+    scored = commands.add_parser("benchmark-score", help="Rescore a frozen benchmark")
+    scored.add_argument("--benchmark", type=Path, required=True)
+    scored.add_argument("--run", type=Path)
+    scored.add_argument("--boundary-tolerance-lines", type=int, default=2)
 
     sample = commands.add_parser("sample", help="Create a reproducible review sample")
     sample.add_argument("--alerts", type=Path, default=DEFAULT_ALERTS)
@@ -142,6 +180,33 @@ def main(argv: list[str] | None = None) -> int:
             result = audit_refresh(args.data_root)
         elif args.command == "evaluate-boundaries":
             result = evaluate_boundaries(args.data_root)
+        elif args.command == "benchmark-prepare":
+            result = prepare_benchmark(
+                args.data_root, target=args.target, calibration=args.calibration, seed=args.seed
+            )
+        elif args.command == "benchmark-groq":
+            result = run_groq_benchmark(
+                args.benchmark,
+                cohort=args.cohort,
+                send=args.send,
+                output=args.output,
+                interval_seconds=args.interval_seconds,
+                max_input_chars=args.max_input_chars,
+            )
+        elif args.command == "benchmark-import":
+            result = import_predictions(
+                args.benchmark,
+                args.predictions,
+                provider=args.provider,
+                model=args.model,
+                prompt_sha256=args.prompt_sha256,
+                cost_usd=args.cost_usd,
+                elapsed_seconds=args.elapsed_seconds,
+            )
+        elif args.command == "benchmark-score":
+            result = score_benchmark(
+                args.benchmark, run=args.run, tolerance=args.boundary_tolerance_lines
+            )
         elif args.command == "training-sample":
             result = create_training_sample(args.data_root, target=args.target, seed=args.seed)
         elif args.command == "sample":

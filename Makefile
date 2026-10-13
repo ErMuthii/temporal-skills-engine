@@ -7,7 +7,8 @@ PNPM := pnpm
 	inspect-mbox extract-mbox split-vacancies \
 	annotation-sample annotation-review annotation-review-fallback annotation-audit annotation-evaluate \
 	freeze-split build-dataset install-suggestions skill-suggest skill-evaluate skill-export \
-	training-sample build-training-dataset train-skill-suggest dataset-refresh-audit boundary-evaluate
+	training-sample build-training-dataset train-skill-suggest dataset-refresh-audit boundary-evaluate \
+	boundary-benchmark
 
 help:
 	@echo "Temporal Skills Engine development commands"
@@ -39,10 +40,21 @@ help:
 	@echo "  make train-skill-suggest Generate separate training-pool skill proposals"
 	@echo "  make dataset-refresh-audit Rebuild privately and check existing skill labels (no replacement)"
 	@echo "  make boundary-evaluate Compare revised splitting without changing frozen candidates"
+	@echo "  make boundary-benchmark Freeze an offline development comparison (TARGET=16 CALIBRATION=4)"
 	@echo "  make migrate         Apply application database migrations"
 	@echo "  make import-vacancies Import verified canonical records idempotently"
 	@echo "  make dev-engine-backend Run private extraction and review API with local model support"
 	@echo "  make baseline-evaluate Compare dictionary, pretrained GLiNER and hybrid on manual dev labels"
+	@echo "  make global-fetch    Download pinned public source audit inputs"
+	@echo "  make global-audit    Audit Kaggle and OpenJobData and record the selection"
+	@echo "  make global-freeze   Freeze complete historical months (START/END/MAX_POSTINGS optional)"
+	@echo "  make global-import   Import the selected public corpus into PostgreSQL"
+	@echo "  make global-extract  Resume batch extraction (METHOD=dictionary; optional LIMIT)"
+	@echo "  make global-report   Export trends (optional ROLE/COUNTRY/BATCH_ID)"
+	@echo "  make openjob-plan    Prepare a pinned, bounded multi-period coverage audit"
+	@echo "  make openjob-fetch   Fetch checksum-verified files (PLAN required)"
+	@echo "  make openjob-audit   Measure paired text/date/lifecycle coverage (PLAN required)"
+	@echo "  make openjob-freeze  Freeze a separate sampled pilot (PLAN/START/END required)"
 
 bootstrap: install-backend install-frontend
 
@@ -51,6 +63,9 @@ dataset-refresh-audit:
 
 boundary-evaluate:
 	./scripts/annotate.sh evaluate-boundaries
+
+boundary-benchmark:
+	./scripts/annotate.sh benchmark-prepare --target $(or $(TARGET),16) --calibration $(or $(CALIBRATION),4) --seed $(or $(SEED),2026)
 
 install-backend:
 	cd backend && $(UV) sync --locked --all-groups
@@ -177,3 +192,55 @@ dev-engine-backend:
 baseline-evaluate:
 	HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false $(UV) run --project backend --extra suggestions \
 		python -m skillgap.extraction.cli evaluate
+
+.PHONY: global-fetch global-audit global-freeze global-import global-extract global-report
+global-fetch:
+	$(UV) run --project backend python -m skillgap.market.cli fetch
+
+global-audit:
+	$(UV) run --project backend --extra global-data python -m skillgap.market.cli audit
+
+global-freeze:
+	$(UV) run --project backend python -m skillgap.market.cli freeze \
+		--start $(or $(START),2024-07-01) --end $(or $(END),2026-07-01) \
+		--max-postings $(or $(MAX_POSTINGS),10000)
+
+global-import:
+	$(UV) run --project backend python -m skillgap.market.cli import \
+		$(if $(CORPUS),--corpus "$(CORPUS)",)
+
+global-extract:
+	HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false $(UV) run --project backend \
+		$(if $(filter gliner hybrid,$(or $(METHOD),dictionary)),--extra suggestions,) \
+		python -m skillgap.market.cli extract --method $(or $(METHOD),dictionary) \
+		$(if $(CORPUS_ID),--corpus-id "$(CORPUS_ID)",) $(if $(LIMIT),--limit "$(LIMIT)",)
+
+global-report:
+	$(UV) run --project backend python -m skillgap.market.cli report \
+		$(if $(BATCH_ID),--batch-id "$(BATCH_ID)",) \
+		$(if $(ROLE),--role "$(ROLE)",) $(if $(COUNTRY),--country "$(COUNTRY)",)
+
+.PHONY: openjob-plan openjob-fetch openjob-audit openjob-freeze
+openjob-plan:
+	$(UV) run --project backend python -m skillgap.market.cli openjob-plan \
+		$(foreach day,$(AUDIT_DATES),--audit-date $(day))
+
+openjob-fetch:
+	@test -n "$(PLAN)" || (echo "Supply PLAN=/path/to/plan.json" >&2; exit 2)
+	$(UV) run --project backend python -m skillgap.market.cli openjob-fetch --plan "$(PLAN)" \
+		--max-download-bytes $(or $(MAX_DOWNLOAD_BYTES),1200000000) \
+		--max-file-bytes $(or $(MAX_FILE_BYTES),250000000)
+
+openjob-audit:
+	@test -n "$(PLAN)" || (echo "Supply PLAN=/path/to/plan.json" >&2; exit 2)
+	$(UV) run --project backend --extra global-data python -m skillgap.market.cli openjob-audit \
+		--plan "$(PLAN)"
+
+openjob-freeze:
+	@test -n "$(PLAN)" -a -n "$(START)" -a -n "$(END)" || \
+		(echo "Supply PLAN, START and END (end exclusive)" >&2; exit 2)
+	$(UV) run --project backend --extra global-data python -m skillgap.market.cli openjob-freeze \
+		--plan "$(PLAN)" --start "$(START)" --end "$(END)" \
+		--max-postings $(or $(MAX_POSTINGS),10000) \
+		$(if $(filter 1,$(ALLOW_SAMPLED)),--allow-sampled,) \
+		$(if $(filter 1,$(INCLUDE_ACTIVE)),--include-active,)

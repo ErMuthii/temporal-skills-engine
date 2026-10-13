@@ -1,11 +1,12 @@
 """Application records: verified sources and unverified, versioned predictions."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -82,4 +84,86 @@ class SkillMention(Base):
             ["skills.taxonomy_version", "skills.skill_id"],
             name="fk_mention_versioned_skill",
         ),
+    )
+
+
+class MarketCorpus(Base):
+    __tablename__ = "market_corpora"
+    corpus_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    posting_count: Mapped[int] = mapped_column(Integer)
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class MarketPosting(Base):
+    __tablename__ = "market_postings"
+    corpus_id: Mapped[str] = mapped_column(ForeignKey("market_corpora.corpus_id"), primary_key=True)
+    posting_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source: Mapped[str] = mapped_column(String(100))
+    source_job_id: Mapped[str] = mapped_column(Text)
+    source_url: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    company: Mapped[str] = mapped_column(Text)
+    description_text: Mapped[str] = mapped_column(Text)
+    text_sha256: Mapped[str] = mapped_column(String(64))
+    posted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    period: Mapped[date] = mapped_column(Date, index=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    country: Mapped[str | None] = mapped_column(String(100), index=True)
+    role_family: Mapped[str] = mapped_column(String(100), index=True)
+    provenance: Mapped[dict[str, Any]] = mapped_column(JSON)
+    __table_args__ = (UniqueConstraint("corpus_id", "source", "source_job_id"),)
+
+
+class MarketBatch(Base):
+    __tablename__ = "market_extraction_batches"
+    batch_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    corpus_id: Mapped[str] = mapped_column(ForeignKey("market_corpora.corpus_id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20))
+    config: Mapped[dict[str, Any]] = mapped_column(JSON)
+    __table_args__ = (CheckConstraint("status IN ('partial', 'completed')"),)
+
+
+class MarketExtraction(Base):
+    """A completed extraction exists even when there are zero skill mentions."""
+
+    __tablename__ = "market_posting_extractions"
+    batch_id: Mapped[str] = mapped_column(
+        ForeignKey("market_extraction_batches.batch_id"), primary_key=True
+    )
+    posting_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    corpus_id: Mapped[str] = mapped_column(String(64))
+    mention_count: Mapped[int] = mapped_column(Integer)
+    result: Mapped[dict[str, Any]] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["corpus_id", "posting_key"],
+            ["market_postings.corpus_id", "market_postings.posting_key"],
+        ),
+    )
+
+
+class MarketSkillEvidence(Base):
+    __tablename__ = "market_skill_evidence"
+    evidence_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    batch_id: Mapped[str] = mapped_column(String(64), index=True)
+    posting_key: Mapped[str] = mapped_column(String(64))
+    start_char: Mapped[int] = mapped_column(Integer)
+    end_char: Mapped[int] = mapped_column(Integer)
+    surface: Mapped[str] = mapped_column(Text)
+    taxonomy_version: Mapped[str] = mapped_column(String(40))
+    skill_id: Mapped[str | None] = mapped_column(String(100), index=True)
+    model_score: Mapped[float | None] = mapped_column(Float)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["batch_id", "posting_key"],
+            ["market_posting_extractions.batch_id", "market_posting_extractions.posting_key"],
+        ),
+        ForeignKeyConstraint(
+            ["taxonomy_version", "skill_id"], ["skills.taxonomy_version", "skills.skill_id"]
+        ),
+        UniqueConstraint("batch_id", "posting_key", "start_char", "end_char"),
+        CheckConstraint("start_char >= 0 AND end_char > start_char"),
     )
