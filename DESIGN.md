@@ -1,6 +1,6 @@
 ---
 name: Temporal Skills Engine
-description: Restrained dark development workbench for evidence-based review.
+description: Distinct dark administrator workbench and light student evidence guide.
 colors:
   background: "#101011"
   foreground: "#eeeeef"
@@ -32,6 +32,18 @@ colors:
   success-surface: "#1b3025"
   warning: "#e5c58a"
   warning-surface: "#30291d"
+  student-background: "#f5f7fb"
+  student-foreground: "#172438"
+  student-card: "#ffffff"
+  student-primary: "#245ad1"
+  student-primary-foreground: "#ffffff"
+  student-secondary: "#e7edf8"
+  student-muted-foreground: "#53627a"
+  student-accent: "#e9f0ff"
+  student-border: "#dce4ef"
+  student-input: "#bac7d9"
+  student-insight: "#eaf1ff"
+  student-sea-glass: "#e6f4f1"
 typography:
   headline:
     fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
@@ -68,12 +80,20 @@ typography:
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "0.83rem"
     lineHeight: 1.65
+  student-insight:
+    fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
+    fontSize: "clamp(1.65rem, 2.3vw, 2.45rem)"
+    fontWeight: 680
+    lineHeight: 1.16
+    letterSpacing: "-0.035em"
 rounded:
   sm: "8px"
   md: "10px"
   lg: "0.75rem"
   xl: "16px"
   pill: "2rem"
+  student-panel: "16px"
+  student-insight: "18px"
 spacing:
   unit: "0.25rem"
   xs: "0.5rem"
@@ -151,17 +171,32 @@ components:
     textColor: "{colors.card-foreground}"
     rounded: "{rounded.lg}"
     width: "100%"
+  student-primary-button:
+    backgroundColor: "{colors.student-primary}"
+    textColor: "{colors.student-primary-foreground}"
+    rounded: "{rounded.lg}"
+    height: "36px"
+  student-panel:
+    backgroundColor: "{colors.student-card}"
+    textColor: "{colors.student-foreground}"
+    rounded: "{rounded.student-panel}"
+    width: "100%"
+  student-insight:
+    backgroundColor: "{colors.student-insight}"
+    textColor: "{colors.student-foreground}"
+    rounded: "{rounded.student-insight}"
+    padding: "clamp(1.5rem, 2.4vw, 2.4rem)"
 ---
 
 # Design System: Temporal Skills Engine
 
 ## Overview
 
-**Creative North Star: "The Restrained Development Workbench"**
+**Creative North Star: "Two Modes of Evidence"**
 
-The user-pinned shadcn sidebar-03 example is the visual authority: dark neutral surfaces, persistent grouped navigation, breadcrumbs and a clear active page. This is an Operate interface. Its character is quiet, precise and evidence-led; the work remains more prominent than the shell.
+The administrator's user-pinned shadcn sidebar-03 example remains the authority for its development workbench: dark neutral surfaces, persistent grouped navigation, breadcrumbs and a clear active page. This is an Operate interface. Its character is quiet, precise and evidence-led; the work remains more prominent than the shell.
 
-Brand expression lives in the pale blue action accent, Geist Variable typography, compact controls and consistent tonal layering. Source evidence and deliberate human decisions stay visually distinct. No decorative dashboard graphics, promotional hero treatments or fabricated progress belong in this workbench.
+The signed-in student explorer is a separate light Operate surface. Its Career Dreamer-inspired ease becomes an evidence field guide: porcelain ground, deep ink, confident cobalt selection, and occasional sea-glass context. Geist typography and source-backed language connect the two surfaces, but the student tokens are scoped to `.career-shell` and `.career-auth-screen`; they must not be applied to the administrator's dark shell.
 
 **Key Characteristics:**
 
@@ -169,12 +204,13 @@ Brand expression lives in the pale blue action accent, Geist Variable typography
 - Grouped workflow navigation and compact, readable controls.
 - Pale blue actions; explicit semantic status text.
 - Evidence-first source/editor panels and restrained borders.
+- A bright student pathway and market explorer with selected data synchronized to its timeline and source excerpts.
 
-This document captures the implemented system, not a seed. Values come from `frontend/src/index.css`, `frontend/src/components/ui` and the dashboard/workspace components. The frontmatter is normative; the sidecar extends it with previews, motion and responsive metadata.
+This document captures the implemented systems, not a seed. Values come from `frontend/src/index.css`, `frontend/src/components/ui`, the dashboard/workspace components, and `frontend/src/CareerApp.tsx`. Unprefixed frontmatter tokens describe the administrator's dark defaults; `student-*` tokens describe the scoped student overrides. The frontmatter is normative; the sidecar extends it with previews, motion and responsive metadata.
 
 ## Colors
 
-The palette is charcoal and chalk with a restrained pale-blue action accent. Canonical values remain the implemented hex strings; status colors are functional, not decorative.
+The administrator's palette is charcoal and chalk with a restrained pale-blue action accent. The student palette is porcelain and ink with a stronger cobalt selection accent. Canonical values remain the implemented hex strings; status colors are functional, not decorative.
 
 ### Primary
 
@@ -205,6 +241,17 @@ The palette is charcoal and chalk with a restrained pale-blue action accent. Can
 - **Warm Sand** (`warning`): queue-unavailable messages.
 - `success-surface` and `warning-surface` are declared support surfaces; current connection/queue states primarily use text rather than filled alerts.
 
+### Student surface
+
+- **Porcelain Canvas** (`student-background`) and **White Paper** (`student-card`): the student page and its flat report panels.
+- **Deep Ink** (`student-foreground`) and **Readable Slate** (`student-muted-foreground`): primary findings and secondary coverage or method text.
+- **Evidence Cobalt** (`student-primary`): selected pathway, active ranked bar, monthly observation, links and visible focus. **White Ink** (`student-primary-foreground`) sits on its filled controls.
+- **Quiet Blue Wash** (`student-accent`, `student-secondary`) and **Insight Blue** (`student-insight`): selected rows, secondary actions and the broad finding stage.
+- **Graphite Rules** (`student-border`, `student-input`): panel and field separation without elevation.
+- **Sea-Glass Cue** (`student-sea-glass`): a supporting pathway icon background, never a second data-selection color.
+
+**The Scoped Palette Rule.** Student colors live inside the career shell and auth screen; the dark admin tokens and sidebar are unchanged.
+
 **The Evidence Rule.** Use color with an explicit status label or explanation. A prediction is never styled or described as a verified human annotation.
 
 ## Typography
@@ -222,6 +269,8 @@ The palette is charcoal and chalk with a restrained pale-blue action accent. Can
 - **Source:** numbered email evidence preserves whitespace, wraps long content and uses tabular line numbers. Skill prose uses (0.88rem/1.8); extraction prose uses (0.9rem/1.8).
 - Queue totals and review progress use tabular numerals.
 
+Student insight text uses a sentence-scale Geist heading with balanced wrapping and close tracking; the pathway introduction may grow larger, while report titles remain compact. Posting counts, percentages and monthly observations use tabular numerals. Skill labels and evidence excerpts stay readable before any decorative treatment.
+
 **The Readability Rule.** Keep helper text legible with the muted-foreground token; do not lower its opacity into decorative grey.
 
 ## Layout
@@ -233,6 +282,8 @@ Review and extraction pair source evidence with an editor/results panel in a (1.
 At widths at or below (1100px), source/editor and extraction pairs stack; review headings stack too. Below (768px), navigation becomes a sheet, content padding becomes (1.25rem 1rem), header padding becomes (0.75rem 1rem), toolbars become one column and overview actions stack. The queue table becomes a sequence of vertically grouped rows with its header hidden; role boundary fields become one column. The header connection indicator hides on mobile, but its sidebar-footer status remains available.
 
 Desktop source reading is capped at (64vh), extraction source at (60vh), and the editor at (min(78vh, 1000px)). Below (768px), source caps become (50vh) and the editor cap (78vh). Editor headers and bottom actions remain sticky within the editor's scroll area. Mobile editor action buttons have a minimum height of (40px).
+
+The student page uses a white top bar and a centered main canvas capped at (1380px). An animated text introduction and global skill search lead into optional pathway chips; on narrow screens the chips scroll horizontally. Geography and period controls precede a bubble landscape, then a source-backed insight and an exact ranked skill panel with timeline and declared-skills stack in an approximately (1.22fr / 0.78fr) desktop grid. That grid becomes one column at (1050px); the insight coverage column stacks at (800px). At (620px), filters become vertical and each skill row reflows so the bar remains legible. These are student breakpoints, not replacements for the admin sidebar behavior.
 
 ## Elevation & Depth
 
@@ -246,11 +297,15 @@ Working surfaces are flat: tonal separation and single-pixel borders establish h
 
 **The Flat Work Rule.** Reserve elevation for transient layers and focus. Resting evidence, editor and results cards stay flat.
 
+The student report follows the same flat-at-rest principle with white panels, pale blue insight fill and fine graphite rules. Cobalt marks active data, not depth; no ambient card shadow is needed to make the evidence hierarchy clear.
+
 ## Shapes
 
 The base radius is (0.75rem). The extracted small, medium, large and extra-large radii correspond to the implemented (base minus 4px), (base minus 2px), base, and (base plus 4px) values. Controls and working cards use the large radius; navigation rows use the medium radius. Brand and compact progress boxes also use (10px). Count badges use a pill silhouette (2rem).
 
 Most separators and card boundaries are (1px). Source/card overflow is clipped at the card edge while reading areas handle their own scrolling. Extraction highlights have a much smaller (2px) radius; these are evidence marks, not pills.
+
+Student report panels use softly rounded corners (16px), the finding stage is slightly broader (18px), and the brand mark is (12px). Ranked bars remain squared-off with a small (2px) radius so their lengths read as measurements rather than pills. Optional pathway chips show their active state with cobalt fill.
 
 ## Components
 
@@ -300,12 +355,22 @@ Development email review keeps proposals hidden for independent evaluation.
 
 Transitions are short and functional: standard controls (150ms), desktop sidebar (200ms linear), mobile sheet (200ms ease-in-out), sheet backdrop (150ms), and confirmation dialog (100ms). Reduced-motion preference brings animations and transitions to (0.01ms) and disables smooth scrolling.
 
+### Student pathway and evidence patterns
+
+The career top bar is horizontal and simple, not the administrator's sidebar. Pathway chips are optional filters; no pathway choice is required to explore or save known skills. Global search switches to all pathways before narrowing observed skills. Native selects filter location and period. The bubble landscape is an interactive overview: area approximates mention share, color distinguishes signed month-on-month percentage-point movement, and position carries no meaning. Exact percentages and counts are repeated in the ranked list. A selected skill row turns lightly blue while its cobalt bar, four-month timeline and source excerpt panel update together. The monthly observation buttons distinguish selected and unavailable samples. The `Mark known` control changes to `Known` without implying that a mention is a job requirement.
+
+The insight stage states a leading skill in plain language and immediately gives its posting numerator and denominator. The opening text animates in once and respects reduced motion; the data itself does not move. Evidence excerpts retain posting title, company, location, date and source link. Loading, unavailable and insufficient-sample states remain explicit. Student controls transition over (160ms), and the project-wide reduced-motion override still applies.
+
+**The Source-Backed Finding Rule.** A prominent student percentage must be paired with its posting count, period and coverage context; color or chart height alone is never the claim.
+
 ## Do's and Don'ts
 
 ### Do:
 
 - Do use the shipped Geist Variable font and semantic custom properties.
-- Do preserve the dark neutral sidebar-03 shell, quiet borders and explicit active navigation.
+- Do preserve the dark neutral sidebar-03 shell, quiet borders and explicit active navigation for the administrator.
+- Do keep the student's porcelain-and-cobalt system scoped to its own shell and auth screen.
+- Do show counts, coverage, dates and source excerpts beside student trend claims.
 - Do pair semantic color with readable status text and honest unavailable states.
 - Do wrap long evidence and stack workspaces at the implemented responsive thresholds.
 - Do preserve visible keyboard focus, native fields and the mobile close action.
@@ -313,7 +378,8 @@ Transitions are short and functional: standard controls (150ms), desktop sidebar
 
 ### Don't:
 
-- Don't introduce decorative dashboard graphics, gradients or promotional hero treatments.
+- Don't introduce decorative dashboard graphics, gradients or promotional hero treatments into the admin workbench.
+- Don't apply the administrator's charcoal palette to the student explorer, or the student's light overrides to the administrator.
 - Don't add ambient shadows to resting workspace cards.
 - Don't lower helper-text contrast or remove keyboard focus.
 - Don't fabricate queue totals, model quality claims or successful backend states.

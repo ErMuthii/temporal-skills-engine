@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 
+from skillgap.api.auth import require_admin
 from skillgap.api.dependencies import DatabaseSession
 from skillgap.core.config import settings
 from skillgap.database.repositories import WorkflowRepository
@@ -21,7 +22,9 @@ def require_workflow_enabled() -> None:
 
 
 router = APIRouter(
-    prefix="/workflow", tags=["local extraction"], dependencies=[Depends(require_workflow_enabled)]
+    prefix="/workflow",
+    tags=["local extraction"],
+    dependencies=[Depends(require_workflow_enabled), Depends(require_admin)],
 )
 
 

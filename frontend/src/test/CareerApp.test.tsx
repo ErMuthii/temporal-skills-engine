@@ -1,0 +1,310 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, expect, test, vi } from "vitest";
+import { CareerDashboard } from "../CareerApp";
+
+const report = {
+  batch_id: "batch-1",
+  batch_status: "completed",
+  source_url: "https://example.org/dataset",
+  source_version: "v1",
+  data_start: "2026-08-01",
+  data_end_exclusive: "2026-10-01",
+  periods: ["2026-08", "2026-09"].map((period) => ({
+    period,
+    total_postings: 40,
+    processed_postings: 40,
+    coverage_pct: 100,
+    state: "complete",
+    sample_sufficient: true,
+  })),
+  skills: [
+    {
+      skill_id: "python",
+      name: "Python",
+      unique_postings: 20,
+      periods: [
+        {
+          period: "2026-08",
+          postings_mentioning_skill: 8,
+          total_postings: 40,
+          share_pct: 20,
+          change_percentage_points: null,
+        },
+        {
+          period: "2026-09",
+          postings_mentioning_skill: 12,
+          total_postings: 40,
+          share_pct: 30,
+          change_percentage_points: 10,
+        },
+      ],
+    },
+    {
+      skill_id: "react",
+      name: "React",
+      unique_postings: 10,
+      periods: [
+        {
+          period: "2026-08",
+          postings_mentioning_skill: 3,
+          total_postings: 40,
+          share_pct: 7.5,
+          change_percentage_points: null,
+        },
+        {
+          period: "2026-09",
+          postings_mentioning_skill: 6,
+          total_postings: 40,
+          share_pct: 15,
+          change_percentage_points: 7.5,
+        },
+      ],
+    },
+  ],
+  percentage_definition:
+    "100 × distinct posts mentioning the skill / eligible posts",
+  limitations: ["Sampled source."],
+};
+
+function mockApi(
+  initial = {
+    role_family: null as string | null,
+    known_skill_ids: [] as string[],
+  },
+) {
+  let preferences = initial;
+  const fetcher = vi.fn(
+    async (
+      url: string,
+      init?: RequestInit,
+    ): Promise<{
+      ok: boolean;
+      status?: number;
+      json: () => Promise<unknown>;
+    }> => {
+      if (url.endsWith("/account/preferences")) {
+        if (init?.method === "PUT") preferences = JSON.parse(String(init.body));
+        return { ok: true, json: async () => preferences };
+      }
+      if (url.endsWith("/market/batches"))
+        return {
+          ok: true,
+          json: async () => ({
+            items: [
+              {
+                batch_id: "batch-1",
+                corpus_id: "corpus-1",
+                status: "completed",
+              },
+            ],
+          }),
+        };
+      if (url.includes("/facets"))
+        return {
+          ok: true,
+          json: async () => ({
+            countries: [
+              { country: "United States", postings: 40, known_geography: true },
+            ],
+          }),
+        };
+      if (url.includes("/trends?"))
+        return { ok: true, json: async () => report };
+      if (url.includes("/skills/python/evidence?"))
+        return {
+          ok: true,
+          json: async () => ({
+            items: [
+              {
+                posting_key: "post-1",
+                title: "Developer",
+                company: "Example",
+                source_url: "https://example.org/post-1",
+                posted_at: "2026-09-01",
+                country: "United States",
+                excerpt: "Experience with Python",
+              },
+            ],
+          }),
+        };
+      if (url.includes("/skills/react/evidence?"))
+        return { ok: true, json: async () => ({ items: [] }) };
+      throw new Error("Unexpected request: " + url);
+    },
+  );
+  vi.stubGlobal("fetch", fetcher);
+  return fetcher;
+}
+
+function renderPages(initialEntry = "/") {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route path="/" element={<CareerDashboard page="explore" />} />
+        <Route
+          path="/landscape"
+          element={<CareerDashboard page="landscape" />}
+        />
+        <Route path="/trends" element={<CareerDashboard page="trends" />} />
+        <Route
+          path="/my-skills"
+          element={<CareerDashboard page="my-skills" />}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+test("interest and optional known skills lead to a dedicated landscape page", async () => {
+  const fetcher = mockApi();
+  renderPages();
+  expect(
+    await screen.findByRole("heading", { name: "Find your starting point" }),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Data & AI/i }));
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search skills" }), {
+    target: { value: "Pyt" },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: /Python/i }));
+  fireEvent.click(
+    screen.getByRole("button", { name: /Explore skill landscape/i }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Skill landscape" }),
+  ).toBeInTheDocument();
+  const put = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+  expect(JSON.parse(String(put?.[1]?.body))).toEqual({
+    role_family: "data_ai",
+    known_skill_ids: ["python"],
+  });
+});
+
+test("new session asks before clearing and only resets after confirmation", async () => {
+  const fetcher = mockApi({
+    role_family: "data_ai",
+    known_skill_ids: ["python"],
+  });
+  renderPages("/?restart=1");
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent(/will be cleared/i);
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Keep current session" }),
+  );
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(
+    false,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Start a new session" }));
+  fireEvent.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: "Clear and start again",
+    }),
+  );
+  await waitFor(() =>
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(
+      true,
+    ),
+  );
+  const put = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+  expect(JSON.parse(String(put?.[1]?.body))).toEqual({
+    role_family: null,
+    known_skill_ids: [],
+  });
+});
+
+test("landscape shows every named skill and opens source evidence", async () => {
+  mockApi();
+  renderPages("/landscape");
+  expect(
+    await screen.findByRole("heading", { name: "Skill landscape" }),
+  ).toBeInTheDocument();
+  expect(
+    await screen.findByText("Every skill, exact values"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("2 tracked skills in this view")).toBeInTheDocument();
+  const visual = screen.getByRole("group", {
+    name: /Interactive skill bubbles/i,
+  });
+  expect(within(visual).getAllByRole("button")).toHaveLength(2);
+  fireEvent.click(within(visual).getByRole("button", { name: /Python/i }));
+  expect(await screen.findByText("Experience with Python")).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: /Open full trend and evidence/i }),
+  ).toHaveAttribute("href", expect.stringContaining("/trends?"));
+  expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
+  expect(
+    screen.getByRole("combobox", { name: "Bubble size" }),
+  ).toBeInTheDocument();
+});
+
+test("trends page keeps monthly chart and source evidence together", async () => {
+  mockApi();
+  renderPages("/trends?skill=python");
+  expect(
+    await screen.findByRole("heading", { name: "Trends & evidence" }),
+  ).toBeInTheDocument();
+  expect(
+    await screen.findByRole("img", {
+      name: /Python posting mention share by month/i,
+    }),
+  ).toBeInTheDocument();
+  expect(await screen.findByText("Experience with Python")).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", { name: /Aug.*20%.*8 of 40 posts/i }),
+  );
+  expect(screen.getByRole("combobox", { name: "Period" })).toHaveValue(
+    "2026-08",
+  );
+});
+
+test("my skills page can add and remove an observed skill", async () => {
+  const fetcher = mockApi();
+  renderPages("/my-skills");
+  expect(
+    await screen.findByRole("heading", { name: "My skills" }),
+  ).toBeInTheDocument();
+  fireEvent.change(
+    await screen.findByRole("searchbox", { name: "Add an observed skill" }),
+    { target: { value: "Pyt" } },
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /Python/i }));
+  expect(
+    await screen.findByRole("button", { name: "Remove Python from my skills" }),
+  ).toBeInTheDocument();
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(
+    true,
+  );
+});
+
+test("a failed profile request remains an error with a retry", async () => {
+  const fetcher = mockApi();
+  fetcher.mockResolvedValueOnce({
+    ok: false,
+    status: 503,
+    json: async () => ({
+      detail: "Unavailable",
+      role_family: null,
+      known_skill_ids: [],
+    }),
+  });
+  renderPages();
+  expect(
+    await screen.findByText(/could not load your profile/i),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(
+    await screen.findByRole("heading", { name: "Find your starting point" }),
+  ).toBeInTheDocument();
+});

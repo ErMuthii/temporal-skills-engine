@@ -13,7 +13,7 @@ from skillgap.annotation.skills import (
     SkillReviewRepository,
     SkillSuggestionSet,
 )
-from skillgap.annotation.suggestions import generate_suggestions, propose_spans
+from skillgap.annotation.suggestions import generate_suggestions, propose_spans, vocabulary_spans
 from skillgap.annotation.taxonomy import SKILL_IDS, TECHNOLOGY_TERMS
 
 
@@ -77,6 +77,17 @@ def test_taxonomy_has_distinct_concepts_and_no_missing_existing_skill_ids() -> N
         "skill:pyspark",
         "skill:spark",
     ]
+
+
+def test_vocabulary_prefilter_preserves_whitespace_and_unicode_case_matches() -> None:
+    text = "React\n\tNative, PYTHON and \u0131OS"
+    spans = list(vocabulary_spans(text))
+    assert {(row.surface, row.skill_id) for row in spans} >= {
+        ("React\n\tNative", "skill:react_native"),
+        ("PYTHON", "skill:python"),
+        ("\u0131OS", "skill:ios"),
+    }
+    assert all(text[row.start_char:row.end_char] == row.surface for row in spans)
 
 
 def test_long_unicode_sources_keep_exact_offsets_and_invalid_predictions_are_rejected() -> None:

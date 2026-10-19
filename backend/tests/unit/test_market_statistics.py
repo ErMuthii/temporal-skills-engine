@@ -20,6 +20,9 @@ def test_unique_postings_negative_examples_and_percentage_point_changes():
     assert values[1]["share_pct"] == 100
     assert values[1]["change_percentage_points"] == 50
     assert values[1]["relative_change_pct"] == 100
+    assert report["periods"][0]["postings_without_tracked_skills"] == 1
+    assert report["periods"][0]["without_tracked_skills_pct"] == 50
+    assert report["periods"][1]["postings_without_tracked_skills"] == 0
 
 
 def test_partial_extractions_do_not_treat_missing_results_as_negatives():
@@ -33,6 +36,8 @@ def test_partial_extractions_do_not_treat_missing_results_as_negatives():
     )
     assert report["periods"][0]["state"] == "partial"
     assert report["periods"][0]["coverage_pct"] == 50
+    assert report["periods"][0]["postings_without_tracked_skills"] == 0
+    assert report["periods"][0]["without_tracked_skills_pct"] is None
     assert report["skills"][0]["periods"][0]["share_pct"] is None
     assert report["skills"][0]["periods"][0]["postings_mentioning_skill"] == 1
 
@@ -50,6 +55,9 @@ def test_empty_periods_zero_baselines_small_samples_and_unmapped_mentions():
     assert values[1]["share_pct"] is None
     assert values[2]["change_percentage_points"] is None
     assert report["unmapped_mention_occurrences"] == 1
+    assert report["periods"][0]["postings_without_tracked_skills"] == 1
+    assert report["periods"][0]["without_tracked_skills_pct"] == 100
+    assert report["periods"][1]["without_tracked_skills_pct"] is None
     report = build_statistics(
         ["2025-01", "2025-02"],
         {"a": "2025-01", "b": "2025-02"},

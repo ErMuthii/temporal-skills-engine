@@ -7,6 +7,7 @@ import json
 import re
 import zipfile
 from collections import Counter
+from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -351,27 +352,49 @@ def freeze_corpus(
     return target
 
 
-def load_corpus(path: Path) -> tuple[dict[str, Any], list[PostingRecord]]:
+def verified_corpus_manifest(path: Path) -> dict[str, Any]:
     manifest = json.loads((path / "manifest.json").read_text())
     if sha256_file(path / "postings.jsonl") != manifest["postings_sha256"]:
         raise ValueError("Frozen corpus checksum mismatch")
     identity = {key: manifest[key] for key in ("postings_sha256", "parameters", "archive_sha256")}
     if digest_json(identity) != manifest["corpus_id"]:
         raise ValueError("Frozen corpus identity mismatch")
+    return manifest
+
+
+def iter_corpus_records(path: Path, manifest: dict[str, Any]) -> Iterator[PostingRecord]:
+    start = date.fromisoformat(manifest["parameters"]["start"])
+    end = date.fromisoformat(manifest["parameters"]["end_exclusive"])
     # JSON permits literal Unicode line separators inside strings. str.splitlines()
     # treats these as record boundaries and corrupts otherwise valid JSONL.
     with (path / "postings.jsonl").open(encoding="utf-8") as handle:
-        rows = [PostingRecord.model_validate_json(line) for line in handle if line.strip()]
-    if len(rows) != manifest["posting_count"] or len({row.posting_key for row in rows}) != len(
-        rows
-    ):
+        for line in handle:
+            if not line.strip():
+                continue
+            row = PostingRecord.model_validate_json(line)
+            if (
+                hashlib.sha256(row.description_text.encode()).hexdigest() != row.text_sha256
+                or not start <= row.posted_at.date() < end
+            ):
+                raise ValueError("Frozen posting text or date mismatch")
+            yield row
+
+
+def validate_corpus(path: Path) -> dict[str, Any]:
+    """Validate a frozen corpus without retaining all descriptions in memory."""
+    manifest = verified_corpus_manifest(path)
+    seen: set[str] = set()
+    count = 0
+    for row in iter_corpus_records(path, manifest):
+        if row.posting_key in seen:
+            raise ValueError("Frozen corpus count or identity mismatch")
+        seen.add(row.posting_key)
+        count += 1
+    if count != manifest["posting_count"]:
         raise ValueError("Frozen corpus count or identity mismatch")
-    start = date.fromisoformat(manifest["parameters"]["start"])
-    end = date.fromisoformat(manifest["parameters"]["end_exclusive"])
-    for row in rows:
-        if (
-            hashlib.sha256(row.description_text.encode()).hexdigest() != row.text_sha256
-            or not start <= row.posted_at.date() < end
-        ):
-            raise ValueError("Frozen posting text or date mismatch")
-    return manifest, rows
+    return manifest
+
+
+def load_corpus(path: Path) -> tuple[dict[str, Any], list[PostingRecord]]:
+    manifest = validate_corpus(path)
+    return manifest, list(iter_corpus_records(path, manifest))

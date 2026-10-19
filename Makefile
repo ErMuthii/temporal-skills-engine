@@ -8,7 +8,8 @@ PNPM := pnpm
 	annotation-sample annotation-review annotation-review-fallback annotation-audit annotation-evaluate \
 	freeze-split build-dataset install-suggestions skill-suggest skill-evaluate skill-export \
 	training-sample build-training-dataset train-skill-suggest dataset-refresh-audit boundary-evaluate \
-	boundary-benchmark
+	boundary-benchmark install-role-model role-pilot-score role-pilot-evaluate role-corpus-preview \
+	onet-stage skill-test-sample skill-test-export candidate-discover candidate-triage candidate-promote
 
 help:
 	@echo "Temporal Skills Engine development commands"
@@ -49,12 +50,89 @@ help:
 	@echo "  make global-audit    Audit Kaggle and OpenJobData and record the selection"
 	@echo "  make global-freeze   Freeze complete historical months (START/END/MAX_POSTINGS optional)"
 	@echo "  make global-import   Import the selected public corpus into PostgreSQL"
+	@echo "  make global-import-sidecar Import a complete cloud dictionary sidecar"
 	@echo "  make global-extract  Resume batch extraction (METHOD=dictionary; optional LIMIT)"
 	@echo "  make global-report   Export trends (optional ROLE/COUNTRY/BATCH_ID)"
+	@echo "  make global-warm-reports Cache completed all-pathway and per-pathway trends"
 	@echo "  make openjob-plan    Prepare a pinned, bounded multi-period coverage audit"
 	@echo "  make openjob-fetch   Fetch checksum-verified files (PLAN required)"
 	@echo "  make openjob-audit   Measure paired text/date/lifecycle coverage (PLAN required)"
 	@echo "  make openjob-freeze  Freeze a separate sampled pilot (PLAN/START/END required)"
+	@echo "  make colab-package   Build a private-data-free runtime ZIP and matching notebook"
+	@echo "  make install-role-model Install optional JobBERT-v2 title matching dependencies"
+	@echo "  make role-pilot-score Score a frozen eligibility sample (SAMPLE_DIR/OUTPUT required)"
+	@echo "  make role-pilot-evaluate Evaluate reviewed pilot labels (SAMPLE_DIR/PREDICTIONS/REVIEWS required)"
+	@echo "  make role-corpus-preview Smoke-test a bounded accepted-corpus batch (CORPUS_DIR/OUTPUT required)"
+	@echo "  make onet-stage     Stage pinned O*NET 31.0 Software Skills candidates (ONET_XLSX required)"
+	@echo "  make skill-test-sample Freeze a new disjoint extraction test sample (DEV_SAMPLE_DIR/CORPUS_DIR required)"
+	@echo "  make skill-test-export Export one completed batch for the untouched test sample (SAMPLE_DIR/BATCH_ID required)"
+	@echo "  make candidate-discover Rank pinned O*NET examples in non-test corpus (optional LIMIT)"
+	@echo "  make candidate-triage Dry-run name-only Groq vocabulary triage; SEND=1 sends names only"
+	@echo "  make candidate-promote Build a new immutable taxonomy from saved admin decisions"
+
+onet-stage:
+	@test -n "$(ONET_XLSX)" || (echo "Set ONET_XLSX=/path/to/Software Skills.xlsx" >&2; exit 2)
+	cd backend && $(UV) run python -m skillgap.market.onet_vocab \
+		--source "$(abspath $(ONET_XLSX))" \
+		--output-root "$(abspath data/processed/onet_candidates)"
+
+skill-test-sample:
+	@test -n "$(DEV_SAMPLE_DIR)" && test -n "$(CORPUS_DIR)" || (echo "Set DEV_SAMPLE_DIR and CORPUS_DIR" >&2; exit 2)
+	@test -d "$(DEV_SAMPLE_DIR)" || (echo "DEV_SAMPLE_DIR must be an absolute existing directory" >&2; exit 2)
+	cd backend && $(UV) run python -m skillgap.market.cloud_cli sample \
+		--drive-root "$(abspath data/processed/skill_test_samples)" \
+		--corpus "$(abspath $(CORPUS_DIR))" \
+		--exclude-sample-dir "$(DEV_SAMPLE_DIR)" \
+		--sample-count "$(or $(COUNT),200)" --seed untouched-skill-test-v1
+
+skill-test-export:
+	@test -n "$(SAMPLE_DIR)" && test -n "$(BATCH_ID)" || (echo "Set SAMPLE_DIR and BATCH_ID" >&2; exit 2)
+	cd backend && $(UV) run python -m skillgap.market.eval_export \
+		--sample-dir "$(abspath $(SAMPLE_DIR))" --batch-id "$(BATCH_ID)"
+
+candidate-discover:
+	cd backend && $(UV) run python -m skillgap.market.candidate_discovery \
+		--corpus "$(abspath data/processed/global_corpora/1609fe83ad48a23bd13938cc096b7af6b919b4ceef21873d0643fdfe14cd7a15)" \
+		--stage "$(abspath data/processed/onet_candidates/onet-software-31.0-9875a87371c8)" \
+		--test-sample "$(abspath data/processed/skill_test_samples/evaluations/5e1003fe71add33dafb0411172828e76fd9816dcbafdd71c372f854b8d66ecdd)" \
+		--output-root "$(abspath data/processed/candidate_discovery)" \
+		$(if $(LIMIT),--limit "$(LIMIT)",)
+
+candidate-triage:
+	cd backend && $(UV) run python -m skillgap.market.candidate_llm \
+		--discovery-root "$(abspath data/processed/candidate_discovery)" \
+		--output-root "$(abspath data/processed/candidate_triage)" \
+		--min-postings "$(or $(MIN_POSTINGS),100)" \
+		--max-candidates "$(or $(MAX_CANDIDATES),24)" \
+		--offset "$(or $(OFFSET),0)" \
+		--batch-size "$(or $(BATCH_SIZE),20)" \
+		$(if $(SEND),--send,)
+
+candidate-promote:
+	cd backend && $(UV) run python -m skillgap.market.candidate_promotion \
+		--discovery-root "$(abspath data/processed/candidate_discovery)" \
+		--output-root "$(abspath data/processed/vocabulary_versions)" \
+		$(if $(DISCOVERY_ID),--discovery-id "$(DISCOVERY_ID)",)
+
+install-role-model:
+	cd backend && $(UV) sync --extra role-model --all-groups
+
+role-pilot-score:
+	@test -n "$(SAMPLE_DIR)" && test -n "$(OUTPUT)" || (echo "Set SAMPLE_DIR and OUTPUT" >&2; exit 2)
+	cd backend && $(UV) run --extra role-model python -m skillgap.market.role_matcher_cli score \
+		--sample-dir "$(abspath $(SAMPLE_DIR))" --output "$(abspath $(OUTPUT))"
+
+role-pilot-evaluate:
+	@test -n "$(SAMPLE_DIR)" && test -n "$(PREDICTIONS)" && test -n "$(REVIEWS)" || (echo "Set SAMPLE_DIR, PREDICTIONS, and REVIEWS" >&2; exit 2)
+	cd backend && $(UV) run python -m skillgap.market.role_matcher_cli evaluate \
+		--sample-dir "$(abspath $(SAMPLE_DIR))" --predictions "$(abspath $(PREDICTIONS))" \
+		--reviews "$(abspath $(REVIEWS))"
+
+role-corpus-preview:
+	@test -n "$(CORPUS_DIR)" && test -n "$(OUTPUT)" || (echo "Set CORPUS_DIR and OUTPUT" >&2; exit 2)
+	cd backend && $(UV) run --extra role-model python -m skillgap.market.role_matcher_cli corpus-preview \
+		--corpus-dir "$(abspath $(CORPUS_DIR))" --output "$(abspath $(OUTPUT))" \
+		--limit "$(or $(LIMIT),256)"
 
 bootstrap: install-backend install-frontend
 
@@ -74,7 +152,7 @@ install-frontend:
 	$(PNPM) --dir frontend install --frozen-lockfile
 
 dev-backend:
-	cd backend && $(UV) run uvicorn skillgap.api.main:app --reload --host 0.0.0.0 --port 8000
+	cd backend && $(UV) run uvicorn skillgap.api.main:app --reload --host 127.0.0.1 --port 8000
 
 dev-frontend:
 	$(PNPM) --dir frontend dev
@@ -193,7 +271,7 @@ baseline-evaluate:
 	HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false $(UV) run --project backend --extra suggestions \
 		python -m skillgap.extraction.cli evaluate
 
-.PHONY: global-fetch global-audit global-freeze global-import global-extract global-report
+.PHONY: global-fetch global-audit global-freeze global-import global-import-sidecar global-extract global-report global-warm-reports
 global-fetch:
 	$(UV) run --project backend python -m skillgap.market.cli fetch
 
@@ -209,6 +287,10 @@ global-import:
 	$(UV) run --project backend python -m skillgap.market.cli import \
 		$(if $(CORPUS),--corpus "$(CORPUS)",)
 
+global-import-sidecar:
+	@test -n "$(CORPUS)" || (echo "Supply CORPUS=/path/to/complete/cloud/corpus" >&2; exit 2)
+	$(UV) run --project backend python -m skillgap.market.cli import-sidecar --corpus "$(CORPUS)"
+
 global-extract:
 	HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false $(UV) run --project backend \
 		$(if $(filter gliner hybrid,$(or $(METHOD),dictionary)),--extra suggestions,) \
@@ -219,6 +301,10 @@ global-report:
 	$(UV) run --project backend python -m skillgap.market.cli report \
 		$(if $(BATCH_ID),--batch-id "$(BATCH_ID)",) \
 		$(if $(ROLE),--role "$(ROLE)",) $(if $(COUNTRY),--country "$(COUNTRY)",)
+
+global-warm-reports:
+	$(UV) run --project backend python -m skillgap.market.cli warm-reports \
+		$(if $(BATCH_ID),--batch-id "$(BATCH_ID)",)
 
 .PHONY: openjob-plan openjob-fetch openjob-audit openjob-freeze
 openjob-plan:
@@ -244,3 +330,7 @@ openjob-freeze:
 		--max-postings $(or $(MAX_POSTINGS),10000) \
 		$(if $(filter 1,$(ALLOW_SAMPLED)),--allow-sampled,) \
 		$(if $(filter 1,$(INCLUDE_ACTIVE)),--include-active,)
+
+.PHONY: colab-package
+colab-package:
+	$(UV) run --project backend python -m skillgap.market.colab_package

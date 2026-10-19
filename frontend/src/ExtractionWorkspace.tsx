@@ -10,6 +10,7 @@ import {
   WorkspaceLoading,
   WorkspaceNotice,
 } from "./components/WorkspaceFeedback";
+import { useApiFetch, type ApiFetch } from "./authApi";
 
 type Method = "dictionary" | "gliner" | "hybrid";
 interface VacancySummary {
@@ -47,8 +48,8 @@ interface Run {
   mentions: Mention[];
 }
 
-async function read<T>(url: string, init: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
+async function read<T>(fetcher: ApiFetch, url: string, init: RequestInit): Promise<T> {
+  const response = init ? await fetcher(url, init) : await fetcher(url);
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
     throw new Error(
@@ -65,6 +66,7 @@ export default function ExtractionWorkspace({
 }: {
   apiBaseUrl: string;
 }) {
+  const apiFetch = useApiFetch();
   const [items, setItems] = useState<VacancySummary[]>([]);
   const [key, setKey] = useState("");
   const [vacancy, setVacancy] = useState<Vacancy | null>(null);
@@ -91,7 +93,7 @@ export default function ExtractionWorkspace({
         let offset: number | null = 0;
         while (offset !== null) {
           const page: { items: VacancySummary[]; next_offset: number | null } =
-            await read(
+            await read(apiFetch,
               `${apiBaseUrl}/workflow/vacancies?limit=100&offset=${offset}`,
               { signal: controller.signal },
             );
@@ -112,7 +114,7 @@ export default function ExtractionWorkspace({
       }
     })();
     return () => controller.abort();
-  }, [apiBaseUrl, retry]);
+  }, [apiBaseUrl, apiFetch, retry]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -125,10 +127,10 @@ export default function ExtractionWorkspace({
         setError("");
         try {
           const [item, history] = await Promise.all([
-            read<Vacancy>(`${apiBaseUrl}/workflow/vacancies/${key}`, {
+            read<Vacancy>(apiFetch, `${apiBaseUrl}/workflow/vacancies/${key}`, {
               signal: controller.signal,
             }),
-            read<{ items: Run[] }>(
+            read<{ items: Run[] }>(apiFetch,
               `${apiBaseUrl}/workflow/vacancies/${key}/runs`,
               { signal: controller.signal },
             ),
@@ -142,7 +144,7 @@ export default function ExtractionWorkspace({
         }
       })();
     return () => controller.abort();
-  }, [apiBaseUrl, key, retry]);
+  }, [apiBaseUrl, apiFetch, key, retry]);
 
   useEffect(() => () => running.current?.abort(), []);
 
@@ -153,7 +155,7 @@ export default function ExtractionWorkspace({
     setBusy(true);
     setError("");
     try {
-      const result = await read<Run>(
+      const result = await read<Run>(apiFetch,
         `${apiBaseUrl}/workflow/vacancies/${key}/runs`,
         {
           method: "POST",

@@ -4,6 +4,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from skillgap.core.config import settings
+
 
 class TechnologyTerm(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -19,9 +21,8 @@ class TechnologyVocabulary(BaseModel):
     terms: list[TechnologyTerm]
 
 
-VOCABULARY = TechnologyVocabulary.model_validate_json(
-    Path(__file__).with_name("skill_taxonomy.json").read_text(encoding="utf-8")
-)
+VOCABULARY_PATH = settings.skill_taxonomy_file or Path(__file__).with_name("skill_taxonomy.json")
+VOCABULARY = TechnologyVocabulary.model_validate_json(VOCABULARY_PATH.read_text(encoding="utf-8"))
 TECHNOLOGY_TERMS = tuple(sorted(VOCABULARY.terms, key=lambda term: term.name.casefold()))
 if len({term.id for term in TECHNOLOGY_TERMS}) != len(TECHNOLOGY_TERMS):
     raise ValueError("Technology vocabulary has duplicate IDs")

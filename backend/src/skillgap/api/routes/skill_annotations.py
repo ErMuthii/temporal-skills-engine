@@ -13,10 +13,15 @@ from skillgap.annotation.skills import (
     SkillReviewRepository,
 )
 from skillgap.annotation.taxonomy import TAXONOMY_VERSION, TECHNOLOGY_TERMS
+from skillgap.api.auth import require_admin
 from skillgap.api.routes.annotations import require_review_enabled
 from skillgap.core.config import settings
 
-router = APIRouter(prefix="/skill-annotations", tags=["local annotation"])
+router = APIRouter(
+    prefix="/skill-annotations",
+    tags=["local annotation"],
+    dependencies=[Depends(require_review_enabled), Depends(require_admin)],
+)
 ReviewAccess = Annotated[None, Depends(require_review_enabled)]
 
 

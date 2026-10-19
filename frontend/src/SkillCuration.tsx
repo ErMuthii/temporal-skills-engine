@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
+import { useApiFetch } from "./authApi";
 
 interface Curation {
   taxonomy_version: string;
@@ -19,6 +20,7 @@ export default function SkillCuration({
   url: string;
   onReview: (key: string) => void;
 }) {
+  const apiFetch = useApiFetch();
   const [data, setData] = useState<Curation | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +29,7 @@ export default function SkillCuration({
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(url);
+      const response = await apiFetch(url);
       if (!response.ok)
         throw new Error(
           `Curation could not load (${response.status}). Check the local API and try again.`,

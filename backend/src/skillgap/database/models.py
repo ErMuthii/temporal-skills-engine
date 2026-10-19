@@ -11,6 +11,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     Integer,
     String,
     Text,
@@ -95,6 +96,25 @@ class MarketCorpus(Base):
     manifest: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
+class MarketCandidateDecision(Base):
+    """Append-only administrator decisions on a frozen candidate discovery run."""
+
+    __tablename__ = "market_candidate_decisions"
+    decision_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    discovery_id: Mapped[str] = mapped_column(String(64), index=True)
+    candidate_id: Mapped[str] = mapped_column(String(100), index=True)
+    candidate_sha256: Mapped[str] = mapped_column(String(64))
+    decision: Mapped[str] = mapped_column(String(20))
+    target_skill_id: Mapped[str | None] = mapped_column(String(100))
+    approved_name: Mapped[str | None] = mapped_column(String(200))
+    note: Mapped[str] = mapped_column(Text)
+    reviewer_user_id: Mapped[str] = mapped_column(String(100))
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        CheckConstraint("decision IN ('approve_new', 'merge_alias', 'reject')"),
+    )
+
+
 class MarketPosting(Base):
     __tablename__ = "market_postings"
     corpus_id: Mapped[str] = mapped_column(ForeignKey("market_corpora.corpus_id"), primary_key=True)
@@ -112,7 +132,10 @@ class MarketPosting(Base):
     country: Mapped[str | None] = mapped_column(String(100), index=True)
     role_family: Mapped[str] = mapped_column(String(100), index=True)
     provenance: Mapped[dict[str, Any]] = mapped_column(JSON)
-    __table_args__ = (UniqueConstraint("corpus_id", "source", "source_job_id"),)
+    __table_args__ = (
+        UniqueConstraint("corpus_id", "source", "source_job_id"),
+        Index("ix_market_postings_corpus_role_period", "corpus_id", "role_family", "period"),
+    )
 
 
 class MarketBatch(Base):
@@ -124,6 +147,15 @@ class MarketBatch(Base):
     status: Mapped[str] = mapped_column(String(20))
     config: Mapped[dict[str, Any]] = mapped_column(JSON)
     __table_args__ = (CheckConstraint("status IN ('partial', 'completed')"),)
+
+
+class MarketTrendCache(Base):
+    """Immutable-filter report for a completed extraction batch."""
+
+    __tablename__ = "market_trend_cache"
+    cache_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    batch_id: Mapped[str] = mapped_column(ForeignKey("market_extraction_batches.batch_id"))
+    report: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
 class MarketExtraction(Base):
@@ -166,4 +198,18 @@ class MarketSkillEvidence(Base):
         ),
         UniqueConstraint("batch_id", "posting_key", "start_char", "end_char"),
         CheckConstraint("start_char >= 0 AND end_char > start_char"),
+        Index(
+            "ix_market_skill_evidence_batch_skill_posting_start",
+            "batch_id", "skill_id", "posting_key", "start_char",
+        ),
     )
+
+
+class UserPreference(Base):
+    """Optional career focus and self-declared skills; identity remains with Clerk."""
+
+    __tablename__ = "user_preferences"
+    clerk_user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    role_family: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    known_skill_ids: Mapped[list[str]] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

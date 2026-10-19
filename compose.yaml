@@ -9,7 +9,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-skillgap}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-for-local-development}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -28,10 +28,10 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-skillgap}:${POSTGRES_PASSWORD:-change-me-for-local-development}@db:5432/${POSTGRES_DB:-skillgap}
-      CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-5173}"]'
+      CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-5173}","http://127.0.0.1:${FRONTEND_PORT:-5173}"]'
       ANNOTATION_REVIEW_ENABLED: "false"
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     volumes:
       - ./backend/src:/app/src
       - ./backend/tests:/app/tests
@@ -57,9 +57,10 @@ services:
     environment:
       VITE_API_URL: /api/v1
       VITE_API_PROXY_TARGET: http://backend:8000
+      VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:-}
     command: ["pnpm", "exec", "vite", "--host", "0.0.0.0"]
     ports:
-      - "${FRONTEND_PORT:-5173}:5173"
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
     volumes:
       - ./frontend/src:/app/src
       - ./frontend/index.html:/app/index.html

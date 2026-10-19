@@ -1,10 +1,13 @@
 """Posting-level prevalence, explicit denominators, and adjacent-month comparisons."""
 
+import json
 from collections import Counter, defaultdict
 from datetime import date
+from hashlib import sha256
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import exists, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from skillgap.database.models import (
@@ -13,8 +16,17 @@ from skillgap.database.models import (
     MarketExtraction,
     MarketPosting,
     MarketSkillEvidence,
+    MarketTrendCache,
     Skill,
 )
+
+
+def report_cache_key(
+    batch_id: str, role: str | None, country: str | None, minimum_sample: int
+) -> str:
+    return sha256(json.dumps(
+        [batch_id, role, country, minimum_sample], separators=(",", ":")
+    ).encode()).hexdigest()
 
 
 def months(start: date, end: date) -> list[str]:
@@ -41,6 +53,7 @@ def build_statistics(
     processed = Counter(period for key, period in postings.items() if key in completed)
     per_skill: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
     occurrences: Counter[tuple[str, str]] = Counter()
+    postings_with_skills: dict[str, set[str]] = defaultdict(set)
     unmapped = 0
     for key, skill_id in evidence:
         period = postings.get(key)
@@ -49,13 +62,43 @@ def build_statistics(
         if skill_id is None:
             unmapped += 1
             continue
+        postings_with_skills[period].add(key)
         per_skill[skill_id][period].add(key)
         occurrences[(skill_id, period)] += 1
+    distinct = {
+        skill_id: Counter({period: len(keys) for period, keys in by_period.items()})
+        for skill_id, by_period in per_skill.items()
+    }
+    return assemble_statistics(
+        periods, totals, processed, distinct, occurrences, unmapped, names,
+        Counter({period: len(keys) for period, keys in postings_with_skills.items()}),
+        minimum_sample=minimum_sample,
+    )
+
+
+def assemble_statistics(
+    periods: list[str],
+    totals: Counter[str],
+    processed: Counter[str],
+    distinct: dict[str, Counter[str]],
+    occurrences: Counter[tuple[str, str]],
+    unmapped: int,
+    names: dict[str, str],
+    postings_with_skills: Counter[str],
+    *,
+    minimum_sample: int = 30,
+) -> dict[str, Any]:
+    """Build the public contract from bounded posting-level aggregates."""
     period_rows = [
         {
             "period": period,
             "total_postings": totals[period],
             "processed_postings": processed[period],
+            "postings_without_tracked_skills": processed[period]
+            - postings_with_skills[period],
+            "without_tracked_skills_pct": round(
+                100 * (processed[period] - postings_with_skills[period]) / totals[period], 2
+            ) if totals[period] and processed[period] == totals[period] else None,
             "coverage_pct": round(100 * processed[period] / totals[period], 2)
             if totals[period]
             else None,
@@ -67,10 +110,10 @@ def build_statistics(
         for period in periods
     ]
     skills: list[dict[str, Any]] = []
-    for skill_id in sorted(per_skill):
+    for skill_id in sorted(distinct):
         values: list[dict[str, Any]] = []
         for index, period in enumerate(periods):
-            count = len(per_skill[skill_id].get(period, set()))
+            count = distinct[skill_id][period]
             complete = totals[period] > 0 and processed[period] == totals[period]
             share = 100 * count / totals[period] if complete else None
             previous = values[index - 1] if index else None
@@ -102,14 +145,14 @@ def build_statistics(
             {
                 "skill_id": skill_id,
                 "name": names.get(skill_id, skill_id),
-                "unique_postings": len(set().union(*per_skill[skill_id].values())),
+                "unique_postings": sum(distinct[skill_id].values()),
                 "periods": values,
             }
         )
     skills.sort(key=lambda item: (-item["unique_postings"], item["skill_id"]))
     return {
-        "total_postings": len(postings),
-        "processed_postings": len(set(postings) & completed),
+        "total_postings": sum(totals.values()),
+        "processed_postings": sum(processed.values()),
         "periods": period_rows,
         "skills": skills,
         "unmapped_mention_occurrences": unmapped,
@@ -137,34 +180,80 @@ async def trend_report(
     batch = await session.get(MarketBatch, batch_id)
     if batch is None:
         raise ValueError("Extraction batch not found")
+    cache_key = report_cache_key(batch_id, role, country, minimum_sample)
+    if batch.status == "completed":
+        cached = await session.get(MarketTrendCache, cache_key)
+        if cached is not None:
+            return cached.report
     corpus = await session.get(MarketCorpus, batch.corpus_id)
     if corpus is None:
         raise ValueError("Corpus not found")
-    query = select(MarketPosting.posting_key, MarketPosting.period).where(
-        MarketPosting.corpus_id == corpus.corpus_id
-    )
+    conditions = [MarketPosting.corpus_id == corpus.corpus_id]
     if role:
-        query = query.where(MarketPosting.role_family == role)
+        conditions.append(MarketPosting.role_family == role)
     if country:
-        query = query.where(
+        conditions.append(
             MarketPosting.country.is_(None)
             if country == "Unknown"
             else MarketPosting.country == country
         )
-    postings = {key: period.strftime("%Y-%m") for key, period in await session.execute(query)}
-    completed = set(
-        await session.scalars(
-            select(MarketExtraction.posting_key).where(MarketExtraction.batch_id == batch_id)
+    totals = Counter({
+        period.strftime("%Y-%m"): count
+        for period, count in await session.execute(
+            select(MarketPosting.period, func.count())
+            .where(*conditions).group_by(MarketPosting.period)
         )
-    )
-    evidence = [
-        (key, skill_id)
-        for key, skill_id in await session.execute(
-            select(MarketSkillEvidence.posting_key, MarketSkillEvidence.skill_id).where(
-                MarketSkillEvidence.batch_id == batch_id
+    })
+    processed = Counter({
+        period.strftime("%Y-%m"): count
+        for period, count in await session.execute(
+            select(MarketPosting.period, func.count())
+            .join(
+                MarketExtraction,
+                (MarketExtraction.corpus_id == MarketPosting.corpus_id)
+                & (MarketExtraction.posting_key == MarketPosting.posting_key)
+                & (MarketExtraction.batch_id == batch_id),
             )
+            .where(*conditions).group_by(MarketPosting.period)
         )
-    ]
+    })
+    distinct: dict[str, Counter[str]] = defaultdict(Counter)
+    occurrences: Counter[tuple[str, str]] = Counter()
+    unmapped = 0
+    postings_with_skills = Counter({
+        period.strftime("%Y-%m"): count
+        for period, count in await session.execute(
+            select(MarketPosting.period, func.count(func.distinct(MarketSkillEvidence.posting_key)))
+            .join(
+                MarketSkillEvidence,
+                (MarketSkillEvidence.posting_key == MarketPosting.posting_key)
+                & (MarketSkillEvidence.batch_id == batch_id),
+            )
+            .where(MarketSkillEvidence.skill_id.is_not(None), *conditions)
+            .group_by(MarketPosting.period)
+        )
+    })
+    for skill_id, period, posting_count, mention_count in await session.execute(
+        select(
+            MarketSkillEvidence.skill_id,
+            MarketPosting.period,
+            func.count(func.distinct(MarketSkillEvidence.posting_key)),
+            func.count(),
+        )
+        .join(
+            MarketPosting,
+            (MarketPosting.posting_key == MarketSkillEvidence.posting_key)
+            & (MarketPosting.corpus_id == corpus.corpus_id),
+        )
+        .where(MarketSkillEvidence.batch_id == batch_id, *conditions)
+        .group_by(MarketSkillEvidence.skill_id, MarketPosting.period)
+    ):
+        if skill_id is None:
+            unmapped += mention_count
+            continue
+        month = period.strftime("%Y-%m")
+        distinct[skill_id][month] = posting_count
+        occurrences[(skill_id, month)] = mention_count
     names = {
         row.skill_id: row.name
         for row in await session.scalars(
@@ -175,7 +264,7 @@ async def trend_report(
     periods = months(
         date.fromisoformat(parameters["start"]), date.fromisoformat(parameters["end_exclusive"])
     )
-    return {
+    report = {
         "corpus_id": corpus.corpus_id,
         "batch_id": batch_id,
         "batch_status": batch.status,
@@ -186,10 +275,115 @@ async def trend_report(
         "data_start": parameters["start"],
         "data_end_exclusive": parameters["end_exclusive"],
         "limitations": corpus.manifest["limitations"],
-        **build_statistics(
-            periods, postings, completed, evidence, names, minimum_sample=minimum_sample
+        **assemble_statistics(
+            periods, totals, processed, distinct, occurrences, unmapped, names,
+            postings_with_skills,
+            minimum_sample=minimum_sample,
         ),
     }
+    if batch.status == "completed":
+        await session.execute(
+            insert(MarketTrendCache)
+            .values(cache_key=cache_key, batch_id=batch_id, report=report)
+            .on_conflict_do_nothing(index_elements=[MarketTrendCache.cache_key])
+        )
+        await session.flush()
+    return report
+
+
+async def warm_pathway_reports(
+    session: AsyncSession, batch_id: str, *, minimum_sample: int = 30
+) -> list[str]:
+    """Aggregate every role in one pass over a completed batch's evidence."""
+    batch = await session.get(MarketBatch, batch_id)
+    if batch is None or batch.status != "completed":
+        raise ValueError("Choose a completed extraction batch")
+    corpus = await session.get(MarketCorpus, batch.corpus_id)
+    if corpus is None:
+        raise ValueError("Corpus not found")
+    base = [MarketPosting.corpus_id == corpus.corpus_id]
+    role_period = (MarketPosting.role_family, MarketPosting.period)
+    totals: dict[str, Counter[str]] = defaultdict(Counter)
+    processed: dict[str, Counter[str]] = defaultdict(Counter)
+    with_skills: dict[str, Counter[str]] = defaultdict(Counter)
+    distinct: dict[str, dict[str, Counter[str]]] = defaultdict(lambda: defaultdict(Counter))
+    occurrences: dict[str, Counter[tuple[str, str]]] = defaultdict(Counter)
+    unmapped: Counter[str] = Counter()
+
+    for role, period, count in await session.execute(
+        select(*role_period, func.count()).where(*base).group_by(*role_period)
+    ):
+        totals[role][period.strftime("%Y-%m")] = count
+    for role, period, count in await session.execute(
+        select(*role_period, func.count())
+        .join(MarketExtraction,
+              (MarketExtraction.corpus_id == MarketPosting.corpus_id)
+              & (MarketExtraction.posting_key == MarketPosting.posting_key)
+              & (MarketExtraction.batch_id == batch_id))
+        .where(*base).group_by(*role_period)
+    ):
+        processed[role][period.strftime("%Y-%m")] = count
+    for role, period, count in await session.execute(
+        select(*role_period, func.count(func.distinct(MarketSkillEvidence.posting_key)))
+        .join(MarketSkillEvidence,
+              (MarketSkillEvidence.posting_key == MarketPosting.posting_key)
+              & (MarketSkillEvidence.batch_id == batch_id))
+        .where(MarketSkillEvidence.skill_id.is_not(None), *base)
+        .group_by(*role_period)
+    ):
+        with_skills[role][period.strftime("%Y-%m")] = count
+    for role, period, skill_id, posting_count, mention_count in await session.execute(
+        select(*role_period, MarketSkillEvidence.skill_id,
+               func.count(func.distinct(MarketSkillEvidence.posting_key)), func.count())
+        .join(MarketSkillEvidence,
+              (MarketSkillEvidence.posting_key == MarketPosting.posting_key)
+              & (MarketSkillEvidence.batch_id == batch_id))
+        .where(*base).group_by(*role_period, MarketSkillEvidence.skill_id)
+    ):
+        if skill_id is None:
+            unmapped[role] += mention_count
+            continue
+        month = period.strftime("%Y-%m")
+        distinct[role][skill_id][month] = posting_count
+        occurrences[role][(skill_id, month)] = mention_count
+    names = {
+        row.skill_id: row.name for row in await session.scalars(
+            select(Skill).where(Skill.taxonomy_version == batch.config["taxonomy_version"])
+        )
+    }
+    parameters = corpus.manifest["parameters"]
+    periods = months(
+        date.fromisoformat(parameters["start"]), date.fromisoformat(parameters["end_exclusive"])
+    )
+    for role in sorted(totals):
+        report = {
+            "corpus_id": corpus.corpus_id,
+            "batch_id": batch_id,
+            "batch_status": batch.status,
+            "extraction_config": batch.config,
+            "source_url": corpus.manifest["source_url"],
+            "source_version": corpus.manifest["source_version"],
+            "filters": {"role": role, "country": None},
+            "data_start": parameters["start"],
+            "data_end_exclusive": parameters["end_exclusive"],
+            "limitations": corpus.manifest["limitations"],
+            **assemble_statistics(
+                periods, totals[role], processed[role], distinct[role],
+                occurrences[role], unmapped[role], names, with_skills[role],
+                minimum_sample=minimum_sample,
+            ),
+        }
+        await session.execute(
+            insert(MarketTrendCache)
+            .values(
+                cache_key=report_cache_key(batch_id, role, None, minimum_sample),
+                batch_id=batch_id,
+                report=report,
+            )
+            .on_conflict_do_nothing(index_elements=[MarketTrendCache.cache_key])
+        )
+    await session.flush()
+    return sorted(totals)
 
 
 async def skill_evidence(
@@ -205,14 +399,15 @@ async def skill_evidence(
     batch = await session.get(MarketBatch, batch_id)
     if batch is None:
         raise ValueError("Extraction batch not found")
-    query = (
-        select(MarketSkillEvidence, MarketPosting)
-        .join(
-            MarketPosting,
-            (MarketPosting.posting_key == MarketSkillEvidence.posting_key)
-            & (MarketPosting.corpus_id == batch.corpus_id),
+    matching_mention = exists(
+        select(MarketSkillEvidence.evidence_id).where(
+            MarketSkillEvidence.batch_id == batch_id,
+            MarketSkillEvidence.skill_id == skill_id,
+            MarketSkillEvidence.posting_key == MarketPosting.posting_key,
         )
-        .where(MarketSkillEvidence.batch_id == batch_id, MarketSkillEvidence.skill_id == skill_id)
+    )
+    query = select(MarketPosting).where(
+        MarketPosting.corpus_id == batch.corpus_id, matching_mention
     )
     if period:
         query = query.where(MarketPosting.period == date.fromisoformat(period + "-01"))
@@ -224,15 +419,30 @@ async def skill_evidence(
             if country == "Unknown"
             else MarketPosting.country == country
         )
-    # One example per distinct posting, not one row per repeated mention.
-    seen: set[str] = set()
+    postings = list(await session.scalars(
+        query.order_by(MarketPosting.posted_at.desc(), MarketPosting.posting_key).limit(limit)
+    ))
+    if not postings:
+        return []
+    mentions = await session.scalars(
+        select(MarketSkillEvidence)
+        .where(
+            MarketSkillEvidence.batch_id == batch_id,
+            MarketSkillEvidence.skill_id == skill_id,
+            MarketSkillEvidence.posting_key.in_([posting.posting_key for posting in postings]),
+        )
+        .order_by(
+            MarketSkillEvidence.posting_key,
+            MarketSkillEvidence.start_char,
+            MarketSkillEvidence.evidence_id,
+        )
+    )
+    first_mentions = {}
+    for mention in mentions:
+        first_mentions.setdefault(mention.posting_key, mention)
     output = []
-    for evidence, posting in await session.execute(
-        query.order_by(MarketPosting.posted_at.desc(), MarketSkillEvidence.start_char)
-    ):
-        if posting.posting_key in seen:
-            continue
-        seen.add(posting.posting_key)
+    for posting in postings:
+        evidence = first_mentions[posting.posting_key]
         start = max(0, evidence.start_char - 100)
         end = min(len(posting.description_text), evidence.end_char + 100)
         output.append(
@@ -251,6 +461,4 @@ async def skill_evidence(
                 "excerpt_start_char": start,
             }
         )
-        if len(output) >= limit:
-            break
     return output

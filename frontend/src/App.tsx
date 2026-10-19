@@ -9,6 +9,9 @@ import Overview from "./Overview";
 import ReviewWorkspace from "./ReviewWorkspace";
 import SkillWorkspace from "./SkillWorkspace";
 import ExtractionWorkspace from "./ExtractionWorkspace";
+import EligibilityWorkspace from "./EligibilityWorkspace";
+import VocabularyReview from "./VocabularyReview";
+import TestSkillReview from "./TestSkillReview";
 import {
   Empty,
   EmptyContent,
@@ -17,8 +20,15 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
+import {
+  AdminGate,
+  CareerDashboard,
+  CareerLayout,
+  SignedInGate,
+  SignInScreen,
+} from "./CareerApp";
 
-function MissingPage() {
+function MissingPage({ returnLabel = "Return home" }: { returnLabel?: string }) {
   return (
     <Empty>
       <EmptyHeader>
@@ -26,12 +36,12 @@ function MissingPage() {
           <h1>Page not found</h1>
         </EmptyTitle>
         <EmptyDescription>
-          Choose a workspace from the sidebar or return to the overview.
+          This address does not match a page in Temporal Skills.
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button render={<Link to="/" />} nativeButton={false} role="link">
-          Return to overview
+          {returnLabel}
         </Button>
       </EmptyContent>
     </Empty>
@@ -87,9 +97,54 @@ const routes = [
         path: "extraction",
         element: <ExtractionWorkspace apiBaseUrl={apiBaseUrl} />,
       },
-      { path: "*", element: <MissingPage /> },
+      { path: "global/eligibility", element: <EligibilityWorkspace apiBaseUrl={apiBaseUrl} /> },
+      { path: "global/vocabulary", element: <VocabularyReview apiBaseUrl={apiBaseUrl} /> },
+      { path: "global/test-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} /> },
+      { path: "*", element: <MissingPage returnLabel="Return to overview" /> },
     ],
   },
+];
+
+const applicationRoutes = [
+  { path: "/sign-in/*", element: <SignInScreen mode="sign-in" /> },
+  { path: "/sign-up/*", element: <SignInScreen mode="sign-up" /> },
+  {
+    element: <SignedInGate />,
+    children: [
+      {
+        path: "/",
+        element: <CareerLayout />,
+        children: [
+          { index: true, element: <CareerDashboard page="explore" /> },
+          { path: "landscape", element: <CareerDashboard page="landscape" /> },
+          { path: "trends", element: <CareerDashboard page="trends" /> },
+          { path: "my-skills", element: <CareerDashboard page="my-skills" /> },
+        ],
+      },
+      {
+        path: "/admin",
+        element: <AdminGate />,
+        children: [
+          {
+            element: <DashboardLayout basePath="/admin" />,
+            children: [
+              { index: true, element: <Overview basePath="/admin" /> },
+              { path: "development/emails", element: <ReviewWorkspace apiBaseUrl={apiBaseUrl} queue="development" /> },
+              { path: "development/skills", element: <SkillWorkspace apiBaseUrl={apiBaseUrl} queue="development" /> },
+              { path: "training/emails", element: <ReviewWorkspace apiBaseUrl={apiBaseUrl} queue="train_pool" /> },
+              { path: "training/skills", element: <SkillWorkspace apiBaseUrl={apiBaseUrl} queue="train_pool" /> },
+              { path: "extraction", element: <ExtractionWorkspace apiBaseUrl={apiBaseUrl} /> },
+              { path: "global/eligibility", element: <EligibilityWorkspace apiBaseUrl={apiBaseUrl} /> },
+              { path: "global/vocabulary", element: <VocabularyReview apiBaseUrl={apiBaseUrl} /> },
+              { path: "global/test-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} /> },
+              { path: "*", element: <MissingPage /> },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  { path: "*", element: <MissingPage /> },
 ];
 
 export function createDashboardRouter(initialEntries?: string[]) {
@@ -105,6 +160,6 @@ export default function App({
 }) {
   browserRouter = router
     ? browserRouter
-    : (browserRouter ?? createDashboardRouter());
+    : (browserRouter ?? createBrowserRouter(applicationRoutes));
   return <RouterProvider router={router ?? browserRouter!} />;
 }

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from skillgap.annotation.dataset import CanonicalVacancy, SplitAssignment
 from skillgap.annotation.io import write_json, write_jsonl
+from skillgap.api.auth import require_admin
 from skillgap.api.main import app
 from skillgap.core.config import settings
 from skillgap.database.base import Base
@@ -148,6 +149,7 @@ async def test_http_import_extract_history_and_model_failure(
             yield session
 
     app.dependency_overrides[get_session] = override_session
+    app.dependency_overrides[require_admin] = lambda: "synthetic-admin"
     monkeypatch.setattr(settings, "extraction_workflow_enabled", True)
     monkeypatch.setattr(settings, "environment", "development")
     try:
@@ -179,3 +181,4 @@ async def test_http_import_extract_history_and_model_failure(
             assert (await client.get(base)).status_code == 404
     finally:
         app.dependency_overrides.pop(get_session, None)
+        app.dependency_overrides.pop(require_admin, None)

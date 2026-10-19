@@ -1,0 +1,1779 @@
+import { SignIn, SignUp, UserButton, useAuth } from "@clerk/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Link,
+  NavLink,
+  Navigate,
+  Outlet,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
+import {
+  ArrowRight,
+  BriefcaseBusiness,
+  BrainCircuit,
+  ChevronDown,
+  Cloud,
+  Code2,
+  Database,
+  ExternalLink,
+  FlaskConical,
+  Plus,
+  Shield,
+  ShieldCheck,
+  Smartphone,
+} from "lucide-react";
+import { apiBaseUrl } from "./DashboardLayout";
+import { readApi, useApiFetch, type ApiFetch } from "./authApi";
+import SkillUniverse, {
+  type BubbleColor,
+  type BubbleSize,
+  type UniverseSkill,
+} from "./SkillUniverse";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
+
+export const pathways = [
+  {
+    id: "software_engineering",
+    name: "Software engineering",
+    detail: "Build applications, APIs and platforms.",
+  },
+  {
+    id: "data_ai",
+    name: "Data & AI",
+    detail: "Work with data, analytics and machine learning.",
+  },
+  {
+    id: "infrastructure",
+    name: "Cloud & infrastructure",
+    detail: "Operate systems, networks and delivery pipelines.",
+  },
+  {
+    id: "cybersecurity",
+    name: "Cybersecurity",
+    detail: "Protect systems, applications and information.",
+  },
+  {
+    id: "quality_assurance",
+    name: "Quality assurance",
+    detail: "Test software and improve reliability.",
+  },
+  {
+    id: "mobile_development",
+    name: "Mobile development",
+    detail: "Create applications for mobile devices.",
+  },
+] as const;
+type RoleFamily = (typeof pathways)[number]["id"];
+const pathwayIcons = {
+  software_engineering: Code2,
+  data_ai: BrainCircuit,
+  infrastructure: Cloud,
+  cybersecurity: Shield,
+  quality_assurance: FlaskConical,
+  mobile_development: Smartphone,
+} satisfies Record<RoleFamily, typeof Code2>;
+type Preferences = {
+  role_family: RoleFamily | null;
+  known_skill_ids: string[];
+};
+export type CareerPage = "explore" | "landscape" | "trends" | "my-skills";
+type Batch = { batch_id: string; corpus_id: string; status: string };
+type Facets = {
+  countries: Array<{
+    country: string;
+    postings: number;
+    known_geography: boolean;
+  }>;
+};
+type Period = {
+  period: string;
+  total_postings: number;
+  processed_postings: number;
+  coverage_pct: number | null;
+  state: "complete" | "partial" | "no_data";
+  sample_sufficient: boolean;
+};
+type SkillPeriod = {
+  period: string;
+  postings_mentioning_skill: number;
+  total_postings: number;
+  share_pct: number | null;
+  change_percentage_points: number | null;
+  comparison_state: string;
+};
+type SkillTrend = {
+  skill_id: string;
+  name: string;
+  unique_postings: number;
+  periods: SkillPeriod[];
+};
+type TrendReport = {
+  batch_id: string;
+  batch_status: string;
+  source_url: string;
+  source_version: string;
+  data_start: string;
+  data_end_exclusive: string;
+  total_postings: number;
+  processed_postings: number;
+  periods: Period[];
+  skills: SkillTrend[];
+  percentage_definition: string;
+  limitations: string[];
+};
+type Evidence = {
+  posting_key: string;
+  title: string;
+  company: string;
+  source_url: string;
+  posted_at: string;
+  country: string | null;
+  excerpt: string;
+  surface: string;
+};
+
+function safeExternalUrl(value: string): string | null {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" || parsed.protocol === "http:"
+      ? parsed.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatMonth(value: string): string {
+  return new Intl.DateTimeFormat("en", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${value}-01T00:00:00Z`));
+}
+
+function formatShortMonth(value: string): string {
+  return new Intl.DateTimeFormat("en", {
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(`${value}-01T00:00:00Z`));
+}
+
+function formatShare(value: number): string {
+  return `${new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(value)}%`;
+}
+
+function displayedChange(value: number | null): number | null {
+  if (value === null) return null;
+  const rounded = Math.round(value * 10) / 10;
+  return rounded === 0 ? 0 : rounded;
+}
+
+function formatChange(value: number | null): string {
+  const change = displayedChange(value);
+  return change === null
+    ? "No comparison"
+    : `${change > 0 ? "+" : ""}${change.toFixed(1)} pp`;
+}
+
+function LoadingPage({ label }: { label: string }) {
+  return (
+    <main className="career-loading" role="status" aria-label={label}>
+      <Skeleton className="h-7 w-52" />
+      <Skeleton className="h-4 w-72" />
+      <Skeleton className="h-40 w-full" />
+    </main>
+  );
+}
+
+export function SignedInGate() {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return <LoadingPage label="Checking sign-in" />;
+  if (!isSignedIn) return <Navigate to="/sign-in" replace />;
+  return <Outlet />;
+}
+
+export function SignInScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return <LoadingPage label="Loading sign-in" />;
+  if (isSignedIn) return <Navigate to="/" replace />;
+  return (
+    <main className="career-auth-screen">
+      <section className="career-auth-intro">
+        <div className="career-brand-mark">
+          <Database aria-hidden="true" />
+        </div>
+        <h1>See what the job data actually says.</h1>
+        <p>
+          Explore technical skills by career pathway, compare periods, and trace
+          every insight back to the postings behind it.
+        </p>
+        <p className="career-auth-note">
+          Sign in to explore. No CV is required.
+        </p>
+      </section>
+      <div className="career-auth-widget">
+        {mode === "sign-in" ? (
+          <SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" />
+        ) : (
+          <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" />
+        )}
+      </div>
+    </main>
+  );
+}
+
+export function AdminGate() {
+  const apiFetch = useApiFetch();
+  const [state, setState] = useState<
+    "loading" | "allowed" | "denied" | "error"
+  >("loading");
+  useEffect(() => {
+    let active = true;
+    void readApi<{ is_admin: boolean }>(
+      apiFetch,
+      `${apiBaseUrl}/account/session`,
+    )
+      .then((result) => {
+        if (active) setState(result.is_admin ? "allowed" : "denied");
+      })
+      .catch(() => {
+        if (active) setState("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiFetch]);
+  if (state === "loading")
+    return <LoadingPage label="Checking administrator access" />;
+  if (state === "allowed") return <Outlet />;
+  return (
+    <main className="career-access-message">
+      <ShieldCheck aria-hidden="true" />
+      <h1>
+        {state === "denied"
+          ? "Admin access is restricted"
+          : "Access check unavailable"}
+      </h1>
+      <p>
+        {state === "denied"
+          ? "Your account can explore trends, but it cannot open the private data workbench."
+          : "We could not verify administrator access. Check the API and try again."}
+      </p>
+      <Button render={<Link to="/" />} nativeButton={false} role="link">
+        Return to trends
+      </Button>
+    </main>
+  );
+}
+
+export function CareerLayout() {
+  const apiFetch = useApiFetch();
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void readApi<{ is_admin: boolean }>(
+      apiFetch,
+      `${apiBaseUrl}/account/session`,
+    )
+      .then((result) => {
+        if (active) setIsAdmin(result.is_admin);
+      })
+      .catch(() => {
+        if (active) setIsAdmin(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiFetch]);
+  return (
+    <div className="career-shell">
+      <a className="skip-link" href="#career-main">
+        Skip to content
+      </a>
+      <header className="career-topbar">
+        <Link className="career-brand" to="/" aria-label="Temporal Skills home">
+          <span className="career-brand-mark">
+            <Database aria-hidden="true" />
+          </span>
+          <span>Temporal Skills</span>
+        </Link>
+        <nav aria-label="Student navigation" className="career-nav">
+          <NavLink to="/" end>
+            Explore
+          </NavLink>
+          <NavLink to="/landscape">Skill landscape</NavLink>
+          <NavLink to="/trends">Trends &amp; evidence</NavLink>
+          <NavLink to="/my-skills">My skills</NavLink>
+          <Link to="/?restart=1" className="career-restart-link">
+            New session
+          </Link>
+          {isAdmin && <Link to="/admin">Admin workbench</Link>}
+          <UserButton />
+        </nav>
+      </header>
+      <main id="career-main" className="career-main" tabIndex={-1}>
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+
+export function CareerDashboard({ page = "explore" }: { page?: CareerPage }) {
+  const apiFetch = useApiFetch();
+  const [preferences, setPreferences] = useState<Preferences | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [profileRetry, setProfileRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setProfileError(null);
+    void readApi<Preferences>(apiFetch, `${apiBaseUrl}/account/preferences`)
+      .then((result) => {
+        if (active) setPreferences(result);
+      })
+      .catch((error: Error) => {
+        if (active) setProfileError(error.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiFetch, profileRetry]);
+
+  async function save(next: Preferences): Promise<boolean> {
+    setSaving(true);
+    setProfileError(null);
+    try {
+      const result = await readApi<Preferences>(
+        apiFetch,
+        `${apiBaseUrl}/account/preferences`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(next),
+        },
+      );
+      setPreferences(result);
+      return true;
+    } catch (error) {
+      setProfileError(
+        error instanceof Error ? error.message : "Could not save your profile.",
+      );
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) return <LoadingPage label="Loading your profile" />;
+  if (profileError && !preferences)
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>Profile unavailable</AlertTitle>
+        <AlertDescription>
+          We could not load your profile right now. Please try again.
+        </AlertDescription>
+        <Button
+          variant="outline"
+          onClick={() => setProfileRetry((value) => value + 1)}
+        >
+          Try again
+        </Button>
+      </Alert>
+    );
+  if (!preferences) return null;
+  return (
+    <MarketExplorer
+      page={page}
+      preferences={preferences}
+      saving={saving}
+      profileError={profileError}
+      onSaveSession={(role, knownIds) =>
+        save({ role_family: role, known_skill_ids: knownIds })
+      }
+      onResetSession={() => save({ role_family: null, known_skill_ids: [] })}
+      onToggleSkill={(skillId) => {
+        const known = new Set(preferences.known_skill_ids);
+        if (known.has(skillId)) known.delete(skillId);
+        else known.add(skillId);
+        void save({ ...preferences, known_skill_ids: [...known] });
+      }}
+      apiFetch={apiFetch}
+    />
+  );
+}
+
+function SkillTrendChart({
+  skill,
+  selectedPeriod,
+  onSelectPeriod,
+}: {
+  skill: SkillTrend;
+  selectedPeriod: string;
+  onSelectPeriod: (period: string) => void;
+}) {
+  const months = [...skill.periods]
+    .sort((a, b) => a.period.localeCompare(b.period))
+    .slice(-4);
+  const usable = (item: SkillPeriod) =>
+    item.share_pct !== null && item.total_postings >= 30;
+  const observations = months.filter(usable);
+  if (observations.length === 0)
+    return (
+      <p className="career-trend-empty">
+        Monthly comparisons are not available for this skill yet.
+      </p>
+    );
+  const largestShare = Math.max(
+    ...observations.map((item) => item.share_pct ?? 0),
+  );
+  const scaleMax = Math.min(
+    100,
+    Math.max(10, Math.ceil(largestShare / 10) * 10),
+  );
+  const xFor = (index: number) =>
+    58 + (index * 568) / Math.max(1, months.length - 1);
+  const yFor = (share: number) => 188 - (share / scaleMax) * 148;
+
+  return (
+    <figure className="career-trend-chart">
+      <svg
+        viewBox="0 0 684 222"
+        role="img"
+        aria-label={`${skill.name} posting mention share by month; ${months.map((item) => `${formatMonth(item.period)} ${usable(item) ? formatShare(item.share_pct ?? 0) : "insufficient sample"}`).join(", ")}`}
+      >
+        {[0, 0.5, 1].map((fraction) => {
+          const y = 188 - fraction * 148;
+          return (
+            <g key={fraction}>
+              <line
+                className="career-trend-gridline"
+                x1="58"
+                x2="626"
+                y1={y}
+                y2={y}
+              />
+              <text
+                className="career-trend-axis"
+                x="45"
+                y={y + 4}
+                textAnchor="end"
+              >
+                {Math.round(fraction * scaleMax)}%
+              </text>
+            </g>
+          );
+        })}
+        {months.map((item, index) =>
+          index > 0 && usable(item) && usable(months[index - 1]) ? (
+            <line
+              key={`line-${item.period}`}
+              className="career-trend-line"
+              x1={xFor(index - 1)}
+              y1={yFor(months[index - 1].share_pct ?? 0)}
+              x2={xFor(index)}
+              y2={yFor(item.share_pct ?? 0)}
+            />
+          ) : null,
+        )}
+        {months.map((item, index) => (
+          <g key={item.period}>
+            {usable(item) && (
+              <circle
+                className="career-trend-point"
+                data-selected={item.period === selectedPeriod}
+                cx={xFor(index)}
+                cy={yFor(item.share_pct ?? 0)}
+                r={item.period === selectedPeriod ? 7 : 5}
+              />
+            )}
+            <text
+              className="career-trend-axis"
+              x={xFor(index)}
+              y="211"
+              textAnchor="middle"
+            >
+              {formatShortMonth(item.period)}
+            </text>
+          </g>
+        ))}
+      </svg>
+      <figcaption>
+        Share of eligible postings mentioning {skill.name} in the latest four
+        months. Months with fewer than 30 postings are omitted from comparison;
+        this is not a forecast.
+      </figcaption>
+      <div
+        className="career-trend-observations"
+        aria-label="Monthly observations"
+      >
+        {months.map((item) => (
+          <button
+            type="button"
+            key={item.period}
+            data-selected={item.period === selectedPeriod}
+            onClick={() => onSelectPeriod(item.period)}
+            aria-pressed={item.period === selectedPeriod}
+            disabled={!usable(item)}
+          >
+            <span>{formatShortMonth(item.period)}</span>
+            <strong>
+              {usable(item) ? formatShare(item.share_pct ?? 0) : "Small sample"}
+            </strong>
+            <small>
+              {usable(item)
+                ? `${item.postings_mentioning_skill.toLocaleString()} of ${item.total_postings.toLocaleString()} posts`
+                : `${item.total_postings.toLocaleString()} posts`}
+            </small>
+          </button>
+        ))}
+      </div>
+    </figure>
+  );
+}
+
+function MarketExplorer({
+  page,
+  preferences,
+  saving,
+  profileError,
+  onSaveSession,
+  onResetSession,
+  onToggleSkill,
+  apiFetch,
+}: {
+  page: CareerPage;
+  preferences: Preferences;
+  saving: boolean;
+  profileError: string | null;
+  onSaveSession: (
+    role: RoleFamily | null,
+    knownIds: string[],
+  ) => Promise<boolean>;
+  onResetSession: () => Promise<boolean>;
+  onToggleSkill: (skillId: string) => void;
+  apiFetch: ApiFetch;
+}) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const requested = new URLSearchParams(location.search);
+  const [batch, setBatch] = useState<Batch | null>(null);
+  const [facets, setFacets] = useState<Facets | null>(null);
+  const [report, setReport] = useState<TrendReport | null>(null);
+  const [scope, setScope] = useState<RoleFamily | "all">(() => {
+    const queryRole = requested.get("role");
+    return pathways.some((pathway) => pathway.id === queryRole)
+      ? (queryRole as RoleFamily)
+      : (preferences.role_family ?? "all");
+  });
+  const [country, setCountry] = useState(requested.get("country") ?? "");
+  const [period, setPeriod] = useState(requested.get("period") ?? "");
+  const [search, setSearch] = useState("");
+  const [showAll, setShowAll] = useState(false);
+  const [knownSearch, setKnownSearch] = useState("");
+  const [skillId, setSkillId] = useState<string | null>(requested.get("skill"));
+  const [draftRole, setDraftRole] = useState<RoleFamily | "all">(
+    preferences.role_family ?? "all",
+  );
+  const [draftSkills, setDraftSkills] = useState<string[]>(
+    preferences.known_skill_ids,
+  );
+  const [sizeBy, setSizeBy] = useState<BubbleSize>("share");
+  const [colorBy, setColorBy] = useState<BubbleColor>("change");
+  const [evidence, setEvidence] = useState<Evidence[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [evidenceError, setEvidenceError] = useState<string | null>(null);
+  const [batchLoading, setBatchLoading] = useState(true);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [marketRetry, setMarketRetry] = useState(0);
+  const detailHeadingRef = useRef<HTMLHeadingElement>(null);
+  const selectionHeadingRef = useRef<HTMLHeadingElement>(null);
+  const activeRole =
+    page === "explore" || page === "my-skills" || scope === "all"
+      ? null
+      : scope;
+
+  useEffect(() => {
+    let active = true;
+    setBatchLoading(true);
+    setError(null);
+    void readApi<{ items: Batch[] }>(apiFetch, `${apiBaseUrl}/market/batches`)
+      .then((result) => {
+        if (!active) return;
+        setBatch(
+          result.items.find((item) => item.status === "completed") ??
+            result.items[0] ??
+            null,
+        );
+      })
+      .catch((cause: Error) => {
+        if (active) setError(cause.message);
+      })
+      .finally(() => {
+        if (active) setBatchLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiFetch, marketRetry]);
+
+  useEffect(() => {
+    if (!batch) return;
+    let active = true;
+    const query = activeRole
+      ? `?${new URLSearchParams({ role: activeRole })}`
+      : "";
+    void readApi<Facets>(
+      apiFetch,
+      `${apiBaseUrl}/market/corpora/${batch.corpus_id}/facets${query}`,
+    )
+      .then((result) => {
+        if (active) setFacets(result);
+      })
+      .catch(() => {
+        if (active) setFacets(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiFetch, batch, activeRole]);
+
+  useEffect(() => {
+    if (!batch) return;
+    let active = true;
+    setReportLoading(true);
+    setError(null);
+    const query = new URLSearchParams();
+    if (activeRole) query.set("role", activeRole);
+    if (country) query.set("country", country);
+    void readApi<TrendReport>(
+      apiFetch,
+      `${apiBaseUrl}/market/batches/${batch.batch_id}/trends?${query}`,
+    )
+      .then((result) => {
+        if (!active) return;
+        setReport(result);
+        setPeriod((current) =>
+          result.periods.some((item) => item.period === current)
+            ? current
+            : ([...result.periods]
+                .reverse()
+                .find((item) => item.total_postings > 0)?.period ?? ""),
+        );
+      })
+      .catch((cause: Error) => {
+        if (active) {
+          setReport(null);
+          setError(cause.message);
+        }
+      })
+      .finally(() => {
+        if (active) setReportLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiFetch, batch, country, activeRole, marketRetry]);
+
+  useEffect(() => {
+    if (!batch || !skillId || !period) {
+      setEvidence(null);
+      return;
+    }
+    let active = true;
+    setEvidence(null);
+    setEvidenceError(null);
+    const query = new URLSearchParams({ period });
+    if (activeRole) query.set("role", activeRole);
+    if (country) query.set("country", country);
+    void readApi<{ items: Evidence[] }>(
+      apiFetch,
+      `${apiBaseUrl}/market/batches/${batch.batch_id}/skills/${encodeURIComponent(skillId)}/evidence?${query}`,
+    )
+      .then((result) => {
+        if (active) setEvidence(result.items);
+      })
+      .catch((cause: Error) => {
+        if (active) setEvidenceError(cause.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiFetch, batch, country, period, activeRole, skillId]);
+
+  const chosenPeriod = report?.periods.find((item) => item.period === period);
+  const visibleSkills = useMemo(
+    () =>
+      [...(report?.skills ?? [])]
+        .sort((a, b) => {
+          const aRow = a.periods.find((item) => item.period === period);
+          const bRow = b.periods.find((item) => item.period === period);
+          return (
+            (bRow?.share_pct ?? -1) - (aRow?.share_pct ?? -1) ||
+            (bRow?.postings_mentioning_skill ?? 0) -
+              (aRow?.postings_mentioning_skill ?? 0)
+          );
+        })
+        .filter((skill) =>
+          skill.periods.some(
+            (item) =>
+              item.period === period && item.postings_mentioning_skill > 0,
+          ),
+        ),
+    [report, period],
+  );
+  const selectedSkill = visibleSkills.find(
+    (skill) => skill.skill_id === skillId,
+  );
+  const activeSkill = selectedSkill ?? visibleSkills[0];
+  const visibleMatches = useMemo(
+    () =>
+      visibleSkills.filter((skill) =>
+        skill.name
+          .toLocaleLowerCase()
+          .includes(search.trim().toLocaleLowerCase()),
+      ),
+    [visibleSkills, search],
+  );
+  const displayedSkills =
+    showAll || search.trim() ? visibleMatches : visibleMatches.slice(0, 10);
+  useEffect(() => {
+    if (!selectedSkill || page !== "trends") return;
+    const frame = requestAnimationFrame(() => {
+      detailHeadingRef.current?.focus({ preventScroll: true });
+      detailHeadingRef.current?.scrollIntoView?.({
+        block: "start",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "instant"
+          : "smooth",
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedSkill?.skill_id, page]);
+  useEffect(() => {
+    if (!selectedSkill || page !== "landscape") return;
+    const frame = requestAnimationFrame(() => {
+      selectionHeadingRef.current?.focus({ preventScroll: true });
+      selectionHeadingRef.current?.scrollIntoView?.({
+        block: "start",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "instant"
+          : "smooth",
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedSkill?.skill_id, page]);
+  const priorities = visibleSkills
+    .filter(
+      (skill) =>
+        !preferences.known_skill_ids.includes(skill.skill_id) &&
+        skill.periods.some(
+          (item) => item.period === period && item.share_pct !== null,
+        ),
+    )
+    .slice(0, 3);
+  const knownMatches =
+    knownSearch.trim().length >= 2
+      ? (report?.skills ?? [])
+          .filter(
+            (skill) =>
+              skill.name
+                .toLocaleLowerCase()
+                .includes(knownSearch.trim().toLocaleLowerCase()) &&
+              !(
+                page === "explore" ? draftSkills : preferences.known_skill_ids
+              ).includes(skill.skill_id),
+          )
+          .slice(0, 8)
+      : [];
+  const namedKnownSkills = (report?.skills ?? []).filter((skill) =>
+    preferences.known_skill_ids.includes(skill.skill_id),
+  );
+  function changeScope(next: RoleFamily | "all") {
+    setScope(next);
+    setCountry("");
+    setSkillId(null);
+    setFacets(null);
+    setReport(null);
+    setReportLoading(true);
+  }
+  const controls = (
+    <div className="career-controls">
+      <div className="career-control">
+        <label htmlFor="career-country">Geography</label>
+        <NativeSelect
+          id="career-country"
+          value={country}
+          onChange={(event) => {
+            setCountry(event.target.value);
+            setSkillId(null);
+          }}
+        >
+          <NativeSelectOption value="">
+            All available locations
+          </NativeSelectOption>
+          {facets?.countries
+            .filter((item) => item.known_geography)
+            .map((item) => (
+              <NativeSelectOption key={item.country} value={item.country}>
+                {item.country} · {item.postings.toLocaleString()}{" "}
+                {item.postings === 1 ? "posting" : "postings"}
+              </NativeSelectOption>
+            ))}
+        </NativeSelect>
+      </div>
+      {report && (
+        <div className="career-control">
+          <label htmlFor="career-period">Period</label>
+          <NativeSelect
+            id="career-period"
+            value={period}
+            onChange={(event) => {
+              setPeriod(event.target.value);
+              setSkillId(null);
+            }}
+          >
+            {report.periods
+              .filter((item) => item.total_postings > 0)
+              .map((item) => (
+                <NativeSelectOption key={item.period} value={item.period}>
+                  {formatMonth(item.period)}
+                </NativeSelectOption>
+              ))}
+          </NativeSelect>
+        </div>
+      )}
+    </div>
+  );
+
+  const hasSession =
+    preferences.role_family !== null || preferences.known_skill_ids.length > 0;
+  const skillRows: UniverseSkill[] = useMemo(
+    () =>
+      visibleMatches.flatMap((skill) => {
+        const row = skill.periods.find((item) => item.period === period);
+        return row?.share_pct === null || row?.share_pct === undefined
+          ? []
+          : [
+              {
+                id: skill.skill_id,
+                name: skill.name,
+                share: row.share_pct,
+                postings: row.postings_mentioning_skill,
+                total: row.total_postings,
+                change: row.change_percentage_points,
+              },
+            ];
+      }),
+    [visibleMatches, period],
+  );
+  const filters = (
+    <div className="career-page-filters">
+      <div className="career-control">
+        <label htmlFor="career-scope">Interest</label>
+        <NativeSelect
+          id="career-scope"
+          value={scope}
+          onChange={(event) =>
+            changeScope(event.target.value as RoleFamily | "all")
+          }
+        >
+          <NativeSelectOption value="all">
+            All digital-tech pathways
+          </NativeSelectOption>
+          {pathways.map((item) => (
+            <NativeSelectOption key={item.id} value={item.id}>
+              {item.name}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </div>
+      {controls}
+    </div>
+  );
+  const evidenceList = (
+    <>
+      {evidenceError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Evidence unavailable</AlertTitle>
+          <AlertDescription>{evidenceError}</AlertDescription>
+        </Alert>
+      ) : evidence === null ? (
+        <Skeleton className="h-28 w-full" />
+      ) : evidence.length === 0 ? (
+        <p>No source excerpts are available for these filters.</p>
+      ) : (
+        <ul className="career-source-list">
+          {evidence.map((item) => (
+            <li key={item.posting_key}>
+              <div>
+                <strong>{item.title}</strong>
+                <span>
+                  {item.company} · {item.country ?? "Location unknown"} ·{" "}
+                  {new Date(item.posted_at).toLocaleDateString()}
+                </span>
+              </div>
+              <blockquote>{item.excerpt}</blockquote>
+              {safeExternalUrl(item.source_url) && (
+                <a
+                  href={safeExternalUrl(item.source_url)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  View source posting <ExternalLink aria-hidden="true" />
+                </a>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+  const pageTitle =
+    page === "explore"
+      ? "Find your starting point"
+      : page === "landscape"
+        ? "Skill landscape"
+        : page === "trends"
+          ? "Trends & evidence"
+          : "My skills";
+  const pageIntro =
+    page === "explore"
+      ? "Choose an interest and, if you like, the skills you already know. Then explore the skills we currently track in job postings."
+      : page === "landscape"
+        ? "A map of tracked skill mentions. Explore the available skills, then open one to inspect the numbers behind it."
+        : page === "trends"
+          ? "Compare posting shares by month and check the original excerpts behind each skill."
+          : "Keep track of skills you know and see common mentions you might investigate next.";
+
+  return (
+    <div className="career-dashboard career-page" data-page={page}>
+      <header className="career-page-hero">
+        <span className="career-eyebrow">Digital tech · observed postings</span>
+        <h1>{pageTitle}</h1>
+        <p>{pageIntro}</p>
+      </header>
+      {profileError && (
+        <Alert variant="destructive">
+          <AlertTitle>Profile not saved</AlertTitle>
+          <AlertDescription>{profileError}</AlertDescription>
+        </Alert>
+      )}
+      {page === "explore" && (
+        <>
+          {hasSession && (
+            <section className="career-session-summary">
+              <div>
+                <span className="career-eyebrow">Current session</span>
+                <h2>
+                  {preferences.role_family
+                    ? pathways.find(
+                        (item) => item.id === preferences.role_family,
+                      )?.name
+                    : "All digital-tech pathways"}
+                </h2>
+                <p>
+                  {preferences.known_skill_ids.length} known skills saved. You
+                  can explore the four pages, or start a new session.
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                render={<Link to="/?restart=1" />}
+                nativeButton={false}
+              >
+                Start a new session
+              </Button>
+            </section>
+          )}
+          <section
+            className="career-start-form"
+            aria-labelledby="career-start-title"
+          >
+            <div>
+              <span className="career-step">01 / Your interest</span>
+              <h2 id="career-start-title">Where would you like to look?</h2>
+              <p>
+                These are filters for the current dataset, not career
+                recommendations or limits on your choices.
+              </p>
+            </div>
+            <div
+              className="career-interest-grid"
+              role="group"
+              aria-label="Choose an interest"
+            >
+              <button
+                type="button"
+                data-selected={draftRole === "all"}
+                onClick={() => setDraftRole("all")}
+              >
+                <Database aria-hidden="true" />
+                <strong>All digital tech</strong>
+                <span>Explore every observed pathway.</span>
+              </button>
+              {pathways.map((item) => {
+                const Icon = pathwayIcons[item.id];
+                return (
+                  <button
+                    type="button"
+                    key={item.id}
+                    data-selected={draftRole === item.id}
+                    onClick={() => setDraftRole(item.id)}
+                  >
+                    <Icon aria-hidden="true" />
+                    <strong>{item.name}</strong>
+                    <span>{item.detail}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+          <section
+            className="career-start-form"
+            aria-labelledby="career-knowledge-title"
+          >
+            <div>
+              <span className="career-step">02 / Optional</span>
+              <h2 id="career-knowledge-title">What do you already know?</h2>
+              <p>
+                Search observed skill names. This is a self-declaration; you can
+                skip it or change it later in My skills.
+              </p>
+            </div>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="career-start-skill">
+                  Search skills
+                </FieldLabel>
+                <Input
+                  id="career-start-skill"
+                  type="search"
+                  value={knownSearch}
+                  onChange={(event) => setKnownSearch(event.target.value)}
+                  placeholder="Try Python, React, SQL…"
+                />
+              </Field>
+            </FieldGroup>
+            {(batchLoading || reportLoading) && (
+              <p className="career-skill-status" role="status">
+                Loading observed skill names…
+              </p>
+            )}
+            {error && (
+              <p className="career-skill-status" role="alert">
+                Skill search is unavailable right now. You can still choose an
+                interest.
+              </p>
+            )}
+            {!batchLoading && !batch && !error && (
+              <p className="career-skill-status">
+                Skill names will appear when the analysed corpus is available.
+              </p>
+            )}
+            {knownSearch.trim().length >= 2 &&
+              !batchLoading &&
+              !reportLoading &&
+              !error &&
+              batch && (
+                <div className="career-known-matches" aria-live="polite">
+                  {knownMatches.length ? (
+                    knownMatches.map((skill) => (
+                      <Button
+                        key={skill.skill_id}
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setDraftSkills((current) => [
+                            ...current,
+                            skill.skill_id,
+                          ]);
+                          setKnownSearch("");
+                        }}
+                      >
+                        {skill.name} <Plus aria-hidden="true" />
+                      </Button>
+                    ))
+                  ) : (
+                    <p>No observed skills match this search.</p>
+                  )}
+                </div>
+              )}
+            {draftSkills.length > 0 && (
+              <div className="career-skill-chips">
+                {draftSkills.map((id) => {
+                  const skill = report?.skills.find(
+                    (item) => item.skill_id === id,
+                  );
+                  return (
+                    <button
+                      type="button"
+                      key={id}
+                      onClick={() =>
+                        setDraftSkills((current) =>
+                          current.filter((item) => item !== id),
+                        )
+                      }
+                      aria-label={"Remove " + (skill?.name ?? id)}
+                    >
+                      {skill?.name ?? id} ×
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+          <div className="career-start-action">
+            <Button
+              size="lg"
+              disabled={saving}
+              onClick={() => {
+                void onSaveSession(
+                  draftRole === "all" ? null : draftRole,
+                  draftSkills,
+                ).then((saved) => {
+                  if (saved) navigate("/landscape");
+                });
+              }}
+            >
+              Explore skill landscape <ArrowRight data-icon="inline-end" />
+            </Button>
+            <p>
+              You can change filters on each page. Your answers stay saved until
+              you start a new session.
+            </p>
+          </div>
+          <AlertDialog
+            open={requested.get("restart") === "1"}
+            onOpenChange={(open) => {
+              if (!open) navigate("/", { replace: true });
+            }}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Start a new session?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Your current interest and known-skill answers will be cleared.
+                  This cannot be undone, but you can enter new answers right
+                  away.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel
+                  onClick={() => navigate("/", { replace: true })}
+                >
+                  Keep current session
+                </AlertDialogCancel>
+                <AlertDialogAction
+                  disabled={saving}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    void onResetSession().then((saved) => {
+                      if (saved) {
+                        setDraftRole("all");
+                        setDraftSkills([]);
+                        setKnownSearch("");
+                        navigate("/", { replace: true });
+                      }
+                    });
+                  }}
+                >
+                  Clear and start again
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </>
+      )}
+      {page !== "explore" &&
+        (batchLoading || reportLoading ? (
+          <LoadingPage label="Loading market analysis" />
+        ) : error ? (
+          <Alert variant="destructive">
+            <AlertTitle>Market analysis unavailable</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+            <Button
+              variant="outline"
+              onClick={() => setMarketRetry((value) => value + 1)}
+            >
+              Try again
+            </Button>
+          </Alert>
+        ) : !batch || !report ? (
+          <Empty className="career-empty">
+            <EmptyHeader>
+              <EmptyTitle>Market data is being prepared</EmptyTitle>
+              <EmptyDescription>
+                The analysed corpus is not available yet.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <>
+            {page !== "my-skills" && filters}
+            {page === "my-skills" && controls}
+            {!chosenPeriod || chosenPeriod.total_postings === 0 ? (
+              <Empty className="career-empty">
+                <EmptyHeader>
+                  <EmptyTitle>No postings for these filters</EmptyTitle>
+                  <EmptyDescription>
+                    Choose another period or geography.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              <>
+                {chosenPeriod.state !== "complete" && (
+                  <Alert>
+                    <AlertTitle>Analysis in progress</AlertTitle>
+                    <AlertDescription>
+                      Percentages are withheld until extraction finishes for
+                      this period. Counts are preliminary.
+                    </AlertDescription>
+                  </Alert>
+                )}
+                {!chosenPeriod.sample_sufficient && (
+                  <Alert>
+                    <AlertTitle>Small sample</AlertTitle>
+                    <AlertDescription>
+                      Fewer than 30 postings: month-to-month comparisons are not
+                      reported.
+                    </AlertDescription>
+                  </Alert>
+                )}
+                {page === "landscape" && (
+                  <>
+                    <div className="career-landscape-bar">
+                      <div>
+                        <strong>
+                          {visibleSkills.length.toLocaleString()} tracked
+                          skills in this view
+                        </strong>
+                        <span>
+                          in {chosenPeriod.total_postings.toLocaleString()}{" "}
+                          distinct postings · {formatMonth(period)}
+                        </span>
+                      </div>
+                      <FieldGroup>
+                        <Field>
+                          <FieldLabel htmlFor="career-landscape-search">
+                            Find a skill
+                          </FieldLabel>
+                          <Input
+                            id="career-landscape-search"
+                            type="search"
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                            placeholder="Search all skills"
+                          />
+                        </Field>
+                      </FieldGroup>
+                    </div>
+                    <div className="career-visual-controls">
+                      <div>
+                        <label htmlFor="career-size-by">Bubble size</label>
+                        <NativeSelect
+                          id="career-size-by"
+                          value={sizeBy}
+                          onChange={(event) =>
+                            setSizeBy(event.target.value as BubbleSize)
+                          }
+                        >
+                          <NativeSelectOption value="share">
+                            Posting share
+                          </NativeSelectOption>
+                          <NativeSelectOption value="change">
+                            Size of monthly change
+                          </NativeSelectOption>
+                        </NativeSelect>
+                      </div>
+                      <div>
+                        <label htmlFor="career-color-by">Bubble color</label>
+                        <NativeSelect
+                          id="career-color-by"
+                          value={colorBy}
+                          onChange={(event) =>
+                            setColorBy(event.target.value as BubbleColor)
+                          }
+                        >
+                          <NativeSelectOption value="change">
+                            Change direction
+                          </NativeSelectOption>
+                          <NativeSelectOption value="share">
+                            Posting share
+                          </NativeSelectOption>
+                        </NativeSelect>
+                      </div>
+                    </div>
+                    <section
+                      className="career-universe-section"
+                      aria-label="Interactive skill landscape"
+                    >
+                      <SkillUniverse
+                        skills={skillRows}
+                        selectedId={skillId}
+                        onSelect={setSkillId}
+                        sizeBy={sizeBy}
+                        colorBy={colorBy}
+                      />
+                      <div className="career-universe-legend">
+                        {colorBy === "change" ? (
+                          <>
+                            <span data-tone="rising">Higher</span>
+                            <span data-tone="falling">Lower</span>
+                            <span data-tone="steady">Unchanged</span>
+                            <span data-tone="unknown">No comparison</span>
+                          </>
+                        ) : (
+                          <>
+                            <span data-tone="high">30% or more</span>
+                            <span data-tone="medium">10–29.9%</span>
+                            <span data-tone="low">Below 10%</span>
+                          </>
+                        )}
+                      </div>
+                      <p className="career-method-mini">
+                        Bubble area approximates the selected metric, with a
+                        minimum radius for readability. Position does not imply
+                        skill similarity. Pan the background, drag bubbles, use
+                        the zoom controls, or select a skill. All{" "}
+                        {skillRows.length} matching skills are shown.
+                      </p>
+                    </section>
+                    {skillId && selectedSkill && (
+                      <section
+                        className="career-selection-panel"
+                        aria-live="polite"
+                      >
+                        <div className="career-section-heading">
+                          <div>
+                            <span className="career-eyebrow">
+                              Selected skill
+                            </span>
+                            <h2 ref={selectionHeadingRef} tabIndex={-1}>
+                              {selectedSkill.name}
+                            </h2>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            onClick={() => setSkillId(null)}
+                          >
+                            Close
+                          </Button>
+                        </div>
+                        <p>
+                          {formatShare(
+                            selectedSkill.periods.find(
+                              (item) => item.period === period,
+                            )?.share_pct ?? 0,
+                          )}{" "}
+                          of postings mention this skill ·{" "}
+                          {formatChange(
+                            selectedSkill.periods.find(
+                              (item) => item.period === period,
+                            )?.change_percentage_points ?? null,
+                          )}{" "}
+                          from the prior month.
+                        </p>
+                        <div className="career-selection-actions">
+                          <Button
+                            render={
+                              <Link
+                                to={
+                                  "/trends?" +
+                                  new URLSearchParams({
+                                    skill: skillId,
+                                    period,
+                                    ...(scope === "all" ? {} : { role: scope }),
+                                    ...(country ? { country } : {}),
+                                  }).toString()
+                                }
+                              />
+                            }
+                            nativeButton={false}
+                          >
+                            Open full trend and evidence{" "}
+                            <ArrowRight data-icon="inline-end" />
+                          </Button>
+                        </div>
+                        <h3>Source excerpts</h3>
+                        {evidenceList}
+                      </section>
+                    )}
+                    <section
+                      className="career-exact-index"
+                      aria-labelledby="career-exact-title"
+                    >
+                      <div className="career-section-heading">
+                        <div>
+                          <h2 id="career-exact-title">
+                            Every skill, exact values
+                          </h2>
+                          <p>
+                            Bubble sizes are an overview; use this list for
+                            precise comparison and keyboard access.
+                          </p>
+                        </div>
+                      </div>
+                      {skillRows.length ? (
+                        <>
+                          <ol>
+                            {(showAll || search.trim()
+                              ? skillRows
+                              : skillRows.slice(0, 16)
+                            ).map((skill) => (
+                              <li key={skill.id}>
+                                <button
+                                  type="button"
+                                  onClick={() => setSkillId(skill.id)}
+                                >
+                                  <span>{skill.name}</span>
+                                  <strong>{formatShare(skill.share)}</strong>
+                                  <small>
+                                    {skill.postings.toLocaleString()} of{" "}
+                                    {skill.total.toLocaleString()} postings ·{" "}
+                                    {formatChange(skill.change)}
+                                  </small>
+                                </button>
+                              </li>
+                            ))}
+                          </ol>
+                          {!search.trim() && skillRows.length > 16 && (
+                            <Button
+                              variant="ghost"
+                              onClick={() => setShowAll((value) => !value)}
+                            >
+                              {showAll
+                                ? "Show top 16"
+                                : "Show all " +
+                                  skillRows.length +
+                                  " skills"}{" "}
+                              <ChevronDown aria-hidden="true" />
+                            </Button>
+                          )}
+                        </>
+                      ) : (
+                        <p>
+                          No matching measurable skills. Try a broader search.
+                        </p>
+                      )}
+                    </section>
+                  </>
+                )}
+                {page === "trends" && (
+                  <>
+                    <div className="career-trends-search">
+                      <FieldGroup>
+                        <Field>
+                          <FieldLabel htmlFor="career-trend-search">
+                            Find a skill
+                          </FieldLabel>
+                          <Input
+                            id="career-trend-search"
+                            type="search"
+                            value={search}
+                            onChange={(event) => {
+                              setSearch(event.target.value);
+                              setShowAll(false);
+                            }}
+                            placeholder="Search observed skills"
+                          />
+                        </Field>
+                      </FieldGroup>
+                      <span>{visibleMatches.length} matches</span>
+                    </div>
+                    <div className="career-trends-layout">
+                      <section
+                        className="career-trends-list"
+                        aria-labelledby="career-trends-list-title"
+                      >
+                        <h2 id="career-trends-list-title">Observed skills</h2>
+                        {visibleMatches.length ? (
+                          <ol>
+                            {displayedSkills.map((skill) => {
+                              const row = skill.periods.find(
+                                (item) => item.period === period,
+                              )!;
+                              return (
+                                <li key={skill.skill_id}>
+                                  <button
+                                    type="button"
+                                    data-selected={
+                                      activeSkill?.skill_id === skill.skill_id
+                                    }
+                                    onClick={() => setSkillId(skill.skill_id)}
+                                  >
+                                    <strong>{skill.name}</strong>
+                                    <span>
+                                      {row.share_pct === null
+                                        ? "Pending"
+                                        : formatShare(row.share_pct)}
+                                    </span>
+                                    <small>
+                                      {row.postings_mentioning_skill.toLocaleString()}{" "}
+                                      of {row.total_postings.toLocaleString()}{" "}
+                                      posts ·{" "}
+                                      {formatChange(
+                                        row.change_percentage_points,
+                                      )}
+                                    </small>
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ol>
+                        ) : (
+                          <p>No matching skills.</p>
+                        )}
+                        {!search.trim() && visibleMatches.length > 10 && (
+                          <Button
+                            variant="ghost"
+                            onClick={() => setShowAll((value) => !value)}
+                          >
+                            {showAll
+                              ? "Show top 10"
+                              : "Show all " + visibleMatches.length}
+                            <ChevronDown aria-hidden="true" />
+                          </Button>
+                        )}
+                      </section>
+                      <div className="career-trends-detail">
+                        {activeSkill ? (
+                          <>
+                            <section className="career-trend-section">
+                              <div className="career-section-heading">
+                                <div>
+                                  <span className="career-eyebrow">
+                                    Monthly pattern
+                                  </span>
+                                  <h2 ref={detailHeadingRef} tabIndex={-1}>
+                                    {activeSkill.name}
+                                  </h2>
+                                  <p>
+                                    Share of eligible postings that mention the
+                                    skill.
+                                  </p>
+                                </div>
+                              </div>
+                              <SkillTrendChart
+                                skill={activeSkill}
+                                selectedPeriod={period}
+                                onSelectPeriod={setPeriod}
+                              />
+                            </section>
+                            <section className="career-evidence">
+                              <div className="career-section-heading">
+                                <div>
+                                  <h2>Source evidence</h2>
+                                  <p>
+                                    Distinct posting excerpts from{" "}
+                                    {formatMonth(period)}. A mention is not
+                                    necessarily a required skill.
+                                  </p>
+                                </div>
+                              </div>
+                              {skillId ? (
+                                evidenceList
+                              ) : (
+                                <p>
+                                  Select a skill to see its source excerpts.
+                                </p>
+                              )}
+                            </section>
+                          </>
+                        ) : (
+                          <p>No skill trend is available for this period.</p>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+                {page === "my-skills" && (
+                  <div className="career-my-skills-layout">
+                    <section className="career-my-skills-card">
+                      <span className="career-eyebrow">Your declaration</span>
+                      <h2>{preferences.known_skill_ids.length} skills saved</h2>
+                      <p>
+                        Add only skills you can genuinely use. This is not an
+                        assessment.
+                      </p>
+                      <FieldGroup>
+                        <Field>
+                          <FieldLabel htmlFor="career-known-search">
+                            Add an observed skill
+                          </FieldLabel>
+                          <Input
+                            id="career-known-search"
+                            type="search"
+                            value={knownSearch}
+                            onChange={(event) =>
+                              setKnownSearch(event.target.value)
+                            }
+                            placeholder="Search at least two letters"
+                          />
+                        </Field>
+                      </FieldGroup>
+                      {knownSearch.trim().length >= 2 && (
+                        <div
+                          className="career-known-matches"
+                          aria-live="polite"
+                        >
+                          {knownMatches.length ? (
+                            knownMatches.map((skill) => (
+                              <Button
+                                key={skill.skill_id}
+                                type="button"
+                                variant="outline"
+                                disabled={saving}
+                                onClick={() => {
+                                  onToggleSkill(skill.skill_id);
+                                  setKnownSearch("");
+                                }}
+                              >
+                                {skill.name} <Plus aria-hidden="true" />
+                              </Button>
+                            ))
+                          ) : (
+                            <p>No new observed skills match.</p>
+                          )}
+                        </div>
+                      )}
+                      {namedKnownSkills.length ? (
+                        <ul className="career-known-list">
+                          {namedKnownSkills.map((skill) => (
+                            <li key={skill.skill_id}>
+                              <span>{skill.name}</span>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={saving}
+                                onClick={() => onToggleSkill(skill.skill_id)}
+                                aria-label={
+                                  "Remove " + skill.name + " from my skills"
+                                }
+                              >
+                                Remove
+                              </Button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="career-known-note">
+                          No skills added yet. You can still use the landscape
+                          and trends pages.
+                        </p>
+                      )}
+                    </section>
+                    <aside className="career-next-skills">
+                      <span className="career-eyebrow">Explore next</span>
+                      <h2>Common mentions you have not saved</h2>
+                      <p>
+                        These are frequently mentioned skills, not career-fit
+                        predictions or learning prescriptions.
+                      </p>
+                      {priorities.length ? (
+                        <ol>
+                          {priorities.map((skill) => {
+                            const row = skill.periods.find(
+                              (item) => item.period === period,
+                            )!;
+                            return (
+                              <li key={skill.skill_id}>
+                                <strong>{skill.name}</strong>
+                                <span>
+                                  {row.share_pct === null
+                                    ? "Pending"
+                                    : formatShare(row.share_pct)}{" "}
+                                  of postings ·{" "}
+                                  {row.postings_mentioning_skill.toLocaleString()}{" "}
+                                  mentions
+                                </span>
+                                <Link
+                                  to={
+                                    "/trends?" +
+                                    new URLSearchParams({
+                                      skill: skill.skill_id,
+                                      period,
+                                    }).toString()
+                                  }
+                                >
+                                  See evidence <ArrowRight aria-hidden="true" />
+                                </Link>
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      ) : (
+                        <p>No additional measurable skills for this period.</p>
+                      )}
+                    </aside>
+                  </div>
+                )}
+                <footer className="career-method-note">
+                  <BriefcaseBusiness aria-hidden="true" />
+                  <div>
+                    <strong>About these numbers</strong>
+                    <p>
+                      Observed posting mentions are not a census of hiring or
+                      proof that a skill is required.{" "}
+                      {report.percentage_definition}.
+                    </p>
+                    <details>
+                      <summary>Source and limitations</summary>
+                      <p>
+                        Dataset version: {report.source_version} ·{" "}
+                        {report.data_start} to {report.data_end_exclusive}{" "}
+                        (exclusive).{" "}
+                        {safeExternalUrl(report.source_url) && (
+                          <a
+                            href={safeExternalUrl(report.source_url)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Dataset source <ExternalLink aria-hidden="true" />
+                          </a>
+                        )}
+                      </p>
+                      {report.limitations.length > 0 && (
+                        <p>{report.limitations.join(" ")}</p>
+                      )}
+                    </details>
+                  </div>
+                </footer>
+              </>
+            )}
+          </>
+        ))}
+    </div>
+  );
+}

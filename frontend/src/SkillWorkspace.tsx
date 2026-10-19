@@ -15,6 +15,7 @@ import {
   WorkspaceNotice,
 } from "./components/WorkspaceFeedback";
 import { queueName, queueUrl, type ReviewQueue } from "./reviewQueue";
+import { useApiFetch, type ApiFetch } from "./authApi";
 
 type Requirement = "required" | "preferred" | "mentioned" | "unclear";
 type Decision = "annotated" | "no_explicit_skills" | "deferred";
@@ -86,8 +87,8 @@ interface LabelledItem {
   decision: Decision;
 }
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
+async function request<T>(fetcher: ApiFetch, url: string, init?: RequestInit): Promise<T> {
+  const response = init ? await fetcher(url, init) : await fetcher(url);
   if (!response.ok) {
     let detail = `Request failed (${response.status}).`;
     try {
@@ -108,6 +109,7 @@ export default function SkillWorkspace({
   apiBaseUrl: string;
   queue?: ReviewQueue;
 }) {
+  const apiFetch = useApiFetch();
   const textRef = useRef<HTMLPreElement>(null);
   const activeKeyRef = useRef<string | null>(null);
   const [item, setItem] = useState<SkillItem | null>(null);
@@ -156,14 +158,14 @@ export default function SkillWorkspace({
     try {
       const [nextStatus, nextTaxonomy, nextLabelled, nextItem] =
         await Promise.all([
-          request<SkillStatus>(
+          request<SkillStatus>(apiFetch,
             queueUrl(`${apiBaseUrl}/skill-annotations/status`, queue),
           ),
-          request<Taxonomy>(`${apiBaseUrl}/skill-annotations/taxonomy`),
-          request<LabelledItem[]>(
+          request<Taxonomy>(apiFetch, `${apiBaseUrl}/skill-annotations/taxonomy`),
+          request<LabelledItem[]>(apiFetch,
             queueUrl(`${apiBaseUrl}/skill-annotations/labelled`, queue),
           ),
-          request<SkillItem | null>(
+          request<SkillItem | null>(apiFetch,
             queueUrl(`${apiBaseUrl}/skill-annotations/next`, queue),
           ),
         ]);
@@ -180,7 +182,7 @@ export default function SkillWorkspace({
     } finally {
       setLoading(false);
     }
-  }, [apiBaseUrl, display, queue]);
+  }, [apiBaseUrl, apiFetch, display, queue]);
 
   useEffect(() => {
     void loadQueue();
@@ -197,7 +199,7 @@ export default function SkillWorkspace({
     setNotice(null);
     try {
       display(
-        await request<SkillItem>(
+        await request<SkillItem>(apiFetch,
           queueUrl(`${apiBaseUrl}/skill-annotations/items/${key}`, queue),
         ),
       );
@@ -305,7 +307,7 @@ export default function SkillWorkspace({
       const result = await request<{
         state: string;
         proposal?: SuggestionProposal;
-      }>(
+      }>(apiFetch,
         queueUrl(
           `${apiBaseUrl}/skill-annotations/items/${item.vacancy_key}/suggestions`,
           queue,
@@ -384,7 +386,7 @@ export default function SkillWorkspace({
     setError(null);
     setNotice(null);
     try {
-      await request(
+      await request(apiFetch,
         queueUrl(
           `${apiBaseUrl}/skill-annotations/items/${item.vacancy_key}/label${item.label ? "?replace=true" : ""}`,
           queue,

@@ -12,6 +12,7 @@ class Settings(BaseSettings):
         env_file=("../.env", ".env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
+        env_ignore_empty=True,
         extra="ignore",
     )
 
@@ -22,15 +23,27 @@ class Settings(BaseSettings):
     database_url: str = (
         "postgresql+psycopg://skillgap:change-me-for-local-development@localhost:5432/skillgap"
     )
-    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
+    )
     annotation_review_enabled: bool = False
     extraction_workflow_enabled: bool = False
+    clerk_secret_key: str | None = None
+    clerk_jwt_key: str | None = None
+    clerk_authorized_parties: list[str] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
+    )
+    admin_clerk_user_ids: list[str] = Field(default_factory=list)
     model_cache_root: Path = Field(
         default_factory=lambda: Path(__file__).resolve().parents[4] / "models/artifacts/huggingface"
     )
     annotation_data_root: Path = Field(
         default_factory=lambda: Path(__file__).resolve().parents[4] / "data"
     )
+    candidate_discovery_id: str | None = None
+    skill_taxonomy_file: Path | None = None
+    skill_test_sample_id: str = "5e1003fe71add33dafb0411172828e76fd9816dcbafdd71c372f854b8d66ecdd"
+    skill_test_taxonomy_file: Path | None = None
 
 
 @lru_cache

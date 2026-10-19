@@ -5,9 +5,11 @@ description = "Temporal skill-gap detection and learning recommendation API"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.16,<2",
+    "clerk-backend-api>=7.0.0",
     "fastapi>=0.116,<1",
     "httpx>=0.28,<1",
     "psycopg[binary]>=3.2,<4",
+    "pycountry==26.2.16",
     "pydantic-settings>=2.10,<3",
     "python-multipart>=0.0.20,<1",
     "sqlalchemy[asyncio]>=2.0,<3",
@@ -24,6 +26,7 @@ suggestions = [
     "gliner==0.2.24",
     "transformers>=4.51,<5",
 ]
+role-model = ["sentence-transformers>=5.0,<6"]
 
 [dependency-groups]
 dev = [

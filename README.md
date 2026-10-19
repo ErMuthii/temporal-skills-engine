@@ -12,6 +12,19 @@ The public corpus audit, freeze, PostgreSQL import, resumable batch extraction,
 and read-only trend/evidence API are documented in [the global workflow guide](docs/global-workflow.md).
 The schema-aware OpenJobData adapter and broader paired coverage audit are
 documented in [the OpenJobData workflow guide](docs/openjobdata-workflow.md).
+After importing a completed extraction batch, run `make migrate` and
+`make global-warm-reports BATCH_ID=<completed-batch-id>` to cache the all-pathway
+and six pathway trend reports in PostgreSQL. Country-specific combinations are
+cached after their first request. The cache is keyed by batch and filters, so a
+new extraction version needs its own warm-up.
+For full acquisition using personal Google Drive and Colab, run `make colab-package`
+and follow [the Colab setup guide](docs/colab-setup.md).
+The bounded English-title JobBERT-v2 experiment and its evaluation gate are in
+[the title pilot guide](docs/jobbert-title-pilot.md); it does not change the
+frozen corpus or replace description-based skill extraction.
+The [technical-skill scope and O*NET staging guide](docs/skill-scope-and-onet-staging.md)
+explains the pinned 31.0 candidate vocabulary, why occupation titles are retained
+only as provenance, and the separate held-out evaluation gate.
 Start with `make global-fetch`, `make global-audit`, and `make global-freeze`.
 
 ## Architecture
@@ -360,3 +373,12 @@ To compare the existing and revised splitters on a frozen development subset,
 run `make boundary-benchmark`. See [offline benchmark instructions](docs/boundary-benchmark.md)
 for the prediction JSONL contract and later external-model import. This command
 does not send email text to any provider.
+
+## Student sign-in and career explorer
+
+The signed-in student pathway and private admin workbench are described in
+[authentication and user-flow setup](docs/authentication-and-user-flow.md).
+Configure the Clerk keys in the ignored root `.env`, apply migrations, then
+start the backend and frontend. The public market corpus is still a separate
+data-acquisition step; the explorer shows an honest empty state until one is
+imported and processed.

@@ -1,0 +1,53 @@
+# Frozen global corpus: import and preliminary quality audit
+
+Status: **prototype baseline, not a validated labour-market estimate**. Audit date: 2026-10-15.
+
+## Frozen input and database reconciliation
+
+- OpenJobData corpus ID: `1609fe83ad48a23bd13938cc096b7af6b919b4ceef21873d0643fdfe14cd7a15`.
+- Source inventory: 438/438 verified files. Analysis window: complete posting months June–September 2026. Counting unit: one deduplicated observed posting lifecycle, assigned to its posting month.
+- Imported to PostgreSQL: 109,814 postings. Saved dictionary batch ID: `808ee7ede2495d42e9f13433ef70a6a8cb9364208721c72d8ead917cbcaac7ea`; status `completed`, 109,814 posting extractions and 1,174,474 saved mention-evidence rows. 11,769 postings had no dictionary mentions; these remain in the denominators.
+- The independent Colab calculation and PostgreSQL report agree on every one of the four monthly denominators and every monthly posting count for all 164 mapped skills (zero discrepancies). The source postings and extraction-sidecar hashes were checked before import.
+- Local, generated PostgreSQL report: `data/processed/global_reports/808ee7ede2495d42e9f13433ef70a6a8cb9364208721c72d8ead917cbcaac7ea-614a2d49c071.json`. A role-filtered `software_engineering` report also completed (40,264 postings across four months); September has 9,352 postings, with Python in 3,452 (36.9119%). These generated data files are ignored by Git.
+
+| Month | Eligible postings | Python mentions | Python share | AWS mentions | AWS share |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-06 | 32,068 | 12,699 | 39.6002% | 9,031 | 28.1620% |
+| 2026-07 | 28,253 | 10,955 | 38.7746% | 7,825 | 27.6962% |
+| 2026-08 | 24,055 | 9,727 | 40.4365% | 6,613 | 27.4912% |
+| 2026-09 | 25,438 | 10,295 | 40.4709% | 7,055 | 27.7341% |
+
+Share = 100 × **distinct eligible postings containing an explicit, normalized skill mention** / **all eligible postings in that month and filter**. Repeated mentions within one posting do not increase its prevalence count. These are mentions in source descriptions, not confirmed requirements, vacancies, unique employers, or a census of all global jobs.
+
+## Bounded sample audit
+
+Two deterministic, checksum-identified review samples are saved in the connected personal Drive under `MyDrive/TemporalSkillsEngine/OpenJobData/evaluations/`:
+
+- Eligibility sample `eligibility/0ddff44c405085ed6d4cff56454698f8c5bbe70470c83fedcba4628b94c1c9a0`: 48 raw-source records, 16 accepted, 16 rejected with technology hints, and 16 other rejected records. It was drawn from nine verified source files (1,238,074,138 bytes) after the full source inventory was complete. The selected files contain 6,756 accepted and 159,785 rejected candidate source *rows*; those counts are not deduplicated corpus counts. Its review template is still blank.
+- Extraction sample `03a5c5e61474339b47bc05a7dcad27daa854f8612616e2a93b1bae927d5357e5`: 48 frozen eligible postings across six role families and four months, including eight deliberately selected zero-prediction cases. All 497 saved prediction spans exactly match the indicated source-description offsets; none are unmapped. This mechanical check does **not** establish that the mentions are relevant or complete. Its review template is still blank.
+
+Qualitative spot-checks revealed specific errors, but are **not** formal precision/recall estimates:
+
+1. The title rule for `quality_assurance` admits non-software work, including food safety, manufacturing GMP, laboratory, and customer-service quality roles. It also admits genuine software QA roles. In the extraction sample, the non-software examples include “Food Safety & Quality Assurance NSIS Technologist” and “QA Technician I, Operations”; “QA Groovy” is a genuine software test-automation role.
+2. The broad `application` rule admits “Senior Application Development Engineer,” whose description concerns surface coatings and thermal-spray materials, not software. The accepted “Control Systems & Modeling Engineer, R&D” is primarily electrical/power-control engineering. These cases require a clearer project-scope decision and a context-aware eligibility check.
+3. The rejected “IC Design Engineer” is a plausible missed software-tooling job: its description explicitly includes developing design-automation software in Python/C++. A title-only eligibility rule cannot capture every such case. The rejected “Technical Director, MarTech” is another scope-dependent case.
+4. Dictionary extraction misses named technology in a genuine QA posting: Groovy, TeamCity, Bitbucket, TestNG and Spock appear in “QA Groovy,” while SQL, Jenkins, Git and JUnit are detected. “Senior Frontend Developer - Angular” has Angular in the title, but its description is a broken placeholder (`Job description $14 ...`), yielding no description skill mentions. Other genuine software postings describe concepts without naming taxonomy entries and correctly get zero explicit-name matches.
+
+### Sensitivity and use policy
+
+The full frozen title-rule cohort has 109,814 postings. Excluding the entire `quality_assurance` role family gives 96,404 (June 28,133; July 24,769; August 21,056; September 22,446). For September, Python prevalence changes from 10,295/25,438 = **40.4709%** to 9,671/22,446 = **43.0856%** in that sensitivity view. Exclusion is deliberately conservative: it also discards genuine software QA roles. Do not treat either view as the validated truth or silently replace the frozen corpus.
+
+For the prototype, label charts as **provisional observed posting mentions** and expose the source, window, filter, denominator, and extraction method. Before making stronger claims, independently adjudicate the saved eligibility and skill-review templates, state whether hardware, clinical-data management, and MarTech roles are in scope, then freeze a revised eligibility version and rerun the analysis. Do not tune on the held-out review samples and then report their results as independent evaluation.
+
+**Evaluation status update (2026-10-18):** The 48-posting extraction sample above
+has already informed error analysis and taxonomy planning, so it is now a
+development sample, not an untouched final test. A fresh disjoint test sample
+was frozen from the same corpus at
+`data/processed/skill_test_samples/evaluations/5e1003fe71add33dafb0411172828e76fd9816dcbafdd71c372f854b8d66ecdd/`.
+It has 200 postings across all 24 role-family/month strata and 30
+dictionary-zero cases. Its manifest records exclusion of the **actual** Drive
+development sample `03a5c5e61474339b47bc05a7dcad27daa854f8612616e2a93b1bae927d5357e5`
+(48 keys); direct key comparison found zero overlap. It remains unreviewed and
+must not be used for candidate discovery or tuning. Regenerating 48 postings
+with the old default seed had produced a different sample ID; that local sample
+was not used as the exclusion. No held-out extraction recall is reported yet.

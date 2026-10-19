@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { UserButton } from "@clerk/react";
 import {
   Link,
   Outlet,
@@ -16,6 +17,7 @@ import {
   LockKeyhole,
   Mail,
   ShieldCheck,
+  BriefcaseBusiness,
   Tags,
   X,
 } from "lucide-react";
@@ -54,6 +56,7 @@ import {
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useApiFetch } from "./authApi";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -67,6 +70,15 @@ import {
 
 export const apiBaseUrl = import.meta.env.VITE_API_URL ?? "/api/v1";
 export const navigation = [
+  {
+    title: "Global corpus",
+    icon: BriefcaseBusiness,
+    items: [
+      { title: "Role eligibility", path: "/global/eligibility", icon: BriefcaseBusiness },
+      { title: "Skill candidates", path: "/global/vocabulary", icon: Tags },
+      { title: "Blind skill test", path: "/global/test-skills", icon: FlaskConical },
+    ],
+  },
   {
     title: "Development data",
     icon: Database,
@@ -109,8 +121,9 @@ function Connection({ health }: { health: Health }) {
   );
 }
 
-function DashboardSidebar({ health }: { health: Health }) {
+function DashboardSidebar({ health, basePath }: { health: Health; basePath: string }) {
   const { pathname } = useLocation();
+  const adminPath = (path: string) => `${basePath === "/" ? "" : basePath}${path}`;
   const { isMobile, setOpenMobile } = useSidebar();
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false);
@@ -148,9 +161,9 @@ function DashboardSidebar({ health }: { health: Health }) {
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
-                  render={<Link to="/" onClick={closeMobile} />}
-                  isActive={pathname === "/"}
-                  aria-current={pathname === "/" ? "page" : undefined}
+                  render={<Link to={basePath} onClick={closeMobile} />}
+                  isActive={pathname === basePath}
+                  aria-current={pathname === basePath ? "page" : undefined}
                 >
                   <LayoutDashboard />
                   <span>Overview</span>
@@ -174,11 +187,11 @@ function DashboardSidebar({ health }: { health: Health }) {
                           <SidebarMenuSubItem key={item.path}>
                             <SidebarMenuSubButton
                               render={
-                                <Link to={item.path} onClick={closeMobile} />
+                                <Link to={adminPath(item.path)} onClick={closeMobile} />
                               }
-                              isActive={pathname === item.path}
+                              isActive={pathname === adminPath(item.path)}
                               aria-current={
-                                pathname === item.path ? "page" : undefined
+                                pathname === adminPath(item.path) ? "page" : undefined
                               }
                             >
                               <span>{item.title}</span>
@@ -196,6 +209,12 @@ function DashboardSidebar({ health }: { health: Health }) {
       </SidebarContent>
       <SidebarFooter>
         <Separator />
+        {basePath !== "/" && (
+          <div className="admin-return">
+            <Link to="/" onClick={closeMobile}>Skill trends <ArrowRight aria-hidden="true" /></Link>
+            <div><span>Account</span><UserButton /></div>
+          </div>
+        )}
         <div className="sidebar-note">
           <p>
             <LockKeyhole aria-hidden="true" />
@@ -212,7 +231,8 @@ function DashboardSidebar({ health }: { health: Health }) {
   );
 }
 
-export default function DashboardLayout() {
+export default function DashboardLayout({ basePath = "/" }: { basePath?: string }) {
+  const apiFetch = useApiFetch();
   const [health, setHealth] = useState<Health>({ state: "checking" });
   const [dirty, setDirty] = useState(false);
   const reportDirty = useCallback((value: boolean) => setDirty(value), []);
@@ -235,7 +255,7 @@ export default function DashboardLayout() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(`${apiBaseUrl}/health`, { signal: controller.signal })
+    void apiFetch(`${apiBaseUrl}/health`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error("API unavailable");
         const payload = await response.json();
@@ -249,22 +269,23 @@ export default function DashboardLayout() {
         if (!controller.signal.aborted) setHealth({ state: "unavailable" });
       });
     return () => controller.abort();
-  }, []);
+  }, [apiFetch]);
   useEffect(() => {
-    document.title = `${location.pathname === "/" ? "Overview" : (navigation.flatMap((g) => g.items).find((i) => i.path === location.pathname)?.title ?? "Page not found")} · Temporal Skills Engine`;
-  }, [location.pathname]);
+    const path = basePath === "/" ? location.pathname : location.pathname.slice(basePath.length) || "/";
+    document.title = `${path === "/" ? "Overview" : (navigation.flatMap((g) => g.items).find((i) => i.path === path)?.title ?? "Page not found")} · Temporal Skills Engine`;
+  }, [basePath, location.pathname]);
 
   const group = navigation.find((entry) =>
-    entry.items.some((item) => item.path === location.pathname),
+    entry.items.some((item) => `${basePath === "/" ? "" : basePath}${item.path}` === location.pathname),
   );
-  const item = group?.items.find((entry) => entry.path === location.pathname);
+  const item = group?.items.find((entry) => `${basePath === "/" ? "" : basePath}${entry.path}` === location.pathname);
   return (
     <TooltipProvider>
       <SidebarProvider>
         <a className="skip-link" href="#workspace-content">
           Skip to workspace
         </a>
-        <DashboardSidebar health={health} />
+        <DashboardSidebar health={health} basePath={basePath} />
         <SidebarInset className="min-w-0">
           <header className="dashboard-header">
             <SidebarTrigger />
@@ -274,7 +295,7 @@ export default function DashboardLayout() {
                 {group ? (
                   <>
                     <BreadcrumbItem>
-                      <BreadcrumbLink render={<Link to="/" />}>
+                      <BreadcrumbLink render={<Link to={basePath} />}>
                         Overview
                       </BreadcrumbLink>
                     </BreadcrumbItem>
@@ -288,7 +309,7 @@ export default function DashboardLayout() {
                 ) : (
                   <BreadcrumbItem>
                     <BreadcrumbPage>
-                      {location.pathname === "/"
+                      {location.pathname === basePath
                         ? "Overview"
                         : "Page not found"}
                     </BreadcrumbPage>

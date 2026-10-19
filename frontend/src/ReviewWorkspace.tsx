@@ -14,6 +14,7 @@ import {
   WorkspaceNotice,
 } from "./components/WorkspaceFeedback";
 import { queueName, queueUrl, type ReviewQueue } from "./reviewQueue";
+import { useApiFetch, type ApiFetch } from "./authApi";
 
 type Decision = "job_alert" | "not_job" | "unclear";
 type Scope = "fallback" | "explicit_multi" | "explicit_single" | "all";
@@ -98,8 +99,8 @@ const blankVacancy = (): VacancyDraft => ({
   posting_date: "",
 });
 
-async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
+async function apiRequest<T>(fetcher: ApiFetch, url: string, init?: RequestInit): Promise<T> {
+  const response = init ? await fetcher(url, init) : await fetcher(url);
   if (!response.ok) {
     let detail = `Request failed (${response.status}).`;
     try {
@@ -120,6 +121,7 @@ export default function ReviewWorkspace({
   apiBaseUrl: string;
   queue?: ReviewQueue;
 }) {
+  const apiFetch = useApiFetch();
   const [scope, setScope] = useState<Scope>(
     queue === "train_pool" ? "all" : "fallback",
   );
@@ -190,13 +192,13 @@ export default function ReviewWorkspace({
     setError(null);
     try {
       const [nextStatus, nextLabelled, nextItem] = await Promise.all([
-        apiRequest<ReviewStatus>(
+        apiRequest<ReviewStatus>(apiFetch,
           queueUrl(`${apiBaseUrl}/annotations/status`, queue),
         ),
-        apiRequest<LabelledSummary[]>(
+        apiRequest<LabelledSummary[]>(apiFetch,
           queueUrl(`${apiBaseUrl}/annotations/labelled`, queue),
         ),
-        apiRequest<ReviewItem | null>(
+        apiRequest<ReviewItem | null>(apiFetch,
           queueUrl(`${apiBaseUrl}/annotations/next?stratum=${scope}`, queue),
         ),
       ]);
@@ -212,7 +214,7 @@ export default function ReviewWorkspace({
     } finally {
       setLoading(false);
     }
-  }, [apiBaseUrl, displayItem, scope, queue]);
+  }, [apiBaseUrl, apiFetch, displayItem, scope, queue]);
 
   useEffect(() => {
     void loadQueue();
@@ -231,7 +233,7 @@ export default function ReviewWorkspace({
     setNotice(null);
     try {
       displayItem(
-        await apiRequest<ReviewItem>(
+        await apiRequest<ReviewItem>(apiFetch,
           queueUrl(`${apiBaseUrl}/annotations/items/${messageKey}`, queue),
         ),
       );
@@ -314,7 +316,7 @@ export default function ReviewWorkspace({
     setError(null);
     setNotice(null);
     try {
-      const result = await apiRequest<BoundaryProposals>(
+      const result = await apiRequest<BoundaryProposals>(apiFetch,
         queueUrl(
           `${apiBaseUrl}/annotations/items/${item.message_key}/boundary-proposals`,
           queue,
@@ -450,7 +452,7 @@ export default function ReviewWorkspace({
     setError(null);
     setNotice(null);
     try {
-      await apiRequest(
+      await apiRequest(apiFetch,
         queueUrl(
           `${apiBaseUrl}/annotations/items/${item.message_key}/label${item.label ? "?replace=true" : ""}`,
           queue,

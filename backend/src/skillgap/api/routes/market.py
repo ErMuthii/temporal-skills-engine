@@ -2,15 +2,18 @@
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
+from skillgap.api.auth import require_user
 from skillgap.api.dependencies import DatabaseSession
 from skillgap.database.models import MarketBatch, MarketCorpus, MarketPosting
 from skillgap.market.statistics import skill_evidence, trend_report
 
-router = APIRouter(prefix="/market", tags=["public market analytics"])
+router = APIRouter(
+    prefix="/market", tags=["market analytics"], dependencies=[Depends(require_user)]
+)
 Role = Literal[
     "software_engineering",
     "data_ai",
@@ -47,19 +50,24 @@ async def corpora(session: DatabaseSession) -> dict[str, Any]:
 
 
 @router.get("/corpora/{corpus_id}/facets")
-async def facets(corpus_id: str, session: DatabaseSession) -> dict[str, Any]:
+async def facets(
+    corpus_id: str, session: DatabaseSession, role: Role | None = None
+) -> dict[str, Any]:
     try:
         corpus = await session.get(MarketCorpus, corpus_id)
         if corpus is None:
             raise HTTPException(404, "Corpus not found")
+        conditions = [MarketPosting.corpus_id == corpus_id]
+        if role:
+            conditions.append(MarketPosting.role_family == role)
         country_counts = await session.execute(
             select(MarketPosting.country, func.count())
-            .where(MarketPosting.corpus_id == corpus_id)
+            .where(*conditions)
             .group_by(MarketPosting.country)
         )
         role_counts = await session.execute(
             select(MarketPosting.role_family, func.count())
-            .where(MarketPosting.corpus_id == corpus_id)
+            .where(*conditions)
             .group_by(MarketPosting.role_family)
         )
         countries = [
@@ -73,6 +81,7 @@ async def facets(corpus_id: str, session: DatabaseSession) -> dict[str, Any]:
         ]
         return {
             "corpus_id": corpus_id,
+            "filters": {"role": role},
             "countries": sorted(countries, key=lambda row: -row["postings"]),
             "roles": [{"role": role, "postings": count} for role, count in role_counts],
             "geography_basis": (
@@ -119,7 +128,9 @@ async def trends(
     country: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
 ) -> dict[str, Any]:
     try:
-        return await trend_report(session, batch_id, role=role, country=country)
+        report = await trend_report(session, batch_id, role=role, country=country)
+        await session.commit()
+        return report
     except SQLAlchemyError as error:
         raise database_error() from error
     except ValueError as error:

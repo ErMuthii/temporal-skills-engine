@@ -10,14 +10,20 @@ from pydantic import BaseModel, Field, model_validator
 
 from skillgap.annotation.models import VacancyLabel
 from skillgap.annotation.repository import InvalidAnnotation, ReviewRepository, ReviewStratum
+from skillgap.api.auth import require_admin
 from skillgap.core.config import settings
-
-router = APIRouter(prefix="/annotations", tags=["local annotation"])
 
 
 def require_review_enabled() -> None:
     if settings.environment != "development" or not settings.annotation_review_enabled:
         raise HTTPException(status_code=404, detail="Local review is unavailable")
+
+
+router = APIRouter(
+    prefix="/annotations",
+    tags=["local annotation"],
+    dependencies=[Depends(require_review_enabled), Depends(require_admin)],
+)
 
 
 def get_review_repository(

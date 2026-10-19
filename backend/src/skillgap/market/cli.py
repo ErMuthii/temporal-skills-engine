@@ -27,8 +27,10 @@ def main() -> None:
             "audit",
             "freeze",
             "import",
+            "import-sidecar",
             "extract",
             "report",
+            "warm-reports",
             "openjob-plan",
             "openjob-fetch",
             "openjob-audit",
@@ -186,13 +188,17 @@ def selected_corpus(root: Path) -> tuple[str, Path]:
 async def database_command(args: argparse.Namespace) -> dict[str, Any]:
     from skillgap.database.session import SessionFactory, engine
     from skillgap.market.service import batch_extract, import_corpus
-    from skillgap.market.statistics import trend_report
+    from skillgap.market.sidecar import import_cloud_sidecar
+    from skillgap.market.statistics import trend_report, warm_pathway_reports
 
     try:
         async with SessionFactory() as session:
             if args.command == "import":
                 path = args.corpus or selected_corpus(args.data_root)[1]
                 return await import_corpus(session, path)
+            if args.command == "import-sidecar":
+                path = args.corpus or selected_corpus(args.data_root)[1]
+                return await import_cloud_sidecar(session, path)
             if args.command == "extract":
                 corpus_id = args.corpus_id or selected_corpus(args.data_root)[0]
                 result = await batch_extract(
@@ -208,9 +214,15 @@ async def database_command(args: argparse.Namespace) -> dict[str, Any]:
                 if last["corpus_id"] != selected_corpus(args.data_root)[0]:
                     raise ValueError("Run extraction for the selected corpus before reporting")
                 args.batch_id = last["batch_id"]
+            if args.command == "warm-reports":
+                roles = await warm_pathway_reports(session, args.batch_id)
+                await trend_report(session, args.batch_id)
+                await session.commit()
+                return {"batch_id": args.batch_id, "cached_pathways": roles, "all_skills": True}
             report = await trend_report(
                 session, args.batch_id, role=args.role, country=args.country
             )
+            await session.commit()
             filters_hash = digest_json({"role": args.role, "country": args.country})[:12]
             output = (
                 args.data_root / "processed/global_reports" / f"{args.batch_id}-{filters_hash}.json"

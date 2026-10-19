@@ -45,8 +45,21 @@ for term in TECHNOLOGY_TERMS:
 
 def vocabulary_spans(text: str) -> Iterator[SuggestedSkill]:
     """Supplement NER with bounded explicit aliases, never inferred skills."""
+    # Most vocabulary labels are absent from any one posting. A cheap substring
+    # gate avoids hundreds of regex scans while retaining the original regex for
+    # exact boundaries and offsets. Fold whitespace because the regex accepts
+    # runs of spaces/newlines between words. Python's IGNORECASE also matches
+    # ASCII i against dotless ı, which casefold does not, so bypass that gate.
+    folded_text = " ".join(text.casefold().split())
+    safe_prefilter = "\u0131" not in text
     for term in TECHNOLOGY_TERMS:
         for alias in [term.name, *term.aliases]:
+            if (
+                safe_prefilter
+                and alias.isascii()
+                and " ".join(alias.casefold().split()) not in folded_text
+            ):
+                continue
             escaped = r"\s+".join(re.escape(word) for word in alias.split())
             pattern = rf"(?<![\w+#]){escaped}(?![\w+#])"
             for match in re.finditer(pattern, text, flags=re.IGNORECASE):

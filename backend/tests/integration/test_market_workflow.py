@@ -12,13 +12,21 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from skillgap.api.auth import require_admin, require_user
 from skillgap.api.main import app
+from skillgap.api.routes import vocabulary
 from skillgap.database.base import Base
-from skillgap.database.models import MarketExtraction, MarketPosting, MarketSkillEvidence
+from skillgap.database.models import (
+    MarketCandidateDecision,
+    MarketExtraction,
+    MarketPosting,
+    MarketSkillEvidence,
+)
 from skillgap.database.session import get_session
 from skillgap.market.corpus import PostingRecord, digest_json
+from skillgap.market.eval_export import export_predictions
 from skillgap.market.service import batch_extract, import_corpus
-from skillgap.market.statistics import skill_evidence, trend_report
+from skillgap.market.statistics import skill_evidence, trend_report, warm_pathway_reports
 
 
 @pytest_asyncio.fixture
@@ -103,17 +111,51 @@ async def test_import_resume_unique_statistics_evidence_and_filters(market_facto
         completed = await batch_extract(session, corpus_id, "dictionary")
         assert completed["completed_postings"] == 4
         assert completed["status"] == "completed"
+        sample_dir = tmp_path / "heldout"
+        sample_dir.mkdir()
+        sample_rows = [
+            json.loads(line) for line in (path / "postings.jsonl").read_text().splitlines()
+        ]
+        sample_text = "".join(json.dumps(row) + "\n" for row in sample_rows)
+        (sample_dir / "sample.jsonl").write_text(sample_text)
+        (sample_dir / "manifest.json").write_text(json.dumps({
+            "sample_id": "c" * 64,
+            "corpus_id": corpus_id,
+            "sample_count": len(sample_rows),
+            "sample_sha256": hashlib.sha256(sample_text.encode()).hexdigest(),
+            "heldout_posting_keys": [row["posting_key"] for row in sample_rows],
+        }))
+        evaluation_export = await export_predictions(session, sample_dir, completed["batch_id"])
+        assert evaluation_export["postings"] == 4
+        assert evaluation_export["zero_prediction_postings"] == 1
+        assert evaluation_export == await export_predictions(
+            session, sample_dir, completed["batch_id"]
+        )
         assert (await batch_extract(session, corpus_id, "dictionary"))[
             "processed_this_invocation"
         ] == 0
         report = await trend_report(session, completed["batch_id"], minimum_sample=2)
+        assert sum(
+            period["postings_without_tracked_skills"] for period in report["periods"]
+        ) == 1
+        assert all(period["without_tracked_skills_pct"] is not None for period in report["periods"])
         python = next(row for row in report["skills"] if row["name"] == "Python")
         assert python["periods"][0]["share_pct"] == 50
         assert python["periods"][1]["share_pct"] == 100
         assert python["periods"][1]["change_percentage_points"] == 50
+        assert await warm_pathway_reports(
+            session, completed["batch_id"], minimum_sample=2
+        ) == ["software_engineering"]
+        pathway_report = await trend_report(
+            session, completed["batch_id"], role="software_engineering", minimum_sample=2
+        )
+        assert pathway_report["total_postings"] == report["total_postings"]
+        assert pathway_report["skills"] == report["skills"]
         examples = await skill_evidence(session, completed["batch_id"], python["skill_id"])
         assert len(examples) == 3
         assert examples[0]["surface"] == "Python"
+        limited = await skill_evidence(session, completed["batch_id"], python["skill_id"], limit=1)
+        assert len(limited) == 1
         known = await trend_report(session, completed["batch_id"], country="United States")
         assert known["total_postings"] == 2
         assert await session.scalar(select(func.count()).select_from(MarketExtraction)) == 4
@@ -124,12 +166,23 @@ async def test_import_resume_unique_statistics_evidence_and_filters(market_facto
             yield session
 
     app.dependency_overrides[get_session] = override
+    app.dependency_overrides[require_user] = lambda: "synthetic-user"
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             base = "/api/v1/market"
             assert (await client.get(f"{base}/corpora")).status_code == 200
             facets = (await client.get(f"{base}/corpora/{corpus_id}/facets")).json()
             assert len(facets["countries"]) == 2
+            scoped_facets = (
+                await client.get(
+                    f"{base}/corpora/{corpus_id}/facets?role=software_engineering"
+                )
+            ).json()
+            assert scoped_facets["filters"] == {"role": "software_engineering"}
+            assert sum(row["postings"] for row in scoped_facets["countries"]) == 4
+            assert (
+                await client.get(f"{base}/corpora/{corpus_id}/facets?role=invalid")
+            ).status_code == 422
             assert (
                 await client.get(
                     f"{base}/batches/{completed['batch_id']}/trends?role=software_engineering"
@@ -146,6 +199,7 @@ async def test_import_resume_unique_statistics_evidence_and_filters(market_facto
             assert (await client.get(evidence_url + "?period=2025-13")).status_code == 422
     finally:
         app.dependency_overrides.pop(get_session, None)
+        app.dependency_overrides.pop(require_user, None)
 
 
 @pytest.mark.parametrize(
@@ -167,6 +221,63 @@ async def test_database_conflicts_preserve_existing_public_postings(
         with pytest.raises(ValueError, match="changed"):
             await import_corpus(session, path)
         assert getattr(await session.get(MarketPosting, (corpus_id, posting_key)), field) == edited
+
+
+async def test_name_only_bulk_preview_commits_audited_decision(
+    market_factory, monkeypatch
+):
+    candidate = {"candidate_id": "onet31:synthetic-bulk", "example": "Prometheus",
+                 "unique_postings": 120}
+    alias = {"candidate_id": "onet31:synthetic-alias", "example": "Jenkins CI",
+             "unique_postings": 110}
+    suggestions = {candidate["candidate_id"]: {
+        "version": "onet-candidate-triage/v3-name-only",
+        "decision": "approve_new", "label": "technical_skill", "confidence": "high",
+        "reason": "Monitoring platform", "plan_id": "synthetic-plan",
+    }, alias["candidate_id"]: {
+        "version": "onet-candidate-triage/v3-name-only",
+        "decision": "approve_new", "label": "technical_skill", "confidence": "high",
+        "reason": "CI tool", "plan_id": "synthetic-plan",
+    }}
+    monkeypatch.setattr(vocabulary, "_discovery", lambda: (
+        "synthetic-run", {}, [candidate, alias]
+    ))
+    monkeypatch.setattr(vocabulary, "_suggestions", lambda *_: suggestions)
+
+    async def override():
+        async with market_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_session] = override
+    app.dependency_overrides[require_admin] = lambda: "synthetic-admin"
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            preview_response = await client.get("/api/v1/vocabulary/bulk-preview")
+            assert preview_response.status_code == 200
+            preview = preview_response.json()
+            assert preview["total"] == 2
+            assert preview["merge_alias"] == 1
+            saved = await client.post("/api/v1/vocabulary/bulk-decisions", json={
+                "preview_id": preview["preview_id"], "min_postings": 100,
+                "limit": 200, "confirm": True,
+            })
+            assert saved.status_code == 200
+            assert saved.json()["saved"] == 2
+            repeated = await client.post("/api/v1/vocabulary/bulk-decisions", json={
+                "preview_id": preview["preview_id"], "min_postings": 100,
+                "limit": 200, "confirm": True,
+            })
+            assert repeated.status_code == 409
+        async with market_factory() as session:
+            decisions = list(await session.scalars(select(MarketCandidateDecision)))
+            assert len(decisions) == 2
+            assert all(row.reviewer_user_id == "synthetic-admin" for row in decisions)
+            assert all("without job-context verification" in row.note for row in decisions)
+            merged = next(row for row in decisions if row.decision == "merge_alias")
+            assert merged.target_skill_id == "skill:jenkins"
+    finally:
+        app.dependency_overrides.pop(get_session, None)
+        app.dependency_overrides.pop(require_admin, None)
 
 
 async def test_openjob_schema_freeze_import_and_inference(market_factory, tmp_path):

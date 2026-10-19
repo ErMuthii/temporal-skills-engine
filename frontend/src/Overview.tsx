@@ -6,6 +6,7 @@ import { queueUrl } from "./reviewQueue";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useApiFetch } from "./authApi";
 
 type Counts = {
   total: number;
@@ -82,7 +83,9 @@ function parseCounts(payload: unknown, kind: Row["kind"]): Counts {
   };
 }
 
-export default function Overview() {
+export default function Overview({ basePath = "/" }: { basePath?: string }) {
+  const apiFetch = useApiFetch();
+  const adminPath = (path: string) => `${basePath === "/" ? "" : basePath}${path}`;
   const [queues, setQueues] = useState<Row[]>(rows);
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
@@ -92,7 +95,7 @@ export default function Overview() {
     void Promise.all(
       rows.map(async (row) => {
         try {
-          const response = await fetch(row.url, { signal: controller.signal });
+          const response = await apiFetch(row.url, { signal: controller.signal });
           if (!response.ok)
             throw new Error(
               `Queue unavailable (${response.status}). Check the local review API.`,
@@ -115,7 +118,7 @@ export default function Overview() {
       }
     });
     return () => controller.abort();
-  }, [refresh]);
+  }, [apiFetch, refresh]);
   const trainingEmails = queues[2]?.counts;
   const trainingSkills = queues[3]?.counts;
   const action = loading
@@ -181,7 +184,7 @@ export default function Overview() {
         </div>
         {action.path && (
           <Button
-            render={<Link to={action.path} />}
+            render={<Link to={adminPath(action.path)} />}
             nativeButton={false}
             role="link"
           >
@@ -242,7 +245,7 @@ export default function Overview() {
                 <td>
                   <Button
                     variant="ghost"
-                    render={<Link to={row.path} />}
+                    render={<Link to={adminPath(row.path)} />}
                     nativeButton={false}
                     role="link"
                     aria-label={`Open ${row.name.toLowerCase()}`}
