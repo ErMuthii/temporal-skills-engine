@@ -246,8 +246,8 @@ def explain_skill(
         high = b.fact("high", f"derived:share_max|{skill_id}|", "pct")
         span = b.fact("span", f"derived:span_pp|{skill_id}|", "pp")
         span_direction = b.fact("span_direction", f"derived:span_pp|{skill_id}|", "direction")
-        b.say("From {first} to {last}, its monthly share ranged from {low} to {high}. Between "
-              "those two months it moved {span_direction} by {span} percentage points.",
+        b.say("From {first} to {last}, its monthly share ranged from {low} to {high}, moving "
+              "{span_direction} {span} percentage points overall.",
               {"first": first, "last": last, "low": low, "high": high,
                "span_direction": span_direction, "span": span})
         if _value(report, f"derived:span_pp|{skill_id}|") == 0:
@@ -260,10 +260,13 @@ def explain_skill(
               "mentioned in {when}.", {"name": name, "rank": rank, "ranked": ranked,
                                        "when": when})
 
-    processed_all = b.fact("processed_all", "processed_postings", "count")
-    total_all = b.fact("total_all", "total_postings", "count")
-    b.say("Across the months shown, {processed_all} of {total_all} postings in this view have "
-          "been processed.", {"processed_all": processed_all, "total_all": total_all})
+    if report["processed_postings"] < report["total_postings"]:
+        # Only worth saying when it changes how to read the numbers.
+        processed_all = b.fact("processed_all", "processed_postings", "count")
+        total_all = b.fact("total_all", "total_postings", "count")
+        b.say("Extraction is still running for this view: {processed_all} of {total_all} "
+              "postings have been processed.",
+              {"processed_all": processed_all, "total_all": total_all})
 
     explanation = {
         "skill_id": skill_id,

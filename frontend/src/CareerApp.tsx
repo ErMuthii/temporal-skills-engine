@@ -1,5 +1,14 @@
 import { SignIn, SignUp, UserButton, useAuth } from "@clerk/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Link,
   NavLink,
@@ -25,6 +34,15 @@ import {
 } from "lucide-react";
 import { apiBaseUrl } from "./DashboardLayout";
 import { readApi, useApiFetch, type ApiFetch } from "./authApi";
+import {
+  POINTS_NOTE,
+  formatChange,
+  formatChangeVersusPrior,
+  formatMonth,
+  formatPostedDate,
+  formatShare,
+  formatShortMonth,
+} from "./careerFormat";
 import SkillUniverse, {
   type BubbleColor,
   type BubbleSize,
@@ -108,6 +126,7 @@ type Facets = {
     country: string;
     postings: number;
     known_geography: boolean;
+    minimum_total_sample_met?: boolean;
   }>;
 };
 type Period = {
@@ -174,38 +193,6 @@ function safeExternalUrl(value: string): string | null {
   } catch {
     return null;
   }
-}
-
-function formatMonth(value: string): string {
-  return new Intl.DateTimeFormat("en", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${value}-01T00:00:00Z`));
-}
-
-function formatShortMonth(value: string): string {
-  return new Intl.DateTimeFormat("en", {
-    month: "short",
-    timeZone: "UTC",
-  }).format(new Date(`${value}-01T00:00:00Z`));
-}
-
-function formatShare(value: number): string {
-  return `${new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(value)}%`;
-}
-
-function displayedChange(value: number | null): number | null {
-  if (value === null) return null;
-  const rounded = Math.round(value * 10) / 10;
-  return rounded === 0 ? 0 : rounded;
-}
-
-function formatChange(value: number | null): string {
-  const change = displayedChange(value);
-  return change === null
-    ? "No comparison"
-    : `${change > 0 ? "+" : ""}${change.toFixed(1)} pp`;
 }
 
 function LoadingPage({ label }: { label: string }) {
@@ -299,6 +286,55 @@ export function AdminGate() {
   );
 }
 
+type SharedFilters = {
+  values: Record<string, string>;
+  update: (key: string, updater: (previous: string | undefined) => string) => void;
+};
+const SharedFiltersContext = createContext<SharedFilters | null>(null);
+
+// Interest, geography and period are one choice across the student pages, not three.
+export function SharedFiltersProvider({ children }: { children: ReactNode }) {
+  const [values, setValues] = useState<Record<string, string>>({});
+  const update = useCallback<SharedFilters["update"]>((key, updater) => {
+    setValues((current) => {
+      const next = updater(current[key]);
+      return next === current[key] ? current : { ...current, [key]: next };
+    });
+  }, []);
+  const shared = useMemo(() => ({ values, update }), [values, update]);
+  return (
+    <SharedFiltersContext.Provider value={shared}>
+      {children}
+    </SharedFiltersContext.Provider>
+  );
+}
+
+function useSharedFilter(key: string, initial: string, queryValue: string | null) {
+  const shared = useContext(SharedFiltersContext);
+  const [local, setLocal] = useState(queryValue ?? initial);
+  const update = shared?.update;
+  useEffect(() => {
+    // A link such as /trends?role=... wins once, then the shared value takes over.
+    if (update && queryValue !== null) update(key, () => queryValue);
+  }, []);
+  const set = useCallback(
+    (next: string | ((current: string) => string)) => {
+      if (!update) {
+        setLocal(next);
+        return;
+      }
+      update(key, (previous) =>
+        typeof next === "function"
+          ? next(previous ?? queryValue ?? initial)
+          : next,
+      );
+    },
+    [update, key, queryValue, initial],
+  );
+  const value = shared ? (shared.values[key] ?? queryValue ?? initial) : local;
+  return [value, set] as const;
+}
+
 export function CareerLayout() {
   const apiFetch = useApiFetch();
   const [isAdmin, setIsAdmin] = useState(false);
@@ -319,6 +355,7 @@ export function CareerLayout() {
     };
   }, [apiFetch]);
   return (
+    <SharedFiltersProvider>
     <div className="career-shell">
       <a className="skip-link" href="#career-main">
         Skip to content
@@ -348,6 +385,7 @@ export function CareerLayout() {
         <Outlet />
       </main>
     </div>
+    </SharedFiltersProvider>
   );
 }
 
@@ -559,8 +597,8 @@ function SkillTrendChart({
             </strong>
             <small>
               {usable(item)
-                ? `${item.postings_mentioning_skill.toLocaleString()} of ${item.total_postings.toLocaleString()} posts`
-                : `${item.total_postings.toLocaleString()} posts`}
+                ? `${item.postings_mentioning_skill.toLocaleString()} of ${item.total_postings.toLocaleString()} postings`
+                : `${item.total_postings.toLocaleString()} postings`}
             </small>
           </button>
         ))}
@@ -597,14 +635,27 @@ function MarketExplorer({
   const [batch, setBatch] = useState<Batch | null>(null);
   const [facets, setFacets] = useState<Facets | null>(null);
   const [report, setReport] = useState<TrendReport | null>(null);
-  const [scope, setScope] = useState<RoleFamily | "all">(() => {
-    const queryRole = requested.get("role");
-    return pathways.some((pathway) => pathway.id === queryRole)
-      ? (queryRole as RoleFamily)
-      : (preferences.role_family ?? "all");
-  });
-  const [country, setCountry] = useState(requested.get("country") ?? "");
-  const [period, setPeriod] = useState(requested.get("period") ?? "");
+  const queryRole = requested.get("role");
+  const [scopeValue, setScopeValue] = useSharedFilter(
+    "scope",
+    preferences.role_family ?? "all",
+    pathways.some((pathway) => pathway.id === queryRole) ? queryRole : null,
+  );
+  const scope = (
+    pathways.some((pathway) => pathway.id === scopeValue) ? scopeValue : "all"
+  ) as RoleFamily | "all";
+  const setScope = setScopeValue as (value: RoleFamily | "all") => void;
+  const [country, setCountry] = useSharedFilter(
+    "country",
+    "",
+    requested.get("country"),
+  );
+  const [period, setPeriod] = useSharedFilter(
+    "period",
+    "",
+    requested.get("period"),
+  );
+  const [allReport, setAllReport] = useState<TrendReport | null>(null);
   const [search, setSearch] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [knownSearch, setKnownSearch] = useState("");
@@ -627,10 +678,7 @@ function MarketExplorer({
   const [marketRetry, setMarketRetry] = useState(0);
   const detailHeadingRef = useRef<HTMLHeadingElement>(null);
   const selectionHeadingRef = useRef<HTMLHeadingElement>(null);
-  const activeRole =
-    page === "explore" || page === "my-skills" || scope === "all"
-      ? null
-      : scope;
+  const activeRole = scope === "all" ? null : scope;
 
   useEffect(() => {
     let active = true;
@@ -714,57 +762,27 @@ function MarketExplorer({
     };
   }, [apiFetch, batch, country, activeRole, marketRetry]);
 
-  useEffect(() => {
-    if (!batch || !skillId || !period) {
-      setEvidence(null);
-      return;
-    }
-    let active = true;
-    setEvidence(null);
-    setEvidenceError(null);
-    const query = new URLSearchParams({ period });
-    if (activeRole) query.set("role", activeRole);
-    if (country) query.set("country", country);
-    void readApi<{ items: Evidence[] }>(
-      apiFetch,
-      `${apiBaseUrl}/market/batches/${batch.batch_id}/skills/${encodeURIComponent(skillId)}/evidence?${query}`,
-    )
-      .then((result) => {
-        if (active) setEvidence(result.items);
-      })
-      .catch((cause: Error) => {
-        if (active) setEvidenceError(cause.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, batch, country, period, activeRole, skillId]);
 
   useEffect(() => {
-    if (!batch || !skillId || !period) {
-      setExplanation(null);
+    if (!batch || page !== "my-skills" || activeRole === null) {
+      setAllReport(null);
       return;
     }
     let active = true;
-    setExplanation(null);
-    setExplanationError(null);
-    const query = new URLSearchParams({ period });
-    if (activeRole) query.set("role", activeRole);
-    if (country) query.set("country", country);
-    void readApi<Explanation>(
+    void readApi<TrendReport>(
       apiFetch,
-      `${apiBaseUrl}/market/batches/${batch.batch_id}/skills/${encodeURIComponent(skillId)}/explanation?${query}`,
+      `${apiBaseUrl}/market/batches/${batch.batch_id}/trends?`,
     )
       .then((result) => {
-        if (active) setExplanation(result);
+        if (active) setAllReport(result);
       })
-      .catch((cause: Error) => {
-        if (active) setExplanationError(cause.message);
+      .catch(() => {
+        if (active) setAllReport(null);
       });
     return () => {
       active = false;
     };
-  }, [apiFetch, batch, country, period, activeRole, skillId]);
+  }, [apiFetch, batch, page, activeRole]);
 
   const chosenPeriod = report?.periods.find((item) => item.period === period);
   const visibleSkills = useMemo(
@@ -791,6 +809,59 @@ function MarketExplorer({
     (skill) => skill.skill_id === skillId,
   );
   const activeSkill = selectedSkill ?? visibleSkills[0];
+  // The trends page always shows a skill, so its summary and excerpts load for it too.
+  const focusId = page === "trends" ? (activeSkill?.skill_id ?? null) : skillId;
+  useEffect(() => {
+    if (!batch || !focusId || !period) {
+      setEvidence(null);
+      return;
+    }
+    let active = true;
+    setEvidence(null);
+    setEvidenceError(null);
+    const query = new URLSearchParams({ period });
+    if (activeRole) query.set("role", activeRole);
+    if (country) query.set("country", country);
+    void readApi<{ items: Evidence[] }>(
+      apiFetch,
+      `${apiBaseUrl}/market/batches/${batch.batch_id}/skills/${encodeURIComponent(focusId)}/evidence?${query}`,
+    )
+      .then((result) => {
+        if (active) setEvidence(result.items);
+      })
+      .catch((cause: Error) => {
+        if (active) setEvidenceError(cause.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiFetch, batch, country, period, activeRole, focusId]);
+
+  useEffect(() => {
+    if (!batch || !focusId || !period) {
+      setExplanation(null);
+      return;
+    }
+    let active = true;
+    setExplanation(null);
+    setExplanationError(null);
+    const query = new URLSearchParams({ period });
+    if (activeRole) query.set("role", activeRole);
+    if (country) query.set("country", country);
+    void readApi<Explanation>(
+      apiFetch,
+      `${apiBaseUrl}/market/batches/${batch.batch_id}/skills/${encodeURIComponent(focusId)}/explanation?${query}`,
+    )
+      .then((result) => {
+        if (active) setExplanation(result);
+      })
+      .catch((cause: Error) => {
+        if (active) setExplanationError(cause.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiFetch, batch, country, period, activeRole, focusId]);
   const visibleMatches = useMemo(
     () =>
       visibleSkills.filter((skill) =>
@@ -837,9 +908,11 @@ function MarketExplorer({
         ),
     )
     .slice(0, 3);
+  // Names and search for known skills must not depend on the pathway filter.
+  const skillCatalog = (activeRole === null ? report : (allReport ?? report))?.skills ?? [];
   const knownMatches =
     knownSearch.trim().length >= 2
-      ? (report?.skills ?? [])
+      ? skillCatalog
           .filter(
             (skill) =>
               skill.name
@@ -851,7 +924,7 @@ function MarketExplorer({
           )
           .slice(0, 8)
       : [];
-  const namedKnownSkills = (report?.skills ?? []).filter((skill) =>
+  const namedKnownSkills = skillCatalog.filter((skill) =>
     preferences.known_skill_ids.includes(skill.skill_id),
   );
   function changeScope(next: RoleFamily | "all") {
@@ -878,7 +951,12 @@ function MarketExplorer({
             All available locations
           </NativeSelectOption>
           {facets?.countries
-            .filter((item) => item.known_geography)
+            .filter(
+              (item) =>
+                item.known_geography &&
+                (item.minimum_total_sample_met !== false ||
+                  item.country === country),
+            )
             .map((item) => (
               <NativeSelectOption key={item.country} value={item.country}>
                 {item.country} · {item.postings.toLocaleString()}{" "}
@@ -886,6 +964,9 @@ function MarketExplorer({
               </NativeSelectOption>
             ))}
         </NativeSelect>
+        <small className="career-control-note">
+          Only locations with at least 30 postings are listed.
+        </small>
       </div>
       {report && (
         <div className="career-control">
@@ -911,6 +992,10 @@ function MarketExplorer({
     </div>
   );
 
+  const scopeName =
+    scope === "all"
+      ? "digital tech"
+      : (pathways.find((item) => item.id === scope)?.name ?? "digital tech");
   const hasSession =
     preferences.role_family !== null || preferences.known_skill_ids.length > 0;
   const skillRows: UniverseSkill[] = useMemo(
@@ -975,7 +1060,7 @@ function MarketExplorer({
                 <strong>{item.title}</strong>
                 <span>
                   {item.company} · {item.country ?? "Location unknown"} ·{" "}
-                  {new Date(item.posted_at).toLocaleDateString()}
+                  {formatPostedDate(item.posted_at)}
                 </span>
               </div>
               <blockquote>{item.excerpt}</blockquote>
@@ -994,9 +1079,9 @@ function MarketExplorer({
       )}
     </>
   );
-  const explanationBlock = skillId ? (
+  const explanationBlock = focusId ? (
     <section className="career-explanation" aria-label="Plain-language summary">
-      <h3>In plain language</h3>
+      <h3>The short version</h3>
       {explanationError ? (
         <p className="career-explanation-note">
           A written summary is unavailable right now. The numbers on this page
@@ -1012,10 +1097,10 @@ function MarketExplorer({
             ))}
           </ul>
           <details>
-            <summary>How these sentences were checked</summary>
+            <summary>How we checked these numbers</summary>
             <p>
-              Each number was re-read from the trend report and compared with
-              the sentence before it was shown. {explanation.definition}.
+              Every number was re-read from the data and compared with its
+              sentence before it was shown. {explanation.definition}.
             </p>
             <ul>
               {explanation.caveats.map((caveat) => (
@@ -1039,10 +1124,10 @@ function MarketExplorer({
     page === "explore"
       ? "Choose an interest and, if you like, the skills you already know. Then explore the skills we currently track in job postings."
       : page === "landscape"
-        ? "A map of tracked skill mentions. Explore the available skills, then open one to inspect the numbers behind it."
+        ? "Each bubble is a skill. Bigger means it appears in more postings. Colour shows whether it rose or fell since last month. Select one for details."
         : page === "trends"
-          ? "Compare posting shares by month and check the original excerpts behind each skill."
-          : "Keep track of skills you know and see common mentions you might investigate next.";
+          ? "See how often a skill appears each month, with real postings behind the numbers."
+          : "Mark the skills you already have to see what is common in postings that you have not marked yet.";
 
   return (
     <div className="career-dashboard career-page" data-page={page}>
@@ -1308,8 +1393,8 @@ function MarketExplorer({
           </Empty>
         ) : (
           <>
-            {page !== "my-skills" && filters}
-            {page === "my-skills" && controls}
+            {filters}
+            <p className="career-points-note">{POINTS_NOTE}</p>
             {!chosenPeriod || chosenPeriod.total_postings === 0 ? (
               <Empty className="career-empty">
                 <EmptyHeader>
@@ -1459,20 +1544,22 @@ function MarketExplorer({
                             Close
                           </Button>
                         </div>
-                        <p>
-                          {formatShare(
-                            selectedSkill.periods.find(
-                              (item) => item.period === period,
-                            )?.share_pct ?? 0,
-                          )}{" "}
-                          of postings mention this skill ·{" "}
-                          {formatChange(
-                            selectedSkill.periods.find(
-                              (item) => item.period === period,
-                            )?.change_percentage_points ?? null,
-                          )}{" "}
-                          from the prior month.
-                        </p>
+                        {explanationError && (
+                          <p>
+                            {formatShare(
+                              selectedSkill.periods.find(
+                                (item) => item.period === period,
+                              )?.share_pct ?? 0,
+                            )}{" "}
+                            of postings mention this skill (
+                            {formatChangeVersusPrior(
+                              selectedSkill.periods.find(
+                                (item) => item.period === period,
+                              )?.change_percentage_points ?? null,
+                            )}
+                            ).
+                          </p>
+                        )}
                         <div className="career-selection-actions">
                           <Button
                             render={
@@ -1611,7 +1698,7 @@ function MarketExplorer({
                                     <small>
                                       {row.postings_mentioning_skill.toLocaleString()}{" "}
                                       of {row.total_postings.toLocaleString()}{" "}
-                                      posts ·{" "}
+                                      postings ·{" "}
                                       {formatChange(
                                         row.change_percentage_points,
                                       )}
@@ -1660,7 +1747,7 @@ function MarketExplorer({
                                 onSelectPeriod={setPeriod}
                               />
                             </section>
-                            {skillId && (
+                            {focusId && (
                               <section className="career-trend-section">
                                 {explanationBlock}
                               </section>
@@ -1670,19 +1757,12 @@ function MarketExplorer({
                                 <div>
                                   <h2>Source evidence</h2>
                                   <p>
-                                    Distinct posting excerpts from{" "}
-                                    {formatMonth(period)}. A mention is not
-                                    necessarily a required skill.
+                                    Real posting excerpts from{" "}
+                                    {formatMonth(period)}, one per posting.
                                   </p>
                                 </div>
                               </div>
-                              {skillId ? (
-                                evidenceList
-                              ) : (
-                                <p>
-                                  Select a skill to see its source excerpts.
-                                </p>
-                              )}
+                              {evidenceList}
                             </section>
                           </>
                         ) : (
@@ -1695,12 +1775,13 @@ function MarketExplorer({
                 {page === "my-skills" && (
                   <div className="career-my-skills-layout">
                     <section className="career-my-skills-card">
-                      <span className="career-eyebrow">Your declaration</span>
-                      <h2>{preferences.known_skill_ids.length} skills saved</h2>
-                      <p>
-                        Add only skills you can genuinely use. This is not an
-                        assessment.
-                      </p>
+                      <span className="career-eyebrow">Your skills</span>
+                      <h2>
+                        {preferences.known_skill_ids.length === 0
+                          ? "You haven't marked any skills yet"
+                          : `${preferences.known_skill_ids.length} ${preferences.known_skill_ids.length === 1 ? "skill" : "skills"} marked`}
+                      </h2>
+                      <p>Mark skills you can use today. Nothing is graded.</p>
                       <FieldGroup>
                         <Field>
                           <FieldLabel htmlFor="career-known-search">
@@ -1764,17 +1845,18 @@ function MarketExplorer({
                         </ul>
                       ) : (
                         <p className="career-known-note">
-                          No skills added yet. You can still use the landscape
-                          and trends pages.
+                          Nothing marked yet. Search above to add a skill.
                         </p>
                       )}
                     </section>
                     <aside className="career-next-skills">
-                      <span className="career-eyebrow">Explore next</span>
-                      <h2>Common mentions you have not saved</h2>
+                      <span className="career-eyebrow">Worth a look</span>
+                      <h2>
+                        Common in {scopeName} postings, not yet marked by you
+                      </h2>
                       <p>
-                        These are frequently mentioned skills, not career-fit
-                        predictions or learning prescriptions.
+                        Skills that appear often in these postings and that you
+                        have not marked.
                       </p>
                       {priorities.length ? (
                         <ol>
@@ -1788,10 +1870,9 @@ function MarketExplorer({
                                 <span>
                                   {row.share_pct === null
                                     ? "Pending"
-                                    : formatShare(row.share_pct)}{" "}
-                                  of postings ·{" "}
-                                  {row.postings_mentioning_skill.toLocaleString()}{" "}
-                                  mentions
+                                    : `In ${formatShare(row.share_pct)} of postings`}{" "}
+                                  ({row.postings_mentioning_skill.toLocaleString()}{" "}
+                                  of {row.total_postings.toLocaleString()})
                                 </span>
                                 <Link
                                   to={
@@ -1802,7 +1883,8 @@ function MarketExplorer({
                                     }).toString()
                                   }
                                 >
-                                  See evidence <ArrowRight aria-hidden="true" />
+                                  Read example postings{" "}
+                                  <ArrowRight aria-hidden="true" />
                                 </Link>
                               </li>
                             );
@@ -1819,9 +1901,10 @@ function MarketExplorer({
                   <div>
                     <strong>About these numbers</strong>
                     <p>
-                      Observed posting mentions are not a census of hiring or
-                      proof that a skill is required.{" "}
-                      {report.percentage_definition}.
+                      A &ldquo;mention&rdquo; means a skill&rsquo;s name appears in a
+                      posting&rsquo;s description. It does not show that the employer
+                      requires it, and the counts describe this dataset only, not
+                      all jobs. {report.percentage_definition}.
                     </p>
                     <details>
                       <summary>Source and limitations</summary>

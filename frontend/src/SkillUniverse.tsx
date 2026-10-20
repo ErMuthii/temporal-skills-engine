@@ -35,6 +35,12 @@ function changeAtDisplayPrecision(value: number | null): number | null {
   return rounded === 0 ? 0 : rounded;
 }
 
+function changeWords(value: number): string {
+  const rounded = changeAtDisplayPrecision(value);
+  if (rounded === 0 || rounded === null) return "unchanged";
+  return `${rounded > 0 ? "up" : "down"} ${Math.abs(rounded).toFixed(1)} percentage points`;
+}
+
 function bubbleTone(skill: UniverseSkill, mode: BubbleColor): string {
   if (mode === "share") {
     if (skill.share >= 30) return "high";
@@ -294,7 +300,7 @@ export default function SkillUniverse({
               transform={`translate(${node.x ?? width / 2}, ${node.y ?? height / 2})`}
               role="button"
               tabIndex={0}
-              aria-label={`${node.name}: ${node.share.toFixed(1)}% of ${node.total.toLocaleString()} postings, ${node.postings.toLocaleString()} postings mentioning it; ${node.change === null ? "no prior comparison" : `${node.change > 0 ? "+" : ""}${node.change.toFixed(1)} percentage points versus previous month`}`}
+              aria-label={`${node.name}: ${node.share.toFixed(1)}% of ${node.total.toLocaleString()} postings, ${node.postings.toLocaleString()} postings mentioning it; ${node.change === null ? "no prior comparison" : `${changeWords(node.change)} versus the previous month`}`}
               onClick={() => onSelect(node.id)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
@@ -354,7 +360,7 @@ export default function SkillUniverse({
           <small>
             {hovered.skill.change === null
               ? "No comparable prior month"
-              : `${hovered.skill.change > 0 ? "+" : ""}${hovered.skill.change.toFixed(1)} percentage points vs prior month`}
+              : `${changeWords(hovered.skill.change)} vs prior month`}
           </small>
         </div>
       )}

@@ -53,7 +53,8 @@ def test_rising_skill_gets_validated_sentences_with_exact_numbers():
     assert text[0] == "In September 2026, Python was mentioned in 55 of 100 tech postings (55.00%)."
     assert text[1] == ("That is up 11.00 percentage points from August 2026 (44.00%), "
                        "a relative increase of 25.0%.")
-    assert "ranged from 40.00% to 55.00%" in text[2] and "up by 15.00 percentage points" in text[2]
+    assert "ranged from 40.00% to 55.00%" in text[2]
+    assert "moving up 15.00 percentage points overall" in text[2]
     assert "ranks 1 of the 2 tracked skills mentioned in September 2026" in text[3]
     assert explanation["caveats"] and "does not show that the employer requires" in \
         explanation["caveats"][0]
@@ -205,3 +206,14 @@ def test_explanation_endpoint_withholds_text_that_fails_validation(client, monke
     response = client.get("/api/v1/market/batches/b1/skills/skill:python/explanation")
     assert response.status_code == 500
     assert "withheld" in response.json()["detail"] and "sentences" not in response.json()
+
+
+def test_the_processed_count_is_mentioned_only_when_extraction_is_incomplete():
+    skills = {"skill:go": {p: 5 for p in PERIODS}}
+    complete = " ".join(_texts(explain_skill(_report(FULL, FULL, skills), "skill:go")))
+    assert "processed" not in complete
+    partial_processed = {**FULL, "2026-09": 60}
+    partial = _texts(explain_skill(_report(FULL, partial_processed, skills), "skill:go", "2026-08"))
+    assert partial[-1] == (
+        "Extraction is still running for this view: 360 of 400 postings have been processed."
+    )

@@ -6,9 +6,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
-import { CareerDashboard } from "../CareerApp";
+import { CareerDashboard, SharedFiltersProvider } from "../CareerApp";
 
 const report = {
   batch_id: "batch-1",
@@ -79,6 +79,7 @@ function mockApi(
     role_family: null as string | null,
     known_skill_ids: [] as string[],
   },
+  options: { roleReport?: unknown } = {},
 ) {
   let preferences = initial;
   const fetcher = vi.fn(
@@ -112,12 +113,29 @@ function mockApi(
           ok: true,
           json: async () => ({
             countries: [
-              { country: "United States", postings: 40, known_geography: true },
+              {
+                country: "United States",
+                postings: 40,
+                known_geography: true,
+                minimum_total_sample_met: true,
+              },
+              {
+                country: "Kenya",
+                postings: 18,
+                known_geography: true,
+                minimum_total_sample_met: false,
+              },
             ],
           }),
         };
       if (url.includes("/trends?"))
-        return { ok: true, json: async () => report };
+        return {
+          ok: true,
+          json: async () =>
+            options.roleReport && url.includes("role=")
+              ? options.roleReport
+              : report,
+        };
       if (url.includes("/skills/python/explanation?"))
         return {
           ok: true,
@@ -281,7 +299,7 @@ test("trends page keeps monthly chart and source evidence together", async () =>
   ).toBeInTheDocument();
   expect(await screen.findByText("Experience with Python")).toBeInTheDocument();
   fireEvent.click(
-    screen.getByRole("button", { name: /Aug.*20%.*8 of 40 posts/i }),
+    screen.getByRole("button", { name: /Aug.*20%.*8 of 40 postings/i }),
   );
   expect(screen.getByRole("combobox", { name: "Period" })).toHaveValue(
     "2026-08",
@@ -298,8 +316,8 @@ test("selecting a skill shows a plain-language summary in landscape and trends",
   expect(
     await screen.findByText(/In September 2026, Python was mentioned in 12 of 40/),
   ).toBeInTheDocument();
-  expect(screen.getByText("In plain language")).toBeInTheDocument();
-  expect(screen.getByText("How these sentences were checked")).toBeInTheDocument();
+  expect(screen.getByText("The short version")).toBeInTheDocument();
+  expect(screen.getByText("How we checked these numbers")).toBeInTheDocument();
   view.unmount();
 
   renderPages("/trends?skill=python");
@@ -362,4 +380,94 @@ test("a failed profile request remains an error with a retry", async () => {
   expect(
     await screen.findByRole("heading", { name: "Find your starting point" }),
   ).toBeInTheDocument();
+});
+
+
+test("trends shows the summary and excerpts for the skill on screen without a click", async () => {
+  mockApi();
+  renderPages("/trends");
+  expect(
+    await screen.findByText(/In September 2026, Python was mentioned in 12 of 40/),
+  ).toBeInTheDocument();
+  expect(await screen.findByText("Experience with Python")).toBeInTheDocument();
+  expect(
+    screen.queryByText("Select a skill to see its source excerpts."),
+  ).not.toBeInTheDocument();
+});
+
+test("the location list leaves out places too small to analyse and says so", async () => {
+  mockApi();
+  renderPages("/landscape");
+  const select = await screen.findByRole("combobox", { name: "Geography" });
+  expect(
+    within(select).getByRole("option", { name: /United States/ }),
+  ).toBeInTheDocument();
+  expect(within(select).queryByRole("option", { name: /Kenya/ })).toBeNull();
+  expect(
+    screen.getByText("Only locations with at least 30 postings are listed."),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Changes are in percentage points versus the previous month."),
+  ).toBeInTheDocument();
+});
+
+test("my skills follows the chosen pathway but keeps marked skills from other pathways", async () => {
+  const onlyReact = {
+    ...report,
+    skills: report.skills.filter((skill) => skill.skill_id === "react"),
+  };
+  const fetcher = mockApi(
+    { role_family: "data_ai", known_skill_ids: ["python"] },
+    { roleReport: onlyReact },
+  );
+  renderPages("/my-skills");
+  expect(
+    await screen.findByRole("heading", {
+      name: "Common in Data & AI postings, not yet marked by you",
+    }),
+  ).toBeInTheDocument();
+  expect(
+    fetcher.mock.calls.some(([url]) => String(url).includes("/trends?role=data_ai")),
+  ).toBe(true);
+  // Python is outside the pathway report but is still the user's own marked skill.
+  expect(
+    await screen.findByRole("button", { name: "Remove Python from my skills" }),
+  ).toBeInTheDocument();
+  expect(screen.getByText("In 15% of postings", { exact: false })).toBeInTheDocument();
+  expect(screen.getByText("Read example postings", { exact: false })).toBeInTheDocument();
+});
+
+test("interest, location and period carry across pages instead of resetting", async () => {
+  mockApi();
+  render(
+    <MemoryRouter initialEntries={["/landscape"]}>
+      <SharedFiltersProvider>
+        <nav>
+          <Link to="/trends">Go to trends</Link>
+        </nav>
+        <Routes>
+          <Route
+            path="/landscape"
+            element={<CareerDashboard page="landscape" />}
+          />
+          <Route path="/trends" element={<CareerDashboard page="trends" />} />
+        </Routes>
+      </SharedFiltersProvider>
+    </MemoryRouter>,
+  );
+  const interest = await screen.findByRole("combobox", { name: "Interest" });
+  fireEvent.change(interest, { target: { value: "cybersecurity" } });
+  fireEvent.change(await screen.findByRole("combobox", { name: "Period" }), {
+    target: { value: "2026-08" },
+  });
+  fireEvent.click(screen.getByRole("link", { name: "Go to trends" }));
+  expect(
+    await screen.findByRole("heading", { name: "Trends & evidence" }),
+  ).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", { name: "Interest" })).toHaveValue(
+      "cybersecurity",
+    ),
+  );
+  expect(screen.getByRole("combobox", { name: "Period" })).toHaveValue("2026-08");
 });
