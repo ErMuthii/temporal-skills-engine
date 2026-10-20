@@ -150,8 +150,11 @@ def test_only_skills_that_are_named_count_and_case_does_not_matter():
 
 def test_topic_lines_keep_short_statements_and_drop_noise():
     lines = topic_lines(
-        "- Variables, control flow and functions\nok\n* Debugging. Testing small programs")
+        "CS1 Course title line\n- Variables, control flow and functions\nok\n"
+        "* Debugging. Testing small programs\nCloud concepts: virtual machines and elasticity")
     assert "Variables, control flow and functions" in lines and "ok" not in lines
+    assert "CS1 Course title line" not in lines  # a heading is not a topic taught
+    assert "Cloud concepts: virtual machines and elasticity" in lines  # colons do not split
     assert "Testing small programs" in lines and "Debugging." not in lines  # under 15 characters
 
 
@@ -289,3 +292,17 @@ def test_reports_are_stored_with_their_explanation_and_a_latest_pointer(tmp_path
     assert stored["explanation"]["validated"] is True and stored["gap_id"] == gap["gap_id"]
     assert json.loads((tmp_path / "latest.json").read_text()) == {"gap_id": gap["gap_id"]}
     assert path.parent.name == gap["gap_id"]
+
+
+def test_a_course_title_never_makes_a_skill_look_covered():
+    titled = _course("docker", "Docker Fundamentals\nSummary of assessment and attendance rules.")
+    gap = build_gap_report(
+        _market(), [*COURSES, titled], VOCABULARY, PROGRAMME, encoder=KeywordEncoder(),
+        semantic_threshold=0.9)
+    # The title names Docker, so it is covered by name; but a title alone is not a related topic.
+    assert next(i for i in gap["skills"] if i["name"] == "Docker")["status"] == "covered"
+    untitled = _course("misc", "Delivery Practice\nSummary of assessment and attendance rules.")
+    gap = build_gap_report(
+        _market(), [*COURSES, untitled], VOCABULARY, PROGRAMME, encoder=KeywordEncoder(),
+        semantic_threshold=0.9)
+    assert next(i for i in gap["skills"] if i["name"] == "Docker")["status"] == "gap"

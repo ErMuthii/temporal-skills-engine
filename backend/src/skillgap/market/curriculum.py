@@ -159,10 +159,11 @@ class SentenceEncoder:
 
 
 def topic_lines(text: str) -> list[str]:
-    """Short topic statements from an outline: bullets, headings and sentences."""
+    """Short topic statements from an outline: bullets and sentences (not the title line)."""
     lines: list[str] = []
-    for raw in text.splitlines():
-        for piece in re.split(r"(?<=[.;:])\s+", raw.strip(" \t-*#•")):
+    body = text.split("\n", 1)[1] if "\n" in text.strip() else ""
+    for raw in body.splitlines():
+        for piece in re.split(r"(?<=[.;])\s+", raw.strip(" \t-*#•")):
             piece = piece.strip(" \t-*#•")
             if 15 <= len(piece) <= 240:
                 lines.append(piece)
