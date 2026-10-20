@@ -51,7 +51,7 @@ GROQ_DAILY_TOKEN_BUDGET = 180_000  # stay under the 200k free allowance; 0 disab
 GROQ_ASSUMED_DAILY_CAP = 200_000
 LONG_WAIT_SECONDS = 90.0  # a longer Retry-After means a daily cap, not a per-minute one
 # Rough visible+reasoning output tokens per posting, used only for the dry-run estimate.
-OUTPUT_TOKEN_GUESS = {"anthropic": 450, "groq": 700}
+OUTPUT_TOKEN_GUESS = {"anthropic": 450, "groq": 450}  # groq measured ~420 in a pilot
 MAX_SURFACE_CHARS = 60
 # USD per million (input, output) tokens, cached 2026-10-06; used only for the dry-run estimate.
 PRICES_PER_MILLION: dict[str, tuple[float, float]] = {
@@ -104,8 +104,12 @@ CI/CD, TDD, penetration testing). Use the smallest span that names the skill: "R
 one skill, and "experience with Python" names "Python".
 Do not include: soft skills; broad fields or pathways used only as labels (software engineering, \
 data science, cybersecurity, machine learning used generically); job titles; employer names; \
-compliance notices or recruiting platforms (for example E-Verify, iCIMS); or anything you would \
-have to infer. A bare "AWS" is just "AWS" - never add services the text does not name.
+regulations, standards, certifications and compliance frameworks (for example ISO 27001, SOC 2, \
+PCI-DSS, HIPAA, 21 CFR Part 820, AZ-900); generic concepts that are not a named tool or method \
+(for example encryption, access control, monitoring, detection); compliance notices or \
+recruiting platforms (for example E-Verify, iCIMS); or anything you would have to infer. \
+Methodologies that name a way of working (for example Agile, Scrum, TDD, CI/CD) do count. \
+A bare "AWS" is just "AWS" - never add services the text does not name.
 If the role is not_digital_tech, or the posting names no technical skill, return an empty list. \
 Give each mention a category."""
 
@@ -285,7 +289,9 @@ def groq_completer(
                 response = request_fn(payload, api_key)
                 break
             except GroqHTTPFailure as error:
-                if error.status in (400, 401, 403, 404):
+                # A 400 is usually one posting's structured output failing validation, so it
+                # fails that posting only; a systematic one trips the failure limit.
+                if error.status in (401, 403, 404):
                     raise FatalLabelError(
                         f"Groq HTTP {error.status} ({error.code or 'no code'})"
                     ) from error

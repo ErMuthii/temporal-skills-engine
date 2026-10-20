@@ -24,6 +24,20 @@ For each sampled posting the model returns:
   `R` not inside `R&D`). Matching is case-sensitive and longer spans win overlaps. Surfaces the
   model misquotes are kept in `unlocated_surfaces`, which measures its hallucination rate.
 
+## Scope decisions built into the prompt
+
+These follow `docs/skill-scope-and-onet-staging.md` and the project goal ("tools, skills,
+methodologies"). They are policy choices, so change `SYSTEM_PROMPT` deliberately: it is hashed into
+the plan, so a new prompt starts a new plan.
+
+- **In scope:** named languages, frameworks, libraries, databases, cloud services, developer and
+  delivery tools, operating systems, and named methods or ways of working (CI/CD, TDD, Agile).
+- **Out of scope:** soft skills, broad fields, job titles, employers, and **regulations, standards,
+  certifications and compliance frameworks** (ISO 27001, SOC 2, PCI-DSS, 21 CFR Part 820, AZ-900),
+  plus generic concepts that are not a named tool or method (encryption, access control).
+- A first pilot with a looser prompt labelled those standards and concepts as skills, which is
+  why the exclusion is explicit. Re-check this on a sample after any prompt change.
+
 ## Providers
 
 | Provider | Default model | Cost | Notes |
@@ -39,13 +53,13 @@ A dry run reads local data, sends nothing and prints the plan, strata and a roug
 make silver-label COUNT=300 DEV_SAMPLE_DIRS="/abs/path/to/dev-sample"
 ```
 
-Add `SEND=1` to transmit posting titles and descriptions to Groq. A posting costs roughly 2,500
-tokens (instructions + text + reasoning + answer), so a 200,000-token daily allowance covers about
-70 postings. Each session stops by itself once it has spent `TOKEN_BUDGET` tokens (default
+Add `SEND=1` to transmit posting titles and descriptions to Groq. A pilot measured about 2,000
+tokens per posting (instructions + text + reasoning + answer), so a 200,000-token daily allowance
+covers roughly 90 postings. Each session stops by itself once it has spent `TOKEN_BUDGET` tokens (default
 180,000) and the same command resumes the same plan tomorrow:
 
 ```sh
-make silver-label COUNT=300 SEND=1 DEV_SAMPLE_DIRS="..."              # day 1, ~70 postings
+make silver-label COUNT=300 SEND=1 DEV_SAMPLE_DIRS="..."              # day 1, ~90 postings
 make silver-label COUNT=300 SEND=1 DEV_SAMPLE_DIRS="..."              # day 2, continues
 make silver-label COUNT=300 SEND=1 TOKEN_BUDGET=30000 DEV_SAMPLE_DIRS="..."  # small first session
 ```

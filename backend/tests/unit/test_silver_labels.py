@@ -429,6 +429,9 @@ def test_groq_completer_classifies_errors_and_truncation():
 
     with pytest.raises(FatalLabelError):
         failing(401)("s", "u")
+    with pytest.raises(LabelFailure) as bad_request:
+        failing(400)("s", "u")  # one posting's invalid structured output must not end the run
+    assert bad_request.value.kind == "api_error"
     with pytest.raises(LabelFailure) as error:
         failing(500)("s", "u")  # retried twice, then recorded for that posting only
     assert error.value.kind == "api_error"
