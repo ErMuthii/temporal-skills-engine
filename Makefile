@@ -10,7 +10,7 @@ PNPM := pnpm
 	training-sample build-training-dataset train-skill-suggest dataset-refresh-audit boundary-evaluate \
 	boundary-benchmark install-role-model role-pilot-score role-pilot-evaluate role-corpus-preview \
 	onet-stage skill-test-sample skill-test-export candidate-discover candidate-triage candidate-promote \
-	silver-label extractor-data extractor-train extractor-eval
+	silver-label extractor-data extractor-train extractor-eval silver-chat-export silver-chat-import
 
 help:
 	@echo "Temporal Skills Engine development commands"
@@ -71,6 +71,8 @@ help:
 	@echo "  make candidate-triage Dry-run name-only Groq vocabulary triage; SEND=1 sends names only"
 	@echo "  make candidate-promote Build a new immutable taxonomy from saved admin decisions"
 	@echo "  make silver-label    Dry-run silver labelling for TRAINING data (PROVIDER=groq|anthropic); SEND=1 sends text"
+	@echo "  make silver-chat-export Write pasteable batches of unlabelled postings (RUN_DIR; PER_BATCH, LIMIT, AGAIN=1)"
+	@echo "  make silver-chat-import Validate saved chat replies and store the labels (RUN_DIR, MODEL_NAME)"
 	@echo "  make extractor-data  Build GLiNER training windows from silver runs (SILVER_RUNS, DEV_SAMPLE_DIRS)"
 	@echo "  make extractor-train Fine-tune GLiNER on a built dataset (DATASET_DIR, OUTPUT_DIR; use a GPU)"
 	@echo "  make extractor-eval  Score extractors on human gold labels (SAMPLE_DIR; DICTIONARY=1, MODELS='name=path')"
@@ -135,6 +137,18 @@ silver-label:
 		$(if $(MODEL),--model "$(MODEL)",) $(if $(WORKERS),--workers "$(WORKERS)",) \
 		$(if $(TOKEN_BUDGET),--token-budget "$(TOKEN_BUDGET)",) \
 		$(if $(EFFORT),--effort "$(EFFORT)",) $(if $(SEND),--send,)
+
+silver-chat-export:
+	@test -n "$(RUN_DIR)" || (echo "Set RUN_DIR=data/processed/silver_labels/<plan-id>" >&2; exit 2)
+	cd backend && $(UV) run python -m skillgap.market.silver_chat export \
+		--corpus "$(abspath $(SILVER_CORPUS_DIR))" --run-dir "$(abspath $(RUN_DIR))" \
+		--per-batch "$(or $(PER_BATCH),4)" $(if $(LIMIT),--limit "$(LIMIT)",) $(if $(AGAIN),--again,)
+
+silver-chat-import:
+	@test -n "$(RUN_DIR)" && test -n "$(MODEL_NAME)" || (echo "Set RUN_DIR and MODEL_NAME=\"ChatGPT\"" >&2; exit 2)
+	cd backend && $(UV) run python -m skillgap.market.silver_chat import \
+		--corpus "$(abspath $(SILVER_CORPUS_DIR))" --run-dir "$(abspath $(RUN_DIR))" \
+		--model-name "$(MODEL_NAME)"
 
 extractor-data:
 	@test -n "$(SILVER_RUNS)" || (echo "Set SILVER_RUNS=\"/abs/run-one /abs/run-two\"" >&2; exit 2)

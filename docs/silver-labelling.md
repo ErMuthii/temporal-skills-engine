@@ -82,6 +82,48 @@ make silver-label PROVIDER=anthropic COUNT=2000 MODEL=claude-haiku-5-5 SEND=1 DE
 The dry run prints an estimated cost for each model. It excludes thinking tokens, so real cost is
 higher; run a small pilot first.
 
+## Labelling by hand in a chat assistant
+
+When the API allowance is used up, any chat assistant can do the same job. The export command
+writes ready-to-paste batches of postings that still have no label; the import command checks
+the replies and stores them in the same plan.
+
+```sh
+RUN=data/processed/silver_labels/<plan-id>        # the folder printed by make silver-label
+make silver-chat-export RUN_DIR=$RUN LIMIT=12     # 12 postings = 3 batches (default 4 each)
+```
+
+1. Open a **new chat** with the assistant. Paste the whole of `$RUN/chat/batch-001.md` as one
+   message. It contains the instructions, the reply format and four postings.
+2. The assistant should reply with a single JSON block. Copy the whole reply and save it as
+   `$RUN/chat/batch-001.response.txt` (the name must match the batch). Extra chatter around the
+   JSON is fine.
+3. Repeat for each batch. Start a new chat every 3–4 batches: long chats drift from the
+   instructions.
+4. Import what you have, as often as you like:
+
+```sh
+make silver-chat-import RUN_DIR=$RUN MODEL_NAME="ChatGPT"
+```
+
+The import prints how many labels it stored and a list of problems (unreadable reply, a posting
+missing from the reply, an unknown id). Fix a problem by pasting that batch again, or export again
+with `AGAIN=1` to get fresh batches for only the postings that are still unlabelled. Importing
+twice is safe.
+
+Things to know:
+
+- **Spans are still located by the script.** The chat only names skills; offsets come from the
+  exact text, so a misquoted skill is logged as unlocated instead of guessed.
+- **Provenance is recorded.** Each label carries `provider: chat_manual` and the `MODEL_NAME`
+  you give, and the final manifest counts labels by source. Use one consistent name per assistant.
+- **Mixed sources are fine for training, but note them.** A weaker assistant gives weaker labels;
+  spot-check a sample against your gold labels before trusting them.
+- **Privacy.** The posting text goes to that provider. The postings are public data, but check the
+  provider's data-use settings and the OpenJobData terms before pasting.
+- **Finishing.** When nothing remains, rerun the normal `make silver-label ... SEND=1` command
+  once. It finds nothing to send and writes the final manifest.
+
 ## Failures and resuming
 
 Failures (refusals, invalid output, API errors) are written to `failures.jsonl` and are never

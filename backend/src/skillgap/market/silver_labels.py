@@ -502,6 +502,22 @@ def label_posting(
         raise LabelFailure(
             "invalid_output", type(error).__name__, reply.request_id, spent
         ) from error
+    return build_label_row(
+        posting, parsed, provider=provider, model=model,
+        request_id=reply.request_id, usage=reply.usage,
+    )
+
+
+def build_label_row(
+    posting: PostingRecord,
+    parsed: LabelOut,
+    *,
+    provider: str,
+    model: str,
+    request_id: str | None,
+    usage: dict[str, int],
+) -> dict[str, Any]:
+    """One stored label; spans are located here, never taken from the model."""
     mentions, unlocated = locate_mentions(posting.description_text, parsed.mentions)
     if parsed.role_category == "not_digital_tech":
         mentions, unlocated = [], []
@@ -522,8 +538,8 @@ def label_posting(
         "unlocated_surfaces": unlocated,
         "provider": provider,
         "model": model,
-        "request_id": reply.request_id,
-        "usage": reply.usage,
+        "request_id": request_id,
+        "usage": usage,
     }
 
 
@@ -826,6 +842,7 @@ def run_silver_labelling(
         "located_mentions": mention_total,
         "unlocated_surfaces": unlocated_total,
         "usage": dict(usage),
+        "label_sources": dict(Counter(f"{row['provider']}:{row['model']}" for row in rows)),
         "limitations": [
             "Silver labels are unverified model output and may contain systematic errors.",
             "Use for training only. Never score a model against these labels.",
