@@ -1752,3 +1752,28 @@ body:has(.career-shell), body:has(.career-auth-screen) { background: #f5f7fb; }
 @media (min-width: 621px) {
   .career-page-filters, .career-page-filters .career-controls { align-items: flex-start; }
 }
+
+/* ---- Curriculum gap (admin preview) ------------------------------------------------- */
+.career-gap-scope { margin: 0; color: #3f5069; font-size: 0.92rem; }
+.career-gap-coverage { display: grid; gap: 0.75rem; padding: 1.25rem 1.4rem; border: 1px solid #dce5f0; border-radius: 16px; background: #fff; }
+.career-gap-coverage h2 { margin: 0; font-size: 1.15rem; }
+.career-gap-bar { display: flex; height: 14px; overflow: hidden; border-radius: 7px; background: #e6edf6; }
+.career-gap-bar span { min-width: 0; }
+.career-gap-bar [data-kind="covered"] { background: #245ad1; }
+.career-gap-bar [data-kind="related"] { background: #8fb0ea; }
+.career-gap-bar [data-kind="gap"] { background: #cbd5e3; }
+.career-gap-coverage dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem 1.5rem; margin: 0; }
+.career-gap-coverage dt { color: #5b6b81; font-size: 0.82rem; }
+.career-gap-coverage dd { margin: 0.1rem 0 0; font-size: 1.05rem; font-weight: 650; color: #172438; }
+.career-gap-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
+.career-gap-columns h2, .career-gap h2 { font-size: 1.15rem; margin: 0 0 0.5rem; }
+.career-gap-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.career-gap-list li { display: grid; gap: 0.1rem; padding: 0.6rem 0; border-top: 1px solid #e6edf6; }
+.career-gap-list li span { color: #3f5069; font-size: 0.88rem; }
+.career-gap-list li small { color: #5b6b81; font-size: 0.8rem; }
+.career-gap-list li em { color: #5b6b81; font-size: 0.82rem; font-style: normal; overflow-wrap: anywhere; }
+.career-gap-courses summary { min-height: 32px; cursor: pointer; font-weight: 600; color: #2e4f86; }
+.career-gap-courses ul { display: grid; gap: 0.5rem; margin: 0.5rem 0 0; padding: 0; list-style: none; }
+.career-gap-courses li { display: grid; gap: 0.1rem; }
+.career-gap-courses li span { color: #3f5069; font-size: 0.88rem; }
+@media (max-width: 900px) { .career-gap-columns { grid-template-columns: 1fr; } }

@@ -20,6 +20,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
+import CurriculumGap from "./CurriculumGap";
 import {
   AdminGate,
   CareerDashboard,
@@ -120,6 +121,11 @@ const applicationRoutes = [
           { path: "landscape", element: <CareerDashboard page="landscape" /> },
           { path: "trends", element: <CareerDashboard page="trends" /> },
           { path: "my-skills", element: <CareerDashboard page="my-skills" /> },
+          {
+            path: "curriculum",
+            element: <AdminGate />,
+            children: [{ index: true, element: <CurriculumGap /> }],
+          },
         ],
       },
       {

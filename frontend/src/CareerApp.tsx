@@ -443,6 +443,7 @@ export function CareerLayout() {
           <Link to="/?restart=1" className="career-restart-link">
             Reset my choices
           </Link>
+          {isAdmin && <NavLink to="/curriculum">Curriculum gap</NavLink>}
           {isAdmin && <Link to="/admin">Admin workbench</Link>}
         </nav>
         <div className="career-account">

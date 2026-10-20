@@ -67,3 +67,26 @@ test("choosing a destination closes the menu", () => {
     "false",
   );
 });
+
+test("only administrators see the curriculum link", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ ok: true, json: async () => ({ is_admin: true }) })),
+  );
+  render(
+    <MemoryRouter initialEntries={["/"]}>
+      <Routes>
+        <Route element={<CareerLayout />}>
+          <Route index element={<p>Home</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  expect(await screen.findByRole("link", { name: "Curriculum gap" })).toHaveAttribute(
+    "href",
+    "/curriculum",
+  );
+  cleanup();
+  renderLayout();
+  expect(screen.queryByRole("link", { name: "Curriculum gap" })).not.toBeInTheDocument();
+});
