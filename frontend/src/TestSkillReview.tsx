@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { WorkspaceEmpty, WorkspaceLoading, WorkspaceNotice } from "./components/WorkspaceFeedback";
@@ -14,7 +14,7 @@ type Item = {
   posting_key: string; title: string; posted_at: string; description_text: string;
   source_text_sha256: string; label: Label | null;
 };
-type Status = { sample_id: string; total: number; labelled: number; pending: number };
+type Status = { sample_id: string | null; total: number; labelled: number; pending: number };
 type Skill = { id: string; name: string; aliases: string[] };
 type Reviewed = { posting_key: string; title: string; technical_role: boolean; mention_count: number };
 type Selection = { start_char: number; end_char: number; text: string };
@@ -40,9 +40,12 @@ function markedText(text: string, mentions: Mention[]) {
   return output;
 }
 
-export default function TestSkillReview({ apiBaseUrl }: { apiBaseUrl: string }) {
+export default function TestSkillReview({ apiBaseUrl, mode = "test" }: {
+  apiBaseUrl: string; mode?: "test" | "development";
+}) {
   const apiFetch = useApiFetch();
-  const endpoint = `${apiBaseUrl}/skill-test-review`;
+  const development = mode === "development";
+  const endpoint = `${apiBaseUrl}/skill-${development ? "development" : "test"}-review`;
   const sourceRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [item, setItem] = useState<Item | null>(null);
@@ -55,6 +58,8 @@ export default function TestSkillReview({ apiBaseUrl }: { apiBaseUrl: string }) 
   const [selectedSkill, setSelectedSkill] = useState("");
   const [skillQuery, setSkillQuery] = useState("");
   const [checked, setChecked] = useState(false);
+  const [manifestFile, setManifestFile] = useState<File | null>(null);
+  const [sampleFile, setSampleFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -79,17 +84,23 @@ export default function TestSkillReview({ apiBaseUrl }: { apiBaseUrl: string }) 
   }, []);
 
   const refresh = useCallback(async (showNext = true) => {
-    const [progress, next, history, taxonomy] = await Promise.all([
-      readApi<Status>(apiFetch, `${endpoint}/status`),
+    const progress = await readApi<Status>(apiFetch, `${endpoint}/status`);
+    setStatus(progress);
+    if (development && !progress.sample_id) {
+      setReviewed([]);
+      setSkills([]);
+      if (showNext) showItem(null);
+      return;
+    }
+    const [next, history, taxonomy] = await Promise.all([
       readApi<Item | null>(apiFetch, `${endpoint}/next`),
       readApi<Reviewed[]>(apiFetch, `${endpoint}/reviewed`),
       readApi<Skill[]>(apiFetch, `${endpoint}/skills`),
     ]);
-    setStatus(progress);
     setReviewed(history);
     setSkills(taxonomy);
     if (showNext) showItem(next);
-  }, [apiFetch, endpoint, showItem]);
+  }, [apiFetch, development, endpoint, showItem]);
 
   useEffect(() => {
     let active = true;
@@ -212,25 +223,61 @@ export default function TestSkillReview({ apiBaseUrl }: { apiBaseUrl: string }) 
       const url = URL.createObjectURL(await response.blob());
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `skill-test-human-reviews-${status?.sample_id ?? "sample"}.jsonl`;
+      anchor.download = `skill-${development ? "development" : "test"}-human-reviews-${status?.sample_id ?? "sample"}.jsonl`;
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (cause) { setError((cause as Error).message); }
   }
 
+  async function importDevelopmentSample() {
+    if (!development || !manifestFile || !sampleFile || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const manifest = JSON.parse(await manifestFile.text()) as Record<string, unknown>;
+      const sample_text = await sampleFile.text();
+      await readApi<Status>(apiFetch, `${endpoint}/sample`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ manifest, sample_text }),
+      });
+      await refresh();
+      setNotice("The original development sample is ready for review.");
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally { setBusy(false); }
+  }
+
   return <section className="review test-skill-review" aria-labelledby="test-skill-heading">
     <header className="review__header">
       <div>
-        <Badge variant="secondary">Global corpus · independent test</Badge>
-        <h1 id="test-skill-heading">Blind skill review</h1>
-        <p>Read each posting, decide whether it is a digital tech role, then select every explicit technical skill mention. Extractor predictions are hidden.</p>
+        <Badge variant="secondary">Global corpus · {development ? "development sample" : "independent test"}</Badge>
+        <h1 id="test-skill-heading">{development ? "Skill extraction development review" : "Blind skill review"}</h1>
+        <p>Read each posting, decide whether it is a digital tech role, then select every explicit technical skill mention. Extractor predictions are hidden while you label.</p>
       </div>
-      {status && <div className="review__progress"><strong>{status.labelled} / {status.total}</strong><span>reviewed</span></div>}
+      {status?.sample_id && <div className="review__progress"><strong>{status.labelled} / {status.total}</strong><span>reviewed</span></div>}
     </header>
     {error && <WorkspaceNotice error>{error}</WorkspaceNotice>}
     {notice && <WorkspaceNotice>{notice}</WorkspaceNotice>}
-    {loading ? <WorkspaceLoading>Loading frozen test sample…</WorkspaceLoading> : !status ? (
-      <WorkspaceEmpty title="Test sample unavailable">The private frozen sample and pinned taxonomy must be present on the review server.</WorkspaceEmpty>
+    {loading ? <WorkspaceLoading>Loading frozen skill sample…</WorkspaceLoading> : !status ? (
+      <WorkspaceEmpty title="Sample unavailable">The private sample and pinned taxonomy must be present on the review server.</WorkspaceEmpty>
+    ) : development && !status.sample_id ? (
+      <div className="eligibility-review__import">
+        <WorkspaceEmpty title="Import the original 48-posting development sample">
+          Download manifest.json and sample.jsonl from the private OpenJobData evaluations folder in Drive.
+          This page accepts only sample 03a5c5e614… and stores its labels separately from the 200-posting test.
+        </WorkspaceEmpty>
+        <FieldGroup>
+          <Field><FieldLabel htmlFor="development-manifest">Development manifest</FieldLabel>
+            <Input id="development-manifest" type="file" accept=".json,application/json"
+              onChange={(event) => setManifestFile(event.target.files?.[0] ?? null)} /></Field>
+          <Field><FieldLabel htmlFor="development-sample">Development sample rows</FieldLabel>
+            <Input id="development-sample" type="file" accept=".jsonl,.txt"
+              onChange={(event) => setSampleFile(event.target.files?.[0] ?? null)} /></Field>
+          <Button disabled={!manifestFile || !sampleFile || busy} onClick={() => void importDevelopmentSample()}>
+            {busy ? "Importing…" : "Import development sample"}
+          </Button>
+        </FieldGroup>
+      </div>
     ) : <div className="test-skill-review__grid">
       <article className="source-card test-skill-review__source">
         <div className="source-card__header">

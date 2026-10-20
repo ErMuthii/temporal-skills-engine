@@ -16,10 +16,13 @@ HEX_KEY = re.compile(r"[0-9a-f]{64}\Z")
 
 
 class SkillTestReviewRepository:
-    def __init__(self, data_root: Path, sample_id: str, taxonomy_file: Path):
+    def __init__(self, data_root: Path, sample_id: str, taxonomy_file: Path,
+                 *, sample_group: str = "skill_test_samples"):
         if not HEX_KEY.fullmatch(sample_id):
             raise ValueError("Invalid frozen skill-test sample ID")
-        self.directory = data_root / "processed" / "skill_test_samples" / "evaluations" / sample_id
+        if sample_group not in {"skill_test_samples", "skill_dev_samples"}:
+            raise ValueError("Unknown skill review sample group")
+        self.directory = data_root / "processed" / sample_group / "evaluations" / sample_id
         self.sample_id = sample_id
         self.taxonomy_file = taxonomy_file
 

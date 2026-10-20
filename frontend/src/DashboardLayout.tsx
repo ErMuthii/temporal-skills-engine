@@ -76,6 +76,7 @@ export const navigation = [
     items: [
       { title: "Role eligibility", path: "/global/eligibility", icon: BriefcaseBusiness },
       { title: "Skill candidates", path: "/global/vocabulary", icon: Tags },
+      { title: "Skill development review", path: "/global/development-skills", icon: Tags },
       { title: "Blind skill test", path: "/global/test-skills", icon: FlaskConical },
     ],
   },

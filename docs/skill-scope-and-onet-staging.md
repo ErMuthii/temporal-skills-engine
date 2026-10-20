@@ -155,6 +155,18 @@ The 48-posting extraction sample recorded in `docs/global-corpus-audit.md`
 has already been inspected and used to identify errors. Treat it as a
 development/error set, not an untouched test set. Do not assume that a newly
 generated 48-posting sample is the same: compare its sample ID and source keys.
+To label the original sample in the admin workbench, run the development-only
+review backend, sign in as an allowlisted admin, and open **Global corpus →
+Skill development review** (`/admin/global/development-skills`). Download
+`manifest.json` and `sample.jsonl` from the private OpenJobData evaluation
+folder for sample
+`03a5c5e61474339b47bc05a7dcad27daa854f8612616e2a93b1bae927d5357e5`
+and import both files there. The page verifies the original sample identity,
+source completeness, row keys and checksum, hides extractor predictions while
+labelling, and saves review progress under ignored
+`data/processed/skill_dev_samples/`. It is separate from **Blind skill test**,
+which remains bound to the untouched 200-posting sample. Export the completed
+development labels privately; do not add either sample or labels to Git.
 Before frequency-ranked candidate discovery, reserve a disjoint, untouched
 test set of roughly 150–300 postings stratified by pathway and dictionary-zero
 cases. The `sample` command supports `--exclude-sample-dir` and verifies the
