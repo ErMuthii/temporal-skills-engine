@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from skillgap.api.auth import require_user
 from skillgap.api.dependencies import DatabaseSession
 from skillgap.database.models import MarketBatch, MarketCorpus, MarketPosting
+from skillgap.market.explanations import ExplanationError, explain_skill
 from skillgap.market.statistics import skill_evidence, trend_report
 
 router = APIRouter(
@@ -157,3 +158,27 @@ async def evidence(
         raise database_error() from error
     except ValueError as error:
         raise HTTPException(404, str(error)) from error
+
+
+@router.get("/batches/{batch_id}/skills/{skill_id}/explanation")
+async def explanation(
+    batch_id: str,
+    skill_id: str,
+    session: DatabaseSession,
+    period: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None,
+    role: Role | None = None,
+    country: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+) -> dict[str, Any]:
+    """Template sentences whose every number was re-checked against the trend report."""
+    try:
+        report = await trend_report(session, batch_id, role=role, country=country)
+        await session.commit()
+        return explain_skill(report, skill_id, period)
+    except SQLAlchemyError as error:
+        raise database_error() from error
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+    except ExplanationError as error:
+        # Fail closed: an explanation that disagrees with the data is never shown.
+        raise HTTPException(500, "The explanation did not match the data and was withheld") \
+            from error

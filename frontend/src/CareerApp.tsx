@@ -146,6 +146,14 @@ type TrendReport = {
   percentage_definition: string;
   limitations: string[];
 };
+type Explanation = {
+  skill_id: string;
+  period: string;
+  validated: boolean;
+  sentences: Array<{ text: string; facts: string[] }>;
+  caveats: string[];
+  definition: string;
+};
 type Evidence = {
   posting_key: string;
   title: string;
@@ -610,6 +618,8 @@ function MarketExplorer({
   const [sizeBy, setSizeBy] = useState<BubbleSize>("share");
   const [colorBy, setColorBy] = useState<BubbleColor>("change");
   const [evidence, setEvidence] = useState<Evidence[] | null>(null);
+  const [explanation, setExplanation] = useState<Explanation | null>(null);
+  const [explanationError, setExplanationError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
   const [batchLoading, setBatchLoading] = useState(true);
@@ -724,6 +734,32 @@ function MarketExplorer({
       })
       .catch((cause: Error) => {
         if (active) setEvidenceError(cause.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiFetch, batch, country, period, activeRole, skillId]);
+
+  useEffect(() => {
+    if (!batch || !skillId || !period) {
+      setExplanation(null);
+      return;
+    }
+    let active = true;
+    setExplanation(null);
+    setExplanationError(null);
+    const query = new URLSearchParams({ period });
+    if (activeRole) query.set("role", activeRole);
+    if (country) query.set("country", country);
+    void readApi<Explanation>(
+      apiFetch,
+      `${apiBaseUrl}/market/batches/${batch.batch_id}/skills/${encodeURIComponent(skillId)}/explanation?${query}`,
+    )
+      .then((result) => {
+        if (active) setExplanation(result);
+      })
+      .catch((cause: Error) => {
+        if (active) setExplanationError(cause.message);
       });
     return () => {
       active = false;
@@ -958,6 +994,39 @@ function MarketExplorer({
       )}
     </>
   );
+  const explanationBlock = skillId ? (
+    <section className="career-explanation" aria-label="Plain-language summary">
+      <h3>In plain language</h3>
+      {explanationError ? (
+        <p className="career-explanation-note">
+          A written summary is unavailable right now. The numbers on this page
+          are unaffected.
+        </p>
+      ) : explanation === null ? (
+        <Skeleton className="h-20 w-full" />
+      ) : (
+        <>
+          <ul>
+            {explanation.sentences.map((sentence) => (
+              <li key={sentence.text}>{sentence.text}</li>
+            ))}
+          </ul>
+          <details>
+            <summary>How these sentences were checked</summary>
+            <p>
+              Each number was re-read from the trend report and compared with
+              the sentence before it was shown. {explanation.definition}.
+            </p>
+            <ul>
+              {explanation.caveats.map((caveat) => (
+                <li key={caveat}>{caveat}</li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
+    </section>
+  ) : null;
   const pageTitle =
     page === "explore"
       ? "Find your starting point"
@@ -1425,6 +1494,7 @@ function MarketExplorer({
                             <ArrowRight data-icon="inline-end" />
                           </Button>
                         </div>
+                        {explanationBlock}
                         <h3>Source excerpts</h3>
                         {evidenceList}
                       </section>
@@ -1590,6 +1660,11 @@ function MarketExplorer({
                                 onSelectPeriod={setPeriod}
                               />
                             </section>
+                            {skillId && (
+                              <section className="career-trend-section">
+                                {explanationBlock}
+                              </section>
+                            )}
                             <section className="career-evidence">
                               <div className="career-section-heading">
                                 <div>

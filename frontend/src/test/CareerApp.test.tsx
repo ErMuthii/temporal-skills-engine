@@ -118,6 +118,25 @@ function mockApi(
         };
       if (url.includes("/trends?"))
         return { ok: true, json: async () => report };
+      if (url.includes("/skills/python/explanation?"))
+        return {
+          ok: true,
+          json: async () => ({
+            skill_id: "python",
+            period: "2026-09",
+            validated: true,
+            sentences: [
+              {
+                text: "In September 2026, Python was mentioned in 12 of 40 tech postings (30.00%).",
+                facts: [],
+              },
+            ],
+            caveats: ["A mention is not a requirement."],
+            definition: "100 × distinct posts mentioning the skill / eligible posts",
+          }),
+        };
+      if (url.includes("/skills/react/explanation?"))
+        throw new Error("Explanation service down");
       if (url.includes("/skills/python/evidence?"))
         return {
           ok: true,
@@ -267,6 +286,42 @@ test("trends page keeps monthly chart and source evidence together", async () =>
   expect(screen.getByRole("combobox", { name: "Period" })).toHaveValue(
     "2026-08",
   );
+});
+
+test("selecting a skill shows a plain-language summary in landscape and trends", async () => {
+  mockApi();
+  const view = renderPages("/landscape");
+  const visual = await screen.findByRole("group", {
+    name: /Interactive skill bubbles/i,
+  });
+  fireEvent.click(within(visual).getByRole("button", { name: /Python/i }));
+  expect(
+    await screen.findByText(/In September 2026, Python was mentioned in 12 of 40/),
+  ).toBeInTheDocument();
+  expect(screen.getByText("In plain language")).toBeInTheDocument();
+  expect(screen.getByText("How these sentences were checked")).toBeInTheDocument();
+  view.unmount();
+
+  renderPages("/trends?skill=python");
+  expect(
+    await screen.findByText(/In September 2026, Python was mentioned in 12 of 40/),
+  ).toBeInTheDocument();
+});
+
+test("a failed summary degrades quietly and source evidence still loads", async () => {
+  mockApi();
+  renderPages("/landscape");
+  const visual = await screen.findByRole("group", {
+    name: /Interactive skill bubbles/i,
+  });
+  fireEvent.click(within(visual).getByRole("button", { name: /React/i }));
+  expect(
+    await screen.findByText(/A written summary is unavailable right now/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Explanation service down/)).not.toBeInTheDocument();
+  expect(
+    await screen.findByText("No source excerpts are available for these filters."),
+  ).toBeInTheDocument();
 });
 
 test("my skills page can add and remove an observed skill", async () => {
