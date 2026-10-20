@@ -1,12 +1,12 @@
 # Silver labelling for model training
 
-Silver labels are **unverified Claude output** used to train the learned skill extractor and the
-role-eligibility classifier. They are never evaluation data. Evaluation uses human gold labels:
-the 48-posting development sample and the untouched 200-posting test sample.
+Silver labels are **unverified language-model output** used to train the learned skill extractor
+and the role-eligibility classifier. They are never evaluation data. Evaluation uses human gold
+labels: the 48-posting development sample and the untouched 200-posting test sample.
 
 | | Silver labels | Gold labels |
 | --- | --- | --- |
-| Made by | Claude, via `make silver-label` | A person, in the review workbench |
+| Made by | A language model, via `make silver-label` | A person, in the review workbench |
 | Used for | Training | Evaluation |
 | Verified | No | Yes |
 
@@ -20,28 +20,59 @@ For each sampled posting the model returns:
   training targets until a scope decision is made.
 - `mentions`: every distinct explicit technical skill, tool or method, copied exactly from the
   text, with a category. The script, not the model, finds character offsets for every
-  whole-token occurrence (`C` does not match inside `C++`, `Java` not inside `JavaScript`).
-  Longer spans win overlaps. Surfaces the model misquotes are kept in `unlocated_surfaces`, which
-  measures its hallucination rate.
+  whole-token occurrence (`C` does not match inside `C++`, `Java` not inside `JavaScript`,
+  `R` not inside `R&D`). Matching is case-sensitive and longer spans win overlaps. Surfaces the
+  model misquotes are kept in `unlocated_surfaces`, which measures its hallucination rate.
 
-## Running it
+## Providers
 
-A dry run reads local data, sends nothing and prints the plan, strata and a rough cost:
+| Provider | Default model | Cost | Notes |
+| --- | --- | --- | --- |
+| `groq` (default) | `openai/gpt-oss-120b` | Free tier | Needs `GROQ_API_KEY`; paced requests; token budget per session |
+| `anthropic` | `claude-opus-5-5` | Paid API credit | Needs `ANTHROPIC_API_KEY`; `MODEL=claude-haiku-5-5` is far cheaper |
+
+## Running it on the Groq free tier
+
+A dry run reads local data, sends nothing and prints the plan, strata and a rough token estimate:
 
 ```sh
-make silver-label COUNT=2000 DEV_SAMPLE_DIRS="/abs/path/to/dev-sample"
+make silver-label COUNT=300 DEV_SAMPLE_DIRS="/abs/path/to/dev-sample"
 ```
 
-Sending posting titles and descriptions to the Anthropic API needs `ANTHROPIC_API_KEY` in the
-ignored `.env` and an explicit `SEND=1`. Run a small pilot first:
+Add `SEND=1` to transmit posting titles and descriptions to Groq. A posting costs roughly 2,500
+tokens (instructions + text + reasoning + answer), so a 200,000-token daily allowance covers about
+70 postings. Each session stops by itself once it has spent `TOKEN_BUDGET` tokens (default
+180,000) and the same command resumes the same plan tomorrow:
 
 ```sh
-make silver-label COUNT=30 MODEL=claude-haiku-5-5 SEND=1 DEV_SAMPLE_DIRS="..."
+make silver-label COUNT=300 SEND=1 DEV_SAMPLE_DIRS="..."              # day 1, ~70 postings
+make silver-label COUNT=300 SEND=1 DEV_SAMPLE_DIRS="..."              # day 2, continues
+make silver-label COUNT=300 SEND=1 TOKEN_BUDGET=30000 DEV_SAMPLE_DIRS="..."  # small first session
 ```
 
-The estimate excludes thinking tokens, so real cost is higher. A run is resumable: rerun the same
-command to retry failed or missing postings. Failures (refusals, invalid output, API errors) are
-written to `failures.jsonl` and are never treated as postings with no skills.
+Keep `COUNT`, `SEED`, `MAX_CHARS` and `DEV_SAMPLE_DIRS` identical between sessions; changing them
+creates a new plan. The first real session reports `measured_tokens_per_posting`; use it to
+judge how many days a plan needs. A long rate limit (daily cap) pauses the run without recording
+failures. Shorter limits are retried automatically and requests are paced.
+
+A few hundred well-labelled postings are enough to start fine-tuning an extractor: each contains
+many mentions. Capping `MAX_CHARS` saves little (the instructions dominate) and biases the sample
+toward short postings, so the default of 20,000 is recommended.
+
+## Running it on Anthropic
+
+```sh
+make silver-label PROVIDER=anthropic COUNT=2000 MODEL=claude-haiku-5-5 SEND=1 DEV_SAMPLE_DIRS="..."
+```
+
+The dry run prints an estimated cost for each model. It excludes thinking tokens, so real cost is
+higher; run a small pilot first.
+
+## Failures and resuming
+
+Failures (refusals, invalid output, API errors) are written to `failures.jsonl` and are never
+treated as postings with no skills. A rerun retries only postings that have no stored label.
+Requests already in flight when a session stops are saved, because they were paid for.
 
 ## Leakage rules
 
@@ -49,13 +80,14 @@ written to `failures.jsonl` and are never treated as postings with no skills.
   test sample. Pass **every** development sample you review through `DEV_SAMPLE_DIRS`.
 - Exclusion is by posting key **and** by description hash, so duplicated text cannot leak.
 - Excluded samples must belong to the same corpus and match their manifest checksums.
-- Nothing is truncated: postings above `--max-chars` (default 20,000) are skipped instead.
+- Nothing is truncated: postings above `--max-chars` are skipped instead.
 
 ## Outputs
 
 Written to ignored `data/processed/silver_labels/<plan-id>/`: `plan.json`, `labels.jsonl`
 (no description text; join on `posting_key` and `text_sha256`), `failures.jsonl` and, when
-complete, an immutable `manifest.json` with the model, prompt hash, usage and limitations.
+complete, an immutable `manifest.json` with the provider, model, prompt hash, usage and
+limitations.
 
 ## Known limitations
 
@@ -66,3 +98,5 @@ complete, an immutable `manifest.json` with the model, prompt hash, usage and li
   over-represented relative to the corpus. Weight accordingly in any corpus-level statistic.
 - Every occurrence of a returned surface is labelled, so very short skill names can create false
   positives in unrelated sentences. Spot-check a sample before training.
+- A free-tier open model is a weaker labeller than a frontier model. Measure its labels against
+  your gold development set before trusting them as training data.

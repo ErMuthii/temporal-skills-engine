@@ -70,7 +70,7 @@ help:
 	@echo "  make candidate-discover Rank pinned O*NET examples in non-test corpus (optional LIMIT)"
 	@echo "  make candidate-triage Dry-run name-only Groq vocabulary triage; SEND=1 sends names only"
 	@echo "  make candidate-promote Build a new immutable taxonomy from saved admin decisions"
-	@echo "  make silver-label    Dry-run Claude silver labelling for TRAINING data; SEND=1 sends text"
+	@echo "  make silver-label    Dry-run silver labelling for TRAINING data (PROVIDER=groq|anthropic); SEND=1 sends text"
 
 onet-stage:
 	@test -n "$(ONET_XLSX)" || (echo "Set ONET_XLSX=/path/to/Software Skills.xlsx" >&2; exit 2)
@@ -127,8 +127,10 @@ silver-label:
 		--output-root "$(abspath data/processed/silver_labels)" \
 		--exclude-sample-dir "$(abspath $(SILVER_TEST_SAMPLE_DIR))" \
 		$(foreach dir,$(DEV_SAMPLE_DIRS),--exclude-sample-dir "$(abspath $(dir))") \
-		--count "$(or $(COUNT),2000)" --seed "$(or $(SEED),silver-train-v1)" \
-		--model "$(or $(MODEL),claude-opus-5-5)" --workers "$(or $(WORKERS),4)" \
+		--count "$(or $(COUNT),300)" --seed "$(or $(SEED),silver-train-v1)" \
+		--provider "$(or $(PROVIDER),groq)" --max-chars "$(or $(MAX_CHARS),20000)" \
+		$(if $(MODEL),--model "$(MODEL)",) $(if $(WORKERS),--workers "$(WORKERS)",) \
+		$(if $(TOKEN_BUDGET),--token-budget "$(TOKEN_BUDGET)",) \
 		$(if $(EFFORT),--effort "$(EFFORT)",) $(if $(SEND),--send,)
 
 install-role-model:

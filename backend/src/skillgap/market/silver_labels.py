@@ -1,11 +1,13 @@
-"""Silver-label job postings with Claude for TRAINING data; never for evaluation.
+"""Silver-label job postings with a language model for TRAINING data; never for evaluation.
 
 Silver labels are unverified model output. They train the learned skill extractor and the
 role-eligibility classifier. They must never be scored against, and the development and
 untouched test samples are excluded by posting key and by text hash before any text is sent.
+Providers: Groq (free tier, token-budgeted) or Anthropic.
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import math
@@ -13,17 +15,22 @@ import os
 import re
 import sys
 import tempfile
+import time
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Lock
 from typing import Any, Literal, get_args
 
 import anthropic
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from skillgap.annotation.groq_benchmark import GroqCredentials, GroqHTTPFailure
+from skillgap.annotation.groq_benchmark import _request as groq_request
 from skillgap.ingestion.manifest import sha256_file
 from skillgap.market.corpus import (
     PostingRecord,
@@ -34,9 +41,17 @@ from skillgap.market.corpus import (
 
 VERSION = "silver-labels/v1"
 REPO_ROOT = Path(__file__).resolve().parents[4]
-DEFAULT_MODEL = "claude-opus-5-5"
+Provider = Literal["groq", "anthropic"]
+DEFAULT_MODELS: dict[str, str] = {"groq": "openai/gpt-oss-120b", "anthropic": "claude-opus-5-5"}
 DEFAULT_MAX_CHARS = 20_000
 MAX_OUTPUT_TOKENS = 16_000
+GROQ_MAX_COMPLETION_TOKENS = 4_096
+GROQ_INTERVAL_SECONDS = 10.0  # free tiers also cap tokens per minute, so requests are paced
+GROQ_DAILY_TOKEN_BUDGET = 180_000  # stay under the 200k free allowance; 0 disables the cap
+GROQ_ASSUMED_DAILY_CAP = 200_000
+LONG_WAIT_SECONDS = 90.0  # a longer Retry-After means a daily cap, not a per-minute one
+# Rough visible+reasoning output tokens per posting, used only for the dry-run estimate.
+OUTPUT_TOKEN_GUESS = {"anthropic": 450, "groq": 700}
 MAX_SURFACE_CHARS = 60
 # USD per million (input, output) tokens, cached 2026-10-06; used only for the dry-run estimate.
 PRICES_PER_MILLION: dict[str, tuple[float, float]] = {
@@ -140,18 +155,174 @@ class AnthropicCredentials(BaseSettings):
 class LabelFailure(Exception):
     """One posting could not be labelled; it is recorded and never treated as zero skills."""
 
-    def __init__(self, kind: str, detail: str, request_id: str | None = None) -> None:
+    def __init__(
+        self, kind: str, detail: str, request_id: str | None = None, tokens: int = 0
+    ) -> None:
         super().__init__(detail)
         self.kind = kind
         self.detail = detail
         self.request_id = request_id
+        self.tokens = tokens
 
 
 class FatalLabelError(Exception):
     """Credentials, permission or model errors: retrying other postings would waste tokens."""
 
 
+class _BudgetReached(Exception):
+    """The session token budget was spent before this posting's request started."""
+
+
+class QuotaPause(Exception):
+    """A daily or long rate limit: stop cleanly and resume later; nothing is lost."""
+
+    def __init__(self, retry_after: float | None) -> None:
+        super().__init__("Provider rate limit reached")
+        self.retry_after = retry_after
+
+
 CreateFn = Callable[..., Any]
+RequestFn = Callable[[dict[str, Any], str], dict[str, Any]]
+
+
+@dataclass(frozen=True)
+class Completion:
+    """Provider-neutral model reply."""
+
+    text: str
+    finish: Literal["complete", "refusal", "truncated"]
+    usage: dict[str, int]
+    request_id: str | None
+
+
+Complete = Callable[[str, str], Completion]  # (system prompt, user message) -> reply
+
+
+def _usage(
+    input_tokens: Any, output_tokens: Any, cache_read: Any = 0, cache_write: Any = 0
+) -> dict[str, int]:
+    return {
+        "input_tokens": int(input_tokens or 0),
+        "output_tokens": int(output_tokens or 0),
+        "cache_read_input_tokens": int(cache_read or 0),
+        "cache_creation_input_tokens": int(cache_write or 0),
+    }
+
+
+def anthropic_completer(create_fn: CreateFn, model: str, effort: str | None) -> Complete:
+    output_config: dict[str, Any] = {"format": {"type": "json_schema", "schema": OUTPUT_SCHEMA}}
+    if effort:
+        output_config["effort"] = effort
+
+    def complete(system: str, user: str) -> Completion:
+        try:
+            response = create_fn(
+                model=model,
+                max_tokens=MAX_OUTPUT_TOKENS,
+                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+                messages=[{"role": "user", "content": user}],
+                output_config=output_config,
+            )
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError,
+                anthropic.NotFoundError) as error:
+            raise FatalLabelError(f"{type(error).__name__}: {error}"[:240]) from error
+        except anthropic.BadRequestError as error:
+            raise FatalLabelError(f"BadRequestError: {error}"[:240]) from error
+        except (anthropic.APIStatusError, anthropic.APIConnectionError) as error:
+            raise LabelFailure("api_error", f"{type(error).__name__}: {error}"[:240]) from error
+        stop = response.stop_reason
+        usage = response.usage
+        return Completion(
+            text=next((block.text for block in response.content if block.type == "text"), ""),
+            finish="refusal" if stop == "refusal"
+            else ("complete" if stop == "end_turn" else "truncated"),
+            usage=_usage(
+                getattr(usage, "input_tokens", 0), getattr(usage, "output_tokens", 0),
+                getattr(usage, "cache_read_input_tokens", 0),
+                getattr(usage, "cache_creation_input_tokens", 0),
+            ),
+            request_id=getattr(response, "_request_id", None),
+        )
+
+    return complete
+
+
+def groq_completer(
+    api_key: str,
+    model: str,
+    *,
+    interval_seconds: float = GROQ_INTERVAL_SECONDS,
+    request_fn: RequestFn = groq_request,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> Complete:
+    """Paced, retrying Groq chat call; a long Retry-After pauses the whole run."""
+    gate = Lock()
+    next_start = 0.0
+
+    def complete(system: str, user: str) -> Completion:
+        nonlocal next_start
+        payload = {
+            "model": model,
+            "messages": [{"role": "system", "content": system},
+                         {"role": "user", "content": user}],
+            "temperature": 0,
+            "reasoning_effort": "low",
+            "max_completion_tokens": GROQ_MAX_COMPLETION_TOKENS,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "silver_label", "strict": True, "schema": OUTPUT_SCHEMA},
+            },
+        }
+        response: dict[str, Any] = {}
+        for attempt in range(3):
+            with gate:  # one request starts per interval across all workers
+                pause = next_start - clock()
+                if pause > 0:
+                    sleep_fn(pause)
+                next_start = clock() + interval_seconds
+            try:
+                response = request_fn(payload, api_key)
+                break
+            except GroqHTTPFailure as error:
+                if error.status in (400, 401, 403, 404):
+                    raise FatalLabelError(
+                        f"Groq HTTP {error.status} ({error.code or 'no code'})"
+                    ) from error
+                if error.status == 429:
+                    if (error.retry_after is not None and error.retry_after <= LONG_WAIT_SECONDS
+                            and attempt < 2):
+                        sleep_fn(error.retry_after + 1)
+                        continue
+                    raise QuotaPause(error.retry_after) from error
+                if error.status >= 500 and attempt < 2:
+                    sleep_fn(5)
+                    continue
+                raise LabelFailure(
+                    "api_error", f"Groq HTTP {error.status} ({error.code or 'no code'})"
+                ) from error
+            except OSError as error:
+                if attempt < 2:
+                    sleep_fn(5)
+                    continue
+                raise LabelFailure("api_error", "Groq request failed before a response") from error
+        else:
+            raise LabelFailure("api_error", "Groq retries exhausted")
+        try:
+            choice = response["choices"][0]
+            message = choice.get("message") or {}
+            usage = response.get("usage") or {}
+            return Completion(
+                text=message.get("content") or "",
+                finish="refusal" if message.get("refusal")
+                else ("truncated" if choice.get("finish_reason") == "length" else "complete"),
+                usage=_usage(usage.get("prompt_tokens"), usage.get("completion_tokens")),
+                request_id=response.get("id") if isinstance(response.get("id"), str) else None,
+            )
+        except (KeyError, IndexError, TypeError, AttributeError) as error:
+            raise LabelFailure("invalid_output", "Unexpected Groq response shape") from error
+
+    return complete
 
 
 class ExcludedPostings(BaseModel):
@@ -311,41 +482,23 @@ def locate_mentions(
 
 
 def label_posting(
-    create_fn: CreateFn, posting: PostingRecord, *, model: str, effort: str | None
+    complete: Complete, posting: PostingRecord, *, model: str, provider: str
 ) -> dict[str, Any]:
-    output_config: dict[str, Any] = {"format": {"type": "json_schema", "schema": OUTPUT_SCHEMA}}
-    if effort:
-        output_config["effort"] = effort
+    reply = complete(SYSTEM_PROMPT, user_message(posting))
+    spent = reply.usage["input_tokens"] + reply.usage["output_tokens"]
+    if reply.finish == "refusal":
+        raise LabelFailure("refusal", "The model declined this posting", reply.request_id, spent)
+    if reply.finish == "truncated":
+        raise LabelFailure("incomplete", "Output was cut off", reply.request_id, spent)
     try:
-        response = create_fn(
-            model=model,
-            max_tokens=MAX_OUTPUT_TOKENS,
-            system=[{"type": "text", "text": SYSTEM_PROMPT,
-                     "cache_control": {"type": "ephemeral"}}],
-            messages=[{"role": "user", "content": user_message(posting)}],
-            output_config=output_config,
-        )
-    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError,
-            anthropic.NotFoundError) as error:
-        raise FatalLabelError(f"{type(error).__name__}: {error}"[:240]) from error
-    except anthropic.BadRequestError as error:
-        raise FatalLabelError(f"BadRequestError: {error}"[:240]) from error
-    except (anthropic.APIStatusError, anthropic.APIConnectionError) as error:
-        raise LabelFailure("api_error", f"{type(error).__name__}: {error}"[:240]) from error
-    request_id = getattr(response, "_request_id", None)
-    if response.stop_reason == "refusal":
-        raise LabelFailure("refusal", "The model declined this posting", request_id)
-    if response.stop_reason != "end_turn":
-        raise LabelFailure("incomplete", f"stop_reason={response.stop_reason}", request_id)
-    text = next((block.text for block in response.content if block.type == "text"), "")
-    try:
-        parsed = LabelOut.model_validate(json.loads(text))
+        parsed = LabelOut.model_validate(json.loads(reply.text))
     except (json.JSONDecodeError, ValidationError) as error:
-        raise LabelFailure("invalid_output", type(error).__name__, request_id) from error
+        raise LabelFailure(
+            "invalid_output", type(error).__name__, reply.request_id, spent
+        ) from error
     mentions, unlocated = locate_mentions(posting.description_text, parsed.mentions)
     if parsed.role_category == "not_digital_tech":
         mentions, unlocated = [], []
-    usage = response.usage
     return {
         "version": VERSION,
         "posting_key": posting.posting_key,
@@ -361,14 +514,10 @@ def label_posting(
         "role_reason": parsed.role_reason,
         "mentions": mentions,
         "unlocated_surfaces": unlocated,
+        "provider": provider,
         "model": model,
-        "request_id": request_id,
-        "usage": {
-            "input_tokens": usage.input_tokens,
-            "output_tokens": usage.output_tokens,
-            "cache_read_input_tokens": getattr(usage, "cache_read_input_tokens", 0) or 0,
-            "cache_creation_input_tokens": getattr(usage, "cache_creation_input_tokens", 0) or 0,
-        },
+        "request_id": reply.request_id,
+        "usage": reply.usage,
     }
 
 
@@ -417,16 +566,32 @@ def run_silver_labelling(
     count: int = 2000,
     seed: str = "silver-train-v1",
     max_chars: int = DEFAULT_MAX_CHARS,
-    model: str = DEFAULT_MODEL,
+    provider: Provider = "groq",
+    model: str | None = None,
     effort: str | None = None,
-    workers: int = 4,
+    workers: int | None = None,
+    token_budget: int | None = None,
+    interval_seconds: float = GROQ_INTERVAL_SECONDS,
     send: bool = False,
+    complete: Complete | None = None,
     create_fn: CreateFn | None = None,
+    groq_request_fn: RequestFn | None = None,
     api_key: str | None = None,
 ) -> dict[str, Any]:
-    """Dry-run by default. --send labels the planned postings and is resumable."""
+    """Dry-run by default. --send labels the planned postings and is resumable.
+
+    token_budget stops a session once that many tokens are spent (Groq defaults to a safe share
+    of the free daily allowance; 0 disables it). Rerunning the same command continues the plan.
+    """
+    if provider not in DEFAULT_MODELS:
+        raise ValueError("Choose provider groq or anthropic")
+    model = model or DEFAULT_MODELS[provider]
+    workers = workers or (1 if provider == "groq" else 4)
     if not 1 <= workers <= 16:
         raise ValueError("Choose 1-16 workers")
+    if token_budget is None and provider == "groq":
+        token_budget = GROQ_DAILY_TOKEN_BUDGET
+    budget = token_budget or None
     manifest = verified_corpus_manifest(corpus)
     excluded = load_excluded(exclude_sample_dirs, manifest["corpus_id"])
     selected, quotas, skipped = select_postings(
@@ -439,6 +604,7 @@ def run_silver_labelling(
         "seed": seed,
         "count": len(selected),
         "max_chars": max_chars,
+        "provider": provider,
         "model": model,
         "effort": effort,
         "prompt_sha256": prompt_sha,
@@ -449,12 +615,13 @@ def run_silver_labelling(
     plan_id = digest_json(plan)
     input_chars = sum(len(user_message(posting)) + len(SYSTEM_PROMPT) for posting in selected)
     estimated_input = input_chars // 4 + 1
-    estimated_output = 450 * len(selected)  # visible JSON only; thinking tokens are extra
+    estimated_output = OUTPUT_TOKEN_GUESS[provider] * len(selected)
     summary: dict[str, Any] = {
         "version": VERSION,
         "plan_id": plan_id,
         "purpose": "training_only",
         "sent_fields": ["title", "description_text"],
+        "provider": provider,
         "model": model,
         "postings": len(selected),
         "strata": len(quotas),
@@ -463,16 +630,27 @@ def run_silver_labelling(
         "excluded_evaluation_postings": len(excluded.keys),
         "excluded_sample_ids": sorted(excluded.sample_ids),
         "rough_input_tokens": estimated_input,
-        "rough_output_tokens_excluding_thinking": estimated_output,
-        "rough_cost_usd_excluding_thinking": _estimate_cost(
-            model, estimated_input, estimated_output
-        ),
-        "cheaper_models": {
-            name: _estimate_cost(name, estimated_input, estimated_output)
-            for name in PRICES_PER_MILLION if name != model
-        },
+        "rough_output_tokens": estimated_output,
         "sent": False,
     }
+    if provider == "anthropic":
+        summary["rough_cost_usd_excluding_thinking"] = _estimate_cost(
+            model, estimated_input, estimated_output
+        )
+        summary["cheaper_models"] = {
+            name: _estimate_cost(name, estimated_input, estimated_output)
+            for name in PRICES_PER_MILLION if name != model
+        }
+    elif selected:
+        per_posting = (estimated_input + estimated_output) // len(selected)
+        daily = (budget or GROQ_ASSUMED_DAILY_CAP) // max(1, per_posting)
+        summary["free_tier_estimate"] = {
+            "session_token_budget": budget,
+            "rough_tokens_per_posting": per_posting,
+            "approx_postings_per_session": daily,
+            "approx_sessions_to_finish": math.ceil(len(selected) / max(1, daily)),
+            "note": "Rough guess; the first real session reports measured tokens per posting.",
+        }
     if not send:
         return summary
 
@@ -497,61 +675,134 @@ def run_silver_labelling(
             raise ValueError("Stored labels belong to another plan; do not mix runs")
         done[row["posting_key"]] = row
     pending = [posting for posting in selected if posting.posting_key not in done]
-    if create_fn is None:
-        key = api_key
-        if key is None:
-            configured = AnthropicCredentials().anthropic_api_key
-            key = configured.get_secret_value() if configured else None
-        # With no key the SDK still resolves ANTHROPIC_API_KEY or an `ant auth login` profile.
-        client = anthropic.Anthropic(api_key=key or None, max_retries=5, timeout=600.0)
-        create_fn = client.messages.create
+    if complete is None:
+        if provider == "anthropic":
+            if create_fn is None:
+                key = api_key
+                if key is None:
+                    configured = AnthropicCredentials().anthropic_api_key
+                    key = configured.get_secret_value() if configured else None
+                # With no key the SDK still resolves ANTHROPIC_API_KEY or an `ant auth` profile.
+                create_fn = anthropic.Anthropic(
+                    api_key=key or None, max_retries=5, timeout=600.0
+                ).messages.create
+            complete = anthropic_completer(create_fn, model, effort)
+        else:
+            groq_key = api_key
+            if groq_key is None:
+                groq_configured = GroqCredentials().groq_api_key
+                groq_key = groq_configured.get_secret_value() if groq_configured else None
+            if not groq_key or not groq_key.strip():
+                raise ValueError("Set GROQ_API_KEY in the repository .env")
+            complete = groq_completer(
+                groq_key, model, interval_seconds=interval_seconds,
+                request_fn=groq_request_fn or groq_request,
+            )
+    complete_fn = complete
 
     failures = Counter[str]()
     fatal: FatalLabelError | None = None
+    paused: QuotaPause | None = None
+    stopped_because: str | None = None
+    session_tokens = 0
     max_failures = max(10, len(selected) // 20)
+    processed: set[Future[dict[str, Any]]] = set()
+
+    spent_lock = Lock()
+    spent = [0]
+    budget_hit = False
 
     def work(posting: PostingRecord) -> dict[str, Any]:
-        assert create_fn is not None
-        return label_posting(create_fn, posting, model=model, effort=effort)
+        # Checked before each request starts, so the budget is overshot by at most the
+        # requests already in flight, however many are queued.
+        with spent_lock:
+            if budget and spent[0] >= budget:
+                raise _BudgetReached
+        try:
+            row = label_posting(complete_fn, posting, model=model, provider=provider)
+        except LabelFailure as error:
+            with spent_lock:
+                spent[0] += error.tokens
+            raise
+        with spent_lock:
+            spent[0] += int(row["usage"]["input_tokens"] + row["usage"]["output_tokens"])
+        return row
 
     executor = ThreadPoolExecutor(max_workers=workers)
     futures: dict[Future[dict[str, Any]], PostingRecord] = {
         executor.submit(work, posting): posting for posting in pending
     }
+
+    def record(future: Future[dict[str, Any]]) -> int:
+        """Persist one finished request; returns tokens spent. Fatal/Quota errors propagate."""
+        nonlocal budget_hit
+        processed.add(future)
+        posting = futures[future]
+        try:
+            row = future.result()
+        except _BudgetReached:
+            budget_hit = True
+            return 0
+        except LabelFailure as error:
+            failures[error.kind] += 1
+            _append(failures_path, {
+                "posting_key": posting.posting_key, "kind": error.kind, "detail": error.detail,
+                "request_id": error.request_id, "tokens": error.tokens,
+            })
+            return error.tokens
+        _append(labels_path, row)
+        done[posting.posting_key] = row
+        return int(row["usage"]["input_tokens"] + row["usage"]["output_tokens"])
+
     try:
         for index, future in enumerate(as_completed(futures), start=1):
-            posting = futures[future]
             try:
-                row = future.result()
-            except LabelFailure as error:
-                failures[error.kind] += 1
-                _append(failures_path, {
-                    "posting_key": posting.posting_key, "kind": error.kind,
-                    "detail": error.detail, "request_id": error.request_id,
-                })
+                session_tokens += record(future)
             except FatalLabelError as error:
                 fatal = error
                 break
-            else:
-                _append(labels_path, row)
-                done[posting.posting_key] = row
+            except QuotaPause as pause:
+                paused, stopped_because = pause, "rate_limit"
+                break
             if index % 25 == 0:
-                print(f"Silver labelling: {index}/{len(pending)} this session",
-                      file=sys.stderr)
+                print(f"Silver labelling: {index}/{len(pending)} this session", file=sys.stderr)
             if sum(failures.values()) > max_failures:
+                stopped_because = "too_many_failures"
                 break
     except KeyboardInterrupt:
+        stopped_because = "interrupted"
         print("Interrupted; rerun the same command to resume.", file=sys.stderr)
     finally:
         executor.shutdown(wait=True, cancel_futures=True)
+    # Requests already in flight when we stopped have been paid for: keep their results.
+    for future in futures:
+        if future not in processed and future.done() and not future.cancelled():
+            with contextlib.suppress(FatalLabelError, QuotaPause):
+                session_tokens += record(future)
     if fatal is not None:
         raise ValueError(f"Stopped on a non-retryable API error: {fatal}") from fatal
 
     completed = len(done) == len(selected)
+    if budget_hit and not completed and stopped_because is None:
+        stopped_because = "token_budget"
     result = {**summary, "sent": True, "completed": completed, "labelled": len(done),
+              "remaining": len(selected) - len(done), "session_tokens": session_tokens,
+              "measured_tokens_per_posting": (
+                  round(session_tokens / max(1, len(done) - (len(selected) - len(pending))))
+              ),
               "failed_this_session": dict(failures), "labels_file": str(labels_path)}
     if not completed:
-        return {**result, "note": "Incomplete; rerun the same command to retry the rest"}
+        reasons = {
+            "token_budget": "Session token budget reached",
+            "rate_limit": "Provider rate limit reached"
+            + (f"; retry after about {round(paused.retry_after)}s"
+               if paused and paused.retry_after else ""),
+            "too_many_failures": "Too many failures; check failures.jsonl",
+            "interrupted": "Interrupted",
+        }
+        return {**result, "stopped_because": stopped_because,
+                "note": f"{reasons.get(stopped_because or '', 'Incomplete')}. "
+                        "Nothing is lost: rerun the same command later to continue."}
 
     rows = [done[posting.posting_key] for posting in selected]
     usage = Counter[str]()
@@ -590,15 +841,20 @@ def main() -> None:
     parser.add_argument("--count", type=int, default=2000)
     parser.add_argument("--seed", default="silver-train-v1")
     parser.add_argument("--max-chars", type=int, default=DEFAULT_MAX_CHARS)
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--provider", choices=sorted(DEFAULT_MODELS), default="groq")
+    parser.add_argument("--model")
     parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"])
-    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--workers", type=int)
+    parser.add_argument("--token-budget", type=int,
+                        help="stop a session after this many tokens; 0 disables the cap")
+    parser.add_argument("--interval-seconds", type=float, default=GROQ_INTERVAL_SECONDS)
     parser.add_argument("--send", action="store_true")
     args = parser.parse_args()
     result = run_silver_labelling(
         args.corpus, args.output_root, args.exclude_sample_dir,
-        count=args.count, seed=args.seed, max_chars=args.max_chars, model=args.model,
-        effort=args.effort, workers=args.workers, send=args.send,
+        count=args.count, seed=args.seed, max_chars=args.max_chars, provider=args.provider,
+        model=args.model, effort=args.effort, workers=args.workers,
+        token_budget=args.token_budget, interval_seconds=args.interval_seconds, send=args.send,
     )
     print(json.dumps(result, indent=2))
     if args.send and not result.get("completed"):

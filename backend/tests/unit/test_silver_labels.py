@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,15 +13,22 @@ import anthropic
 import httpx2
 import pytest
 
+from skillgap.annotation.groq_benchmark import GroqHTTPFailure
 from skillgap.ingestion.manifest import sha256_file
 from skillgap.market.corpus import PostingRecord, digest_json
 from skillgap.market.silver_labels import (
+    FatalLabelError,
+    LabelFailure,
     MentionOut,
+    QuotaPause,
+    groq_completer,
     locate_mentions,
     run_silver_labelling,
     stratum_quotas,
 )
 
+# The Claude path is exercised through its create_fn seam; Groq has its own tests below.
+run = partial(run_silver_labelling, provider="anthropic")
 ROLES = ["software_engineering", "data_ai", "infrastructure"]
 
 
@@ -170,7 +178,7 @@ def test_locate_mentions_is_case_sensitive_and_flags_misquotes():
 def test_refuses_to_run_without_excluding_an_evaluation_sample(tmp_path):
     corpus = _corpus(tmp_path, [_posting(i) for i in range(12)])
     with pytest.raises(ValueError, match="exclude-sample-dir"):
-        run_silver_labelling(corpus, tmp_path / "out", [], count=5)
+        run(corpus, tmp_path / "out", [], count=5)
 
 
 def test_rejects_excluded_sample_from_another_corpus(tmp_path):
@@ -181,7 +189,7 @@ def test_rejects_excluded_sample_from_another_corpus(tmp_path):
     manifest["corpus_id"] = "f" * 64
     (sample / "manifest.json").write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="does not match this corpus"):
-        run_silver_labelling(corpus, tmp_path / "out", [sample], count=5)
+        run(corpus, tmp_path / "out", [sample], count=5)
 
 
 def test_dry_run_sends_nothing_and_excludes_by_key_and_by_text(tmp_path):
@@ -190,7 +198,7 @@ def test_dry_run_sends_nothing_and_excludes_by_key_and_by_text(tmp_path):
     corpus = _corpus(tmp_path, [*postings, duplicate_of_zero])
     sample = _sample(tmp_path, "test-sample", corpus, postings[:4])
     fake = FakeClaude()
-    summary = run_silver_labelling(
+    summary = run(
         corpus, tmp_path / "out", [sample], count=20, create_fn=fake
     )
     assert summary["sent"] is False and summary["postings"] == 20
@@ -210,7 +218,7 @@ def test_send_labels_postings_without_touching_evaluation_text(tmp_path):
     heldout = [postings[0], postings[1], postings[5]]
     sample = _sample(tmp_path, "test-sample", corpus, heldout)
     fake = FakeClaude()
-    result = run_silver_labelling(
+    result = run(
         corpus, tmp_path / "out", [sample], count=20, send=True, create_fn=fake, effort="low"
     )
     assert result["completed"] is True and result["labelled"] == 20
@@ -248,7 +256,7 @@ def test_not_digital_roles_carry_no_mentions(tmp_path):
     postings[3] = _posting(3, title="Chef de partie")
     corpus = _corpus(tmp_path, postings)
     sample = _sample(tmp_path, "test-sample", corpus, [postings[0]])
-    result = run_silver_labelling(
+    result = run(
         corpus, tmp_path / "out", [sample], count=9, send=True, create_fn=FakeClaude()
     )
     run_dir = tmp_path / "out" / result["plan_id"]
@@ -262,7 +270,7 @@ def test_failures_are_recorded_and_resume_labels_only_the_rest(tmp_path):
     corpus = _corpus(tmp_path, postings)
     sample = _sample(tmp_path, "test-sample", corpus, [postings[0]])
     flaky = FakeClaude(fail_titles={"Engineer 3", "Engineer 4"})
-    first = run_silver_labelling(  # 13 eligible after the exclusion: the failing titles are in
+    first = run(  # 13 eligible after the exclusion: the failing titles are in
         corpus, tmp_path / "out", [sample], count=13, send=True, create_fn=flaky, workers=1
     )
     assert first["completed"] is False and first["labelled"] == 11
@@ -273,12 +281,12 @@ def test_failures_are_recorded_and_resume_labels_only_the_rest(tmp_path):
     assert not (run_dir / "manifest.json").exists()
 
     healthy = FakeClaude()
-    second = run_silver_labelling(
+    second = run(
         corpus, tmp_path / "out", [sample], count=13, send=True, create_fn=healthy, workers=1
     )
     assert second["completed"] is True and second["labelled"] == 13
     assert sorted(healthy.titles()) == ["Engineer 3", "Engineer 4"]
-    again = run_silver_labelling(
+    again = run(
         corpus, tmp_path / "out", [sample], count=13, send=True, create_fn=healthy
     )
     assert again["note"] == "Run already complete" and len(healthy.calls) == 2
@@ -300,7 +308,7 @@ def test_refusal_and_invalid_output_are_failures_not_zero_skill_labels(tmp_path)
             return reply
         return FakeClaude()(**kwargs)
 
-    result = run_silver_labelling(
+    result = run(
         corpus, tmp_path / "out", [sample], count=13, send=True, create_fn=odd, workers=1
     )
     assert result["completed"] is False and result["labelled"] == 11
@@ -322,8 +330,175 @@ def test_authentication_error_stops_the_run_immediately(tmp_path):
         )
 
     with pytest.raises(ValueError, match="non-retryable"):
-        run_silver_labelling(
+        run(
             corpus, tmp_path / "out", [sample], count=12, send=True, create_fn=rejected,
             workers=1,
         )
     assert len(calls) <= 2
+
+
+# ---- Groq free-tier provider -------------------------------------------------------------
+
+
+def _groq_reply(role="software_engineering", mentions=("Python",), spent=(1000, 500)):
+    body = {"role_category": role, "role_reason": "Synthetic reason.",
+            "mentions": [{"surface": m, "category": "programming_language"} for m in mentions]}
+    return {
+        "id": "chatcmpl-synthetic",
+        "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(body)}}],
+        "usage": {"prompt_tokens": spent[0], "completion_tokens": spent[1]},
+    }
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.sleeps: list[float] = []
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_groq_completer_sends_strict_schema_and_maps_usage():
+    payloads = []
+
+    def request(payload, api_key):
+        payloads.append((payload, api_key))
+        return _groq_reply(spent=(1200, 300))
+
+    clock = FakeClock()
+    complete = groq_completer("key", "openai/gpt-oss-120b", request_fn=request,
+                              sleep_fn=clock.sleep, clock=clock)
+    reply = complete("system text", "user text")
+    payload, key = payloads[0]
+    assert key == "key" and payload["model"] == "openai/gpt-oss-120b"
+    assert payload["response_format"]["json_schema"]["strict"] is True
+    assert payload["temperature"] == 0 and payload["reasoning_effort"] == "low"
+    assert [m["role"] for m in payload["messages"]] == ["system", "user"]
+    assert reply.finish == "complete" and reply.request_id == "chatcmpl-synthetic"
+    assert reply.usage["input_tokens"] == 1200 and reply.usage["output_tokens"] == 300
+
+
+def test_groq_completer_paces_requests_to_respect_per_minute_limits():
+    clock = FakeClock()
+    complete = groq_completer(
+        "key", "m", interval_seconds=10.0, request_fn=lambda *_: _groq_reply(),
+        sleep_fn=clock.sleep, clock=clock,
+    )
+    for _ in range(3):
+        complete("s", "u")
+    assert clock.sleeps == [10.0, 10.0]
+
+
+def test_groq_completer_retries_short_limits_but_pauses_on_daily_limits():
+    clock = FakeClock()
+    calls = []
+
+    def short_then_ok(payload, api_key):
+        calls.append(1)
+        if len(calls) == 1:
+            raise GroqHTTPFailure(429, 4.0, "rate_limit_exceeded")
+        return _groq_reply()
+
+    complete = groq_completer("k", "m", interval_seconds=0, request_fn=short_then_ok,
+                              sleep_fn=clock.sleep, clock=clock)
+    assert complete("s", "u").finish == "complete" and len(calls) == 2
+    assert 5.0 in clock.sleeps  # waited Retry-After + 1
+
+    def daily(payload, api_key):
+        raise GroqHTTPFailure(429, 7200.0, "rate_limit_exceeded")
+
+    with pytest.raises(QuotaPause) as paused:
+        groq_completer("k", "m", interval_seconds=0, request_fn=daily,
+                       sleep_fn=clock.sleep, clock=clock)("s", "u")
+    assert paused.value.retry_after == 7200.0
+
+
+def test_groq_completer_classifies_errors_and_truncation():
+    clock = FakeClock()
+
+    def failing(status):
+        def request(payload, api_key):
+            raise GroqHTTPFailure(status, None, None)
+        return groq_completer("k", "m", interval_seconds=0, request_fn=request,
+                              sleep_fn=clock.sleep, clock=clock)
+
+    with pytest.raises(FatalLabelError):
+        failing(401)("s", "u")
+    with pytest.raises(LabelFailure) as error:
+        failing(500)("s", "u")  # retried twice, then recorded for that posting only
+    assert error.value.kind == "api_error"
+
+    truncated = _groq_reply()
+    truncated["choices"][0]["finish_reason"] = "length"
+    complete = groq_completer("k", "m", interval_seconds=0, request_fn=lambda *_: truncated,
+                              sleep_fn=clock.sleep, clock=clock)
+    assert complete("s", "u").finish == "truncated"
+
+
+def _groq_run(tmp_path, postings, request_fn, **kwargs):
+    corpus = _corpus(tmp_path, postings)
+    sample = _sample(tmp_path, "test-sample", corpus, [postings[0]])
+    options = {"count": 10, "send": True, "provider": "groq", "api_key": "synthetic",
+               "groq_request_fn": request_fn, "interval_seconds": 0, "workers": 1, **kwargs}
+    return run_silver_labelling(corpus, tmp_path / "out", [sample], **options), corpus, sample
+
+
+def test_groq_dry_run_reports_free_tier_sessions_without_a_key(tmp_path):
+    postings = [_posting(i) for i in range(14)]
+    corpus = _corpus(tmp_path, postings)
+    sample = _sample(tmp_path, "test-sample", corpus, [postings[0]])
+    summary = run_silver_labelling(corpus, tmp_path / "out", [sample], count=10, provider="groq")
+    assert summary["provider"] == "groq" and summary["model"] == "openai/gpt-oss-120b"
+    estimate = summary["free_tier_estimate"]
+    assert estimate["session_token_budget"] == 180_000
+    assert estimate["approx_postings_per_session"] >= 1
+    assert "cheaper_models" not in summary and not (tmp_path / "out").exists()
+
+
+def test_token_budget_stops_session_keeps_paid_work_and_resumes(tmp_path):
+    postings = [_posting(i) for i in range(14)]
+    calls = []
+
+    def request(payload, api_key):
+        calls.append(payload["messages"][1]["content"])
+        return _groq_reply(spent=(1000, 500))
+
+    first, corpus, sample = _groq_run(tmp_path, postings, request, token_budget=4000)
+    assert first["completed"] is False and first["stopped_because"] == "token_budget"
+    # Calls cost 1,500 tokens: the third crosses 4,000, so the fourth never starts.
+    assert first["labelled"] == 3 and len(calls) == 3
+    assert first["session_tokens"] == 4500
+    assert first["measured_tokens_per_posting"] == 1500
+    assert "rerun the same command" in first["note"]
+
+    second = run(corpus, tmp_path / "out", [sample], count=10, send=True, provider="groq",
+                 api_key="synthetic", groq_request_fn=request, interval_seconds=0,
+                 workers=1, token_budget=0)
+    assert second["completed"] is True and second["labelled"] == 10
+    assert len(calls) == 10  # every posting was paid for exactly once
+    manifest = json.loads(
+        (tmp_path / "out" / second["plan_id"] / "manifest.json").read_text()
+    )
+    assert manifest["provider"] == "groq" and manifest["usage"]["input_tokens"] == 10_000
+
+
+def test_daily_limit_pauses_the_run_without_recording_failures(tmp_path):
+    postings = [_posting(i) for i in range(14)]
+    calls = []
+
+    def request(payload, api_key):
+        calls.append(1)
+        if len(calls) > 2:
+            raise GroqHTTPFailure(429, 7200.0, "rate_limit_exceeded")
+        return _groq_reply()
+
+    result, _, _ = _groq_run(tmp_path, postings, request, token_budget=0)
+    assert result["completed"] is False and result["stopped_because"] == "rate_limit"
+    assert result["labelled"] == 2 and result["failed_this_session"] == {}
+    assert "retry after about 7200s" in result["note"]
+    assert not (tmp_path / "out" / result["plan_id"] / "failures.jsonl").exists()
