@@ -1,0 +1,6 @@
+CS310 Introduction to Machine Learning (SYNTHETIC EXAMPLE)
+Topics:
+- Statistics for data analysis
+- Regression, classification and clustering with Python
+- Evaluating models and avoiding over-fitting
+Assessment: coursework and a short report.

@@ -1,0 +1,7 @@
+CS201 Databases (SYNTHETIC EXAMPLE)
+Topics:
+- The relational model and database design
+- Writing queries in SQL; joins, grouping and subqueries
+- Practical work with MySQL
+- Transactions and why concurrent updates need care
+Assessment: lab portfolio and exam.

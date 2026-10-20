@@ -1,0 +1,6 @@
+CS202 Operating Systems (SYNTHETIC EXAMPLE)
+Topics:
+- Processes, threads, scheduling and memory management
+- Working at the Linux command line and writing shell scripts
+- File systems and permissions
+Assessment: labs and exam.

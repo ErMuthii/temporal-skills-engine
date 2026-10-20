@@ -1,0 +1,7 @@
+CS301 Software Engineering (SYNTHETIC EXAMPLE)
+Topics:
+- Requirements, design and modelling with UML
+- Agile development and working in teams
+- Code review, unit testing and maintaining a shared code base
+- Delivering software in small, frequent releases
+Assessment: team project and reflective report.

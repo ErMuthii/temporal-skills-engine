@@ -1,0 +1,7 @@
+CS220 Computer Networks (SYNTHETIC EXAMPLE)
+Topics:
+- Layered network models, addressing and routing
+- Reliable transport and congestion control
+- Cloud computing concepts: virtual machines, elasticity and why applications are moved to remote data centres
+- Basic network security ideas
+Assessment: exam and a packet-analysis lab.

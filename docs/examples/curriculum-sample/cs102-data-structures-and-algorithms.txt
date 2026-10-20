@@ -1,0 +1,6 @@
+CS102 Data Structures and Algorithms (SYNTHETIC EXAMPLE)
+Topics:
+- Arrays, linked lists, stacks, queues, trees and hash tables
+- Sorting and searching; algorithm complexity
+- Implementation in Java and a short introduction to C
+Assessment: written exam and programming assignments.

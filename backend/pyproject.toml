@@ -33,6 +33,10 @@ extractor-training = [
     "gliner==0.2.24",
     "transformers>=4.51,<5",
 ]
+curriculum = [
+    "pypdf>=6.21.1",
+    "python-docx>=1.2.0",
+]
 
 [dependency-groups]
 dev = [

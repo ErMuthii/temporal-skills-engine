@@ -123,13 +123,18 @@ def _value(report: dict[str, Any], source: str) -> Any:
 
 
 class _Builder:
-    def __init__(self, report: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        report: dict[str, Any],
+        resolver: Callable[[dict[str, Any], str], Any] | None = None,
+    ) -> None:
         self.report = report
+        self.resolver = resolver
         self.facts: dict[str, dict[str, str]] = {}
         self.sentences: list[dict[str, Any]] = []
 
     def fact(self, key: str, source: str, fmt: str) -> str | None:
-        value = _value(self.report, source)
+        value = (self.resolver or _value)(self.report, source)
         if value is None:
             return None
         self.facts[key] = {"source": source, "format": fmt, "rendered": FORMATTERS[fmt](value)}
@@ -291,13 +296,17 @@ def _remove(text: str, rendered: str) -> str:
     return re.sub(pattern, "", text)
 
 
-def validate_explanation(explanation: dict[str, Any], report: dict[str, Any]) -> list[str]:
+def validate_explanation(
+    explanation: dict[str, Any],
+    report: dict[str, Any],
+    resolver: Callable[[dict[str, Any], str], Any] | None = None,
+) -> list[str]:
     """Problems found; an empty list means every number and label matches the report."""
     problems: list[str] = []
     facts = explanation["facts"]
     for key, fact in facts.items():
         try:
-            expected = FORMATTERS[fact["format"]](_value(report, fact["source"]))
+            expected = FORMATTERS[fact["format"]]((resolver or _value)(report, fact["source"]))
         except (KeyError, ValueError, IndexError, TypeError):
             problems.append(f"fact '{key}' cannot be found in the report")
             continue
@@ -320,3 +329,8 @@ def validate_explanation(explanation: dict[str, Any], report: dict[str, Any]) ->
         if re.search(r"\d", leftover):
             problems.append(f"sentence has a number not backed by a fact: {text!r}")
     return problems
+
+
+# Public names for other explanation builders (for example the curriculum gap report).
+FactBuilder = _Builder
+lookup_path = _lookup

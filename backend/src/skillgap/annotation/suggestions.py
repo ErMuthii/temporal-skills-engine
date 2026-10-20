@@ -8,7 +8,7 @@ import importlib.metadata
 import re
 import sys
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -16,7 +16,7 @@ from uuid import uuid4
 from skillgap.annotation.dataset import CanonicalVacancy
 from skillgap.annotation.io import read_jsonl, write_json, write_jsonl
 from skillgap.annotation.skills import SkillSuggestionSet, SuggestedSkill
-from skillgap.annotation.taxonomy import TAXONOMY_VERSION, TECHNOLOGY_TERMS
+from skillgap.annotation.taxonomy import TAXONOMY_VERSION, TECHNOLOGY_TERMS, TechnologyTerm
 from skillgap.ingestion.manifest import sha256_file, utc_now
 
 DEFAULT_MODEL = "urchade/gliner_small-v2.1"
@@ -43,8 +43,14 @@ for term in TECHNOLOGY_TERMS:
         ALIASES[normalized] = term.id
 
 
-def vocabulary_spans(text: str) -> Iterator[SuggestedSkill]:
-    """Supplement NER with bounded explicit aliases, never inferred skills."""
+def alias_matches(
+    text: str, terms: Iterable[TechnologyTerm] | None = None
+) -> Iterator[tuple[TechnologyTerm, re.Match[str]]]:
+    """Explicit alias matches for any vocabulary; no taxonomy validation, never inference.
+
+    `terms` defaults to the configured vocabulary. Pass another to match a specific taxonomy
+    version, for example the one a market report was extracted with.
+    """
     # Most vocabulary labels are absent from any one posting. A cheap substring
     # gate avoids hundreds of regex scans while retaining the original regex for
     # exact boundaries and offsets. Fold whitespace because the regex accepts
@@ -52,7 +58,7 @@ def vocabulary_spans(text: str) -> Iterator[SuggestedSkill]:
     # ASCII i against dotless ı, which casefold does not, so bypass that gate.
     folded_text = " ".join(text.casefold().split())
     safe_prefilter = "\u0131" not in text
-    for term in TECHNOLOGY_TERMS:
+    for term in terms if terms is not None else TECHNOLOGY_TERMS:
         for alias in [term.name, *term.aliases]:
             if (
                 safe_prefilter
@@ -72,16 +78,22 @@ def vocabulary_spans(text: str) -> Iterator[SuggestedSkill]:
                         flags=re.IGNORECASE,
                     ):
                         continue
-                yield SuggestedSkill(
-                    start_char=match.start(),
-                    end_char=match.end(),
-                    surface=match.group(),
-                    skill_id=term.id,
-                    requirement="unclear",
-                    model_score=None,
-                    entity_label=term.category,
-                    origin="taxonomy_match",
-                )
+                yield term, match
+
+
+def vocabulary_spans(text: str) -> Iterator[SuggestedSkill]:
+    """Supplement NER with bounded explicit aliases, never inferred skills."""
+    for term, match in alias_matches(text):
+        yield SuggestedSkill(
+            start_char=match.start(),
+            end_char=match.end(),
+            surface=match.group(),
+            skill_id=term.id,
+            requirement="unclear",
+            model_score=None,
+            entity_label=term.category,
+            origin="taxonomy_match",
+        )
 
 
 def _chunks(text: str) -> Iterator[tuple[int, str]]:

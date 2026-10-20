@@ -1,0 +1,7 @@
+CS210 Web Development (SYNTHETIC EXAMPLE)
+Topics:
+- Structure and style with HTML and CSS
+- Interactive pages with JavaScript
+- How browsers and servers exchange requests and responses
+- Hosting a simple site and keeping its code in Git
+Assessment: a group website.
