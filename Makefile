@@ -9,7 +9,8 @@ PNPM := pnpm
 	freeze-split build-dataset install-suggestions skill-suggest skill-evaluate skill-export \
 	training-sample build-training-dataset train-skill-suggest dataset-refresh-audit boundary-evaluate \
 	boundary-benchmark install-role-model role-pilot-score role-pilot-evaluate role-corpus-preview \
-	onet-stage skill-test-sample skill-test-export candidate-discover candidate-triage candidate-promote
+	onet-stage skill-test-sample skill-test-export candidate-discover candidate-triage candidate-promote \
+	silver-label
 
 help:
 	@echo "Temporal Skills Engine development commands"
@@ -69,6 +70,7 @@ help:
 	@echo "  make candidate-discover Rank pinned O*NET examples in non-test corpus (optional LIMIT)"
 	@echo "  make candidate-triage Dry-run name-only Groq vocabulary triage; SEND=1 sends names only"
 	@echo "  make candidate-promote Build a new immutable taxonomy from saved admin decisions"
+	@echo "  make silver-label    Dry-run Claude silver labelling for TRAINING data; SEND=1 sends text"
 
 onet-stage:
 	@test -n "$(ONET_XLSX)" || (echo "Set ONET_XLSX=/path/to/Software Skills.xlsx" >&2; exit 2)
@@ -113,6 +115,21 @@ candidate-promote:
 		--discovery-root "$(abspath data/processed/candidate_discovery)" \
 		--output-root "$(abspath data/processed/vocabulary_versions)" \
 		$(if $(DISCOVERY_ID),--discovery-id "$(DISCOVERY_ID)",)
+
+SILVER_CORPUS_DIR ?= data/processed/global_corpora/1609fe83ad48a23bd13938cc096b7af6b919b4ceef21873d0643fdfe14cd7a15
+SILVER_TEST_SAMPLE_DIR ?= data/processed/skill_test_samples/evaluations/5e1003fe71add33dafb0411172828e76fd9816dcbafdd71c372f854b8d66ecdd
+
+# The untouched test sample is always excluded; add every development sample you label with
+# DEV_SAMPLE_DIRS="/abs/path/one /abs/path/two" so no evaluation posting becomes training data.
+silver-label:
+	cd backend && $(UV) run python -m skillgap.market.silver_labels \
+		--corpus "$(abspath $(SILVER_CORPUS_DIR))" \
+		--output-root "$(abspath data/processed/silver_labels)" \
+		--exclude-sample-dir "$(abspath $(SILVER_TEST_SAMPLE_DIR))" \
+		$(foreach dir,$(DEV_SAMPLE_DIRS),--exclude-sample-dir "$(abspath $(dir))") \
+		--count "$(or $(COUNT),2000)" --seed "$(or $(SEED),silver-train-v1)" \
+		--model "$(or $(MODEL),claude-opus-5-5)" --workers "$(or $(WORKERS),4)" \
+		$(if $(EFFORT),--effort "$(EFFORT)",) $(if $(SEND),--send,)
 
 install-role-model:
 	cd backend && $(UV) sync --extra role-model --all-groups
