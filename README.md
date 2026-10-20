@@ -110,6 +110,15 @@ Backend tests use synthetic fixtures. PostgreSQL integration tests require `TEST
 
 The private Kenyan email ingestion, boundary review, skill annotation, and development extraction workflows are documented in the [training review guide](docs/training-review.md), [data privacy guide](data/README.md), and [local extraction section](docs/global-workflow.md). Raw mailboxes, CVs, personal identifiers, private labels, database dumps, `.env`, and generated model artifacts must stay out of Git.
 
+## Experiments and comparison features
+
+- [Learned role-eligibility classifier](docs/eligibility-classifier.md): scored on human gold
+  against the title rules; nothing changes the frozen corpus.
+- [Curriculum gap analysis](docs/curriculum-gap.md): compares course outlines with the skills named
+  in postings (admin preview).
+- [Learned skill extractor](docs/learned-extractor.md), [silver labelling](docs/silver-labelling.md)
+  and [plain-language explanations](docs/explanations.md).
+
 ## Remaining work
 
 Independently label and evaluate the reserved skill and role-eligibility samples; resolve known title-rule and vocabulary errors in new versions; test usability with students; complete the final Chapter 5 evidence; and prepare production authentication, account-deletion handling, security review, and deployment. GLiNER and JobBERT experiments are development pilots, not the completed global dictionary batch.

@@ -10,7 +10,8 @@ PNPM := pnpm
 	training-sample build-training-dataset train-skill-suggest dataset-refresh-audit boundary-evaluate \
 	boundary-benchmark install-role-model role-pilot-score role-pilot-evaluate role-corpus-preview \
 	onet-stage skill-test-sample skill-test-export candidate-discover candidate-triage candidate-promote \
-	silver-label extractor-data extractor-train extractor-eval silver-chat-export silver-chat-import
+	silver-label extractor-data extractor-train extractor-eval silver-chat-export silver-chat-import \
+	curriculum-analyze eligibility-train eligibility-audit
 
 help:
 	@echo "Temporal Skills Engine development commands"
@@ -73,6 +74,9 @@ help:
 	@echo "  make silver-label    Dry-run silver labelling for TRAINING data (PROVIDER=groq|anthropic); SEND=1 sends text"
 	@echo "  make silver-chat-export Write pasteable batches of unlabelled postings (RUN_DIR; PER_BATCH, LIMIT, AGAIN=1)"
 	@echo "  make silver-chat-import Validate saved chat replies and store the labels (RUN_DIR, MODEL_NAME)"
+	@echo "  make curriculum-analyze Compare course outlines with job postings (COURSES_DIR; ROLE, SEMANTIC=1)"
+	@echo "  make eligibility-train Train and score the role-eligibility classifier (SILVER_RUNS, OUTPUT_DIR)"
+	@echo "  make eligibility-audit List postings the classifier questions (MODEL, OUTPUT, SILVER_RUNS)"
 	@echo "  make extractor-data  Build GLiNER training windows from silver runs (SILVER_RUNS, DEV_SAMPLE_DIRS)"
 	@echo "  make extractor-train Fine-tune GLiNER on a built dataset (DATASET_DIR, OUTPUT_DIR; use a GPU)"
 	@echo "  make extractor-eval  Score extractors on human gold labels (SAMPLE_DIR; DICTIONARY=1, MODELS='name=path')"
@@ -149,6 +153,32 @@ silver-chat-import:
 	cd backend && $(UV) run python -m skillgap.market.silver_chat import \
 		--corpus "$(abspath $(SILVER_CORPUS_DIR))" --run-dir "$(abspath $(RUN_DIR))" \
 		--model-name "$(MODEL_NAME)"
+
+ELIGIBILITY_GOLD_DIR ?= data/processed/eligibility_review/0ddff44c405085ed6d4cff56454698f8c5bbe70470c83fedcba4628b94c1c9a0
+
+curriculum-analyze:
+	@test -n "$(COURSES_DIR)" || (echo "Set COURSES_DIR=data/raw/curriculum (one outline file per course)" >&2; exit 2)
+	cd backend && $(UV) run --extra role-model --extra curriculum python -m skillgap.market.curriculum \
+		--courses "$(abspath $(COURSES_DIR))" --output-root "$(abspath data/processed/curriculum_gap)" \
+		$(if $(ROLE),--role "$(ROLE)",) $(if $(COUNTRY),--country "$(COUNTRY)",) \
+		$(if $(BATCH_ID),--batch-id "$(BATCH_ID)",) $(if $(PERIOD),--period "$(PERIOD)",) \
+		$(if $(TOP_N),--top-n "$(TOP_N)",) $(if $(SEMANTIC),--semantic,)
+
+eligibility-train:
+	@test -n "$(SILVER_RUNS)" && test -n "$(OUTPUT_DIR)" || (echo "Set SILVER_RUNS=\"/abs/run ...\" and OUTPUT_DIR" >&2; exit 2)
+	cd backend && $(UV) run --extra role-model python -m skillgap.market.eligibility_model train \
+		--corpus "$(abspath $(SILVER_CORPUS_DIR))" --gold-dir "$(abspath $(ELIGIBILITY_GOLD_DIR))" \
+		--output-dir "$(abspath $(OUTPUT_DIR))" \
+		--exclude-sample-dir "$(abspath $(SILVER_TEST_SAMPLE_DIR))" \
+		$(foreach dir,$(DEV_SAMPLE_DIRS),--exclude-sample-dir "$(abspath $(dir))") \
+		$(foreach dir,$(SILVER_RUNS),--silver-run "$(abspath $(dir))")
+
+eligibility-audit:
+	@test -n "$(MODEL)" && test -n "$(OUTPUT)" || (echo "Set MODEL=<model-*.joblib> and OUTPUT=<report.json>" >&2; exit 2)
+	cd backend && $(UV) run python -m skillgap.market.eligibility_model audit \
+		--model "$(abspath $(MODEL))" --corpus "$(abspath $(SILVER_CORPUS_DIR))" \
+		--output "$(abspath $(OUTPUT))" \
+		$(foreach dir,$(SILVER_RUNS),--skip-silver-run "$(abspath $(dir))")
 
 extractor-data:
 	@test -n "$(SILVER_RUNS)" || (echo "Set SILVER_RUNS=\"/abs/run-one /abs/run-two\"" >&2; exit 2)
