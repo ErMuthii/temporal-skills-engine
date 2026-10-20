@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from skillgap.api.routes.account import router as account_router
 from skillgap.api.routes.annotations import router as annotations_router
+from skillgap.api.routes.curriculum import router as curriculum_router
 from skillgap.api.routes.eligibility import router as eligibility_router
 from skillgap.api.routes.extractions import router as extractions_router
 from skillgap.api.routes.health import router as health_router
@@ -21,4 +22,5 @@ api_router.include_router(eligibility_router)
 api_router.include_router(skill_test_review_router)
 api_router.include_router(skill_development_review_router)
 api_router.include_router(market_router)
+api_router.include_router(curriculum_router)
 api_router.include_router(vocabulary_router)
