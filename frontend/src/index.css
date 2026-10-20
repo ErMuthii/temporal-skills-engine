@@ -1720,3 +1720,35 @@ body:has(.career-shell), body:has(.career-auth-screen) { background: #f5f7fb; }
 .career-link-button { padding: 0; border: 0; background: none; color: var(--primary); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 .career-source-list mark, .career-evidence mark { padding: 0 0.15em; border-radius: 3px; background: #dfeaff; color: #102a61; font-weight: 650; box-shadow: inset 0 -2px 0 #245ad1; }
+
+/* ---- Landing page: focus chooser and what changed ---------------------------------- */
+.career-focus { display: grid; gap: 0.6rem; }
+.career-focus h2 { margin: 0; font-size: 0.95rem; color: #3b4d66; font-weight: 650; }
+.career-focus-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.career-focus-chips button { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 40px; padding: 0 0.95rem; border: 1px solid #cbd7e8; border-radius: 999px; background: #fff; color: #20344f; font: inherit; font-size: 0.9rem; font-weight: 560; cursor: pointer; }
+.career-focus-chips button svg { width: 16px; height: 16px; color: #2865bf; }
+.career-focus-chips button:hover:not(:disabled) { border-color: #6c99d8; background: #f2f7ff; }
+.career-focus-chips button[aria-pressed="true"] { border-color: #245ad1; background: #245ad1; color: #fff; }
+.career-focus-chips button[aria-pressed="true"] svg { color: #fff; }
+.career-focus-note { margin: 0; color: #5b6b81; font-size: 0.85rem; }
+.career-focus-note a, .career-start-hint a { color: var(--primary); text-underline-offset: 3px; }
+.career-whats-changing { display: grid; gap: 1rem; padding: 1.4rem 1.5rem; border: 1px solid #dce5f0; border-radius: 16px; background: #fff; }
+.career-whats-changing .career-section-heading { padding: 0; }
+.career-whats-changing h2 { margin: 0; font-size: 1.35rem; letter-spacing: -0.03em; }
+.career-whats-changing .career-section-heading p { margin: 0.3rem 0 0; color: #5b6b81; font-size: 0.9rem; }
+.career-mover-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
+.career-mover-column h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
+.career-mover-column ol { display: grid; gap: 0.15rem; margin: 0; padding: 0; list-style: none; }
+.career-mover-column li { display: grid; gap: 0.1rem; padding: 0.55rem 0; border-top: 1px solid #e6edf6; }
+.career-mover-column li a { width: fit-content; min-height: 24px; color: #173f8c; font-weight: 650; text-underline-offset: 3px; }
+.career-mover-column li span { color: #3f5069; font-size: 0.85rem; }
+.career-mover-column li small { color: #5b6b81; font-size: 0.8rem; }
+.career-mover-column > p, .career-mover-note { margin: 0; color: #5b6b81; font-size: 0.88rem; }
+.career-mover-note { grid-column: 1 / -1; }
+.career-start-hint { margin: 0; color: #5b6b81; font-size: 0.88rem; }
+@media (max-width: 900px) { .career-mover-grid { grid-template-columns: 1fr; } .career-whats-changing { padding: 1.1rem; } }
+
+/* Filters line up by their labels even when one control carries a helper note. */
+@media (min-width: 621px) {
+  .career-page-filters, .career-page-filters .career-controls { align-items: flex-start; }
+}

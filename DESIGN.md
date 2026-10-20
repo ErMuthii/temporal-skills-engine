@@ -283,7 +283,7 @@ At widths at or below (1100px), source/editor and extraction pairs stack; review
 
 Desktop source reading is capped at (64vh), extraction source at (60vh), and the editor at (min(78vh, 1000px)). Below (768px), source caps become (50vh) and the editor cap (78vh). Editor headers and bottom actions remain sticky within the editor's scroll area. Mobile editor action buttons have a minimum height of (40px).
 
-The student page uses a white top bar and a centered main canvas capped at (1380px). An animated text introduction and global skill search lead into optional pathway chips; on narrow screens the chips scroll horizontally. Geography and period controls precede a bubble landscape, then a source-backed insight and an exact ranked skill panel with timeline and declared-skills stack in an approximately (1.22fr / 0.78fr) desktop grid. That grid becomes one column at (1050px); the insight coverage column stacks at (800px). At (620px), filters become vertical and each skill row reflows so the bar remains legible. These are student breakpoints, not replacements for the admin sidebar behavior.
+The student page uses a white top bar and a centered main canvas capped at (1380px). Below (760px) the links collapse behind a **Menu** button (44px) while the account menu stays visible beside it; links are 44px tall in the open panel. The landing page opens with a plain question, a row of focus chips, and a "What changed" panel of Rising, Falling and Most common skills (one column on narrow screens). Interest, location and period are one shared choice across pages. The landscape page shows the 40 most common skills as bubbles by default, with chart options in a disclosure. These are student breakpoints, not replacements for the admin sidebar behavior.
 
 ## Elevation & Depth
 
@@ -357,9 +357,15 @@ Transitions are short and functional: standard controls (150ms), desktop sidebar
 
 ### Student pathway and evidence patterns
 
-The career top bar is horizontal and simple, not the administrator's sidebar. Pathway chips are optional filters; no pathway choice is required to explore or save known skills. Global search switches to all pathways before narrowing observed skills. Native selects filter location and period. The bubble landscape is an interactive overview: area approximates mention share, color distinguishes signed month-on-month percentage-point movement, and position carries no meaning. Exact percentages and counts are repeated in the ranked list. A selected skill row turns lightly blue while its cobalt bar, four-month timeline and source excerpt panel update together. The monthly observation buttons distinguish selected and unavailable samples. The `Mark known` control changes to `Known` without implying that a mention is a job requirement.
+The career top bar is horizontal and simple, not the administrator's sidebar. The focus chips are optional filters that save as they are chosen; no pathway is required and there is no setup form. The landing page leads with what changed: a skill counts as a mover only when its month-on-month comparison is valid and at least 30 postings mention it, and the panel says how far a typical skill moved so small changes are not over-read. Marking known skills lives on My skills, which follows the chosen pathway but looks up names from an unfiltered report so a marked skill never disappears.
 
-The insight stage states a leading skill in plain language and immediately gives its posting numerator and denominator. The opening text animates in once and respects reduced motion; the data itself does not move. Evidence excerpts retain posting title, company, location, date and source link. Loading, unavailable and insufficient-sample states remain explicit. Student controls transition over (160ms), and the project-wide reduced-motion override still applies.
+The bubble landscape is an interactive overview: area approximates the chosen measure, color distinguishes the direction of month-on-month change, and position carries no meaning. The chart is a single tab stop; arrow keys move between bubbles in list order. Exact percentages and counts are repeated in the ranked list. Selecting a skill shows a short plain-language summary (every number re-checked against the data), then source excerpts.
+
+**One vocabulary.** Say "postings", never "posts" or "mentions"; say "up 1.3 points" or "down 1.3 points", never "-1.3 pp", and define points once under each page's filters. Describe what a mention is once, in "About these numbers", instead of repeating disclaimers.
+
+**Evidence excerpts** start and end on word boundaries, highlight the matched skill, use ellipses where the text continues, and show dates in UTC in an unambiguous format. Source links say they open a new tab. The Trends page always shows a skill, and its summary and excerpts load for that skill without a click.
+
+**Accessibility floor.** Links and buttons are at least 24px tall (44px on touch screens), every student control has a solid 2px focus ring, loading states stay light, and the account menu is never hidden inside a collapsed menu.
 
 **The Source-Backed Finding Rule.** A prominent student percentage must be paired with its posting count, period and coverage context; color or chart height alone is never the claim.
 

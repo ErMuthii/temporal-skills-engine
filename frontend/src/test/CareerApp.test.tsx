@@ -220,31 +220,100 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("interest and optional known skills lead to a dedicated landscape page", async () => {
-  const fetcher = mockApi();
+// Five skills with enough postings to count as movers: three rose, two fell.
+const moversReport = {
+  ...report,
+  skills: [
+    ["Alpha", 30, 36],
+    ["Bravo", 31, 34],
+    ["Charlie", 36, 32],
+    ["Delta", 35, 31],
+    ["Echo", 32, 33],
+  ].map(([name, before, after]) => ({
+    skill_id: String(name).toLowerCase(),
+    name,
+    unique_postings: Number(before) + Number(after),
+    periods: [
+      {
+        period: "2026-08",
+        postings_mentioning_skill: before,
+        total_postings: 40,
+        share_pct: Number(before) * 2.5,
+        change_percentage_points: null,
+        comparison_state: "insufficient_or_incomplete_data",
+      },
+      {
+        period: "2026-09",
+        postings_mentioning_skill: after,
+        total_postings: 40,
+        share_pct: Number(after) * 2.5,
+        change_percentage_points: (Number(after) - Number(before)) * 2.5,
+        comparison_state: "comparable",
+      },
+    ],
+  })),
+};
+
+test("the landing page leads with what changed and saves the focus as it is chosen", async () => {
+  const fetcher = mockApi(undefined, { roleReport: moversReport });
   renderPages();
   expect(
-    await screen.findByRole("heading", { name: "Find your starting point" }),
+    await screen.findByRole("heading", {
+      name: "What are employers asking for right now?",
+    }),
   ).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /Data & AI/i }));
-  fireEvent.change(screen.getByRole("searchbox", { name: "Search skills" }), {
-    target: { value: "Pyt" },
-  });
-  fireEvent.click(await screen.findByRole("button", { name: /Python/i }));
-  fireEvent.click(
-    screen.getByRole("button", { name: /Explore skill landscape/i }),
-  );
+  // No setup form: there is no skill search and no step to complete first.
+  expect(screen.queryByRole("searchbox", { name: "Search skills" })).toBeNull();
   expect(
-    await screen.findByRole("heading", { name: "Skill landscape" }),
+    await screen.findByText(/not enough data yet to compare skills/),
   ).toBeInTheDocument();
-  const put = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+
+  fireEvent.click(screen.getByRole("button", { name: "Data & AI" }));
+  const put = await waitFor(() => {
+    const call = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(call).toBeDefined();
+    return call;
+  });
   expect(JSON.parse(String(put?.[1]?.body))).toEqual({
     role_family: "data_ai",
-    known_skill_ids: ["python"],
+    known_skill_ids: [],
   });
+  expect(screen.getByRole("button", { name: "Data & AI" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  const rising = await screen.findByRole("region", { name: "Rising" });
+  expect(
+    within(rising).getAllByRole("link").map((link) => link.textContent),
+  ).toEqual(["Alpha", "Bravo", "Echo"]);
+  expect(within(rising).getByRole("link", { name: "Alpha" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("skill=alpha"),
+  );
+  expect(within(rising).getByRole("link", { name: "Alpha" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("role=data_ai"),
+  );
+  const falling = screen.getByRole("region", { name: "Falling" });
+  expect(
+    within(falling).getAllByRole("link").map((link) => link.textContent),
+  ).toEqual(["Charlie", "Delta"]);
+  expect(within(falling).getAllByText("down 10.0 points")).toHaveLength(2);
+  expect(
+    screen.getByText(/a typical skill moved about 10\.0 points, so changes near that size are small/),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Explore every skill/ })).toHaveAttribute(
+    "href",
+    "/landscape",
+  );
+  expect(screen.getByRole("link", { name: "Mark them" })).toHaveAttribute(
+    "href",
+    "/my-skills",
+  );
 });
 
-test("new session asks before clearing and only resets after confirmation", async () => {
+test("resetting asks first and only clears after confirmation", async () => {
   const fetcher = mockApi({
     role_family: "data_ai",
     known_skill_ids: ["python"],
@@ -252,16 +321,14 @@ test("new session asks before clearing and only resets after confirmation", asyn
   renderPages("/?restart=1");
   const dialog = await screen.findByRole("alertdialog");
   expect(dialog).toHaveTextContent(/will be cleared/i);
-  fireEvent.click(
-    within(dialog).getByRole("button", { name: "Keep current session" }),
-  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "Keep my choices" }));
   expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(
     false,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Start a new session" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Reset my choices" }));
   fireEvent.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", {
-      name: "Clear and start again",
+      name: "Clear my choices",
     }),
   );
   await waitFor(() =>
@@ -395,7 +462,7 @@ test("a failed profile request remains an error with a retry", async () => {
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(
-    await screen.findByRole("heading", { name: "Find your starting point" }),
+    await screen.findByRole("heading", { name: "What are employers asking for right now?" }),
   ).toBeInTheDocument();
 });
 
