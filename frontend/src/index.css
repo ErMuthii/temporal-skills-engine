@@ -1680,3 +1680,43 @@
 .vocabulary-review__choices input { accent-color: var(--primary); }
 .vocabulary-review__actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 @media (max-width: 900px) { .vocabulary-review__grid { grid-template-columns: 1fr; } .vocabulary-review__queue { max-height: 23rem; overflow-y: auto; } }
+
+/* ---- UI audit fixes (student pages) -------------------------------------------------
+   Later rules on purpose: they refine the layered student styles above. */
+html:has(.career-shell), html:has(.career-auth-screen),
+body:has(.career-shell), body:has(.career-auth-screen) { background: #f5f7fb; }
+
+.career-topbar { display: flex; flex-direction: row; align-items: center; gap: 1rem; }
+.career-nav { flex: 1; justify-content: flex-end; flex-wrap: wrap; width: auto; overflow: visible; padding-bottom: 0; }
+.career-nav a { display: inline-flex; align-items: center; min-height: 36px; }
+.career-account { display: flex; align-items: center; min-height: 36px; }
+.career-menu-button { display: none; }
+@media (max-width: 760px) {
+  .career-topbar { display: grid; grid-template-columns: auto 1fr auto auto; grid-template-areas: "brand . menu account" "nav nav nav nav"; align-items: center; padding-block: 0.5rem; }
+  .career-brand { grid-area: brand; }
+  .career-menu-button { grid-area: menu; display: inline-flex; align-items: center; min-height: 44px; padding: 0 1rem; border: 1px solid var(--input); border-radius: 10px; background: #fff; color: var(--foreground); font: inherit; font-weight: 600; cursor: pointer; }
+  .career-account { grid-area: account; }
+  .career-nav { grid-area: nav; display: none; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; width: 100%; margin-top: 0.4rem; padding-top: 0.25rem; border-top: 1px solid var(--border); overflow: visible; }
+  .career-nav[data-open="true"] { display: flex; }
+  .career-nav a { min-height: 44px; font-size: 0.95rem; white-space: normal; }
+  .career-restart-link { border-left: 0; padding-left: 0; }
+}
+
+/* Links that were 21–22px tall now meet the 24px minimum, and 44px on touch screens. */
+.career-next-skills a, .career-source-list a, .career-method-note a { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 32px; }
+.career-source-list a svg, .career-next-skills a svg { width: 13px; height: 13px; flex: 0 0 auto; }
+@media (pointer: coarse) {
+  .career-nav a, .career-next-skills a, .career-source-list a, .career-skill-chips button { min-height: 44px; }
+}
+
+/* A solid, high-contrast focus indicator on every student control. */
+.career-shell :focus-visible, .career-auth-screen :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.career-shell input:focus-visible, .career-shell select:focus-visible, .career-shell textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; box-shadow: none; }
+
+.career-eyebrow, .career-step { font-size: 0.8rem; }
+.career-chart-options { margin: 0.25rem 0 0.5rem; }
+.career-chart-options summary { display: flex; align-items: center; min-height: 32px; width: fit-content; color: #2e4f86; font-weight: 600; cursor: pointer; }
+.career-chart-options[open] summary { margin-bottom: 0.4rem; }
+.career-link-button { padding: 0; border: 0; background: none; color: var(--primary); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+.career-source-list mark, .career-evidence mark { padding: 0 0.15em; border-radius: 3px; background: #dfeaff; color: #102a61; font-weight: 650; box-shadow: inset 0 -2px 0 #245ad1; }

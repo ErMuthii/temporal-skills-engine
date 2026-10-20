@@ -1,0 +1,69 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, expect, test, vi } from "vitest";
+import { CareerLayout } from "../CareerApp";
+
+vi.mock("@clerk/react", () => ({
+  useAuth: () => ({ isLoaded: true, isSignedIn: true, getToken: async () => "t" }),
+  SignIn: () => null,
+  SignUp: () => null,
+  UserButton: () => <button type="button">Account menu</button>,
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderLayout() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ ok: true, json: async () => ({ is_admin: false }) })),
+  );
+  return render(
+    <MemoryRouter initialEntries={["/"]}>
+      <Routes>
+        <Route element={<CareerLayout />}>
+          <Route index element={<Link to="/trends">Open trends</Link>} />
+          <Route path="trends" element={<p>Trends page</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+test("the menu button controls the links, and the account menu never hides inside it", () => {
+  renderLayout();
+  const menu = screen.getByRole("button", { name: "Menu" });
+  expect(menu).toHaveAttribute("aria-expanded", "false");
+  expect(menu).toHaveAttribute("aria-controls", "career-nav");
+  const nav = screen.getByRole("navigation", { name: "Student navigation" });
+  expect(nav).toHaveAttribute("data-open", "false");
+  expect(nav).not.toContainElement(
+    screen.getByRole("button", { name: "Account menu" }),
+  );
+
+  fireEvent.click(menu);
+  expect(screen.getByRole("button", { name: "Close" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  expect(nav).toHaveAttribute("data-open", "true");
+  expect(screen.getByRole("link", { name: "Reset my choices" })).toHaveAttribute(
+    "href",
+    "/?restart=1",
+  );
+  fireEvent.keyDown(screen.getByRole("button", { name: "Close" }), { key: "Escape" });
+  expect(nav).toHaveAttribute("data-open", "false");
+});
+
+test("choosing a destination closes the menu", () => {
+  renderLayout();
+  fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+  fireEvent.click(screen.getByRole("link", { name: "Trends & evidence" }));
+  expect(screen.getByText("Trends page")).toBeInTheDocument();
+  expect(screen.getByRole("navigation", { name: "Student navigation" })).toHaveAttribute(
+    "data-open",
+    "false",
+  );
+});

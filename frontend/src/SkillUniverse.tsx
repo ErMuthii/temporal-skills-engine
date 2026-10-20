@@ -85,6 +85,7 @@ export default function SkillUniverse({
   const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
   const [width, setWidth] = useState(1100);
   const [hovered, setHovered] = useState<Hovered | null>(null);
+  const [roving, setRoving] = useState<string | null>(null);
   const height = Math.max(460, Math.min(740, width * 0.59));
 
   useEffect(() => {
@@ -217,6 +218,30 @@ export default function SkillUniverse({
     };
   }, [nodes, width, height]);
 
+  // One tab stop for the whole chart; arrow keys move between bubbles in list order.
+  const tabStop =
+    nodes.find((node) => node.id === roving)?.id ??
+    nodes.find((node) => node.id === selectedId)?.id ??
+    nodes[0]?.id;
+  function moveFocus(from: number, key: string) {
+    const last = nodes.length - 1;
+    const target =
+      key === "ArrowRight" || key === "ArrowDown"
+        ? Math.min(last, from + 1)
+        : key === "ArrowLeft" || key === "ArrowUp"
+          ? Math.max(0, from - 1)
+          : key === "Home"
+            ? 0
+            : key === "End"
+              ? last
+              : null;
+    if (target === null) return false;
+    const id = nodes[target].id;
+    setRoving(id);
+    nodeRefs.current.get(id)?.focus();
+    return true;
+  }
+
   function adjustZoom(factor: number) {
     const svg = svgRef.current;
     const behavior = zoomRef.current;
@@ -283,11 +308,11 @@ export default function SkillUniverse({
       <svg
         ref={svgRef}
         viewBox={`0 0 ${width} ${height}`}
-        aria-label="Interactive skill bubbles. Drag a bubble, pan the background, or zoom. Select a bubble to inspect its evidence."
+        aria-label="Interactive skill bubbles. Use the arrow keys to move between bubbles and Enter to open one, or drag, pan and zoom with a pointer."
         role="group"
       >
         <g ref={layerRef}>
-          {nodes.map((node) => (
+          {nodes.map((node, nodeIndex) => (
             <g
               key={node.id}
               ref={(element) => {
@@ -299,25 +324,28 @@ export default function SkillUniverse({
               data-selected={selectedId === node.id}
               transform={`translate(${node.x ?? width / 2}, ${node.y ?? height / 2})`}
               role="button"
-              tabIndex={0}
+              tabIndex={node.id === tabStop ? 0 : -1}
               aria-label={`${node.name}: ${node.share.toFixed(1)}% of ${node.total.toLocaleString()} postings, ${node.postings.toLocaleString()} postings mentioning it; ${node.change === null ? "no prior comparison" : `${changeWords(node.change)} versus the previous month`}`}
               onClick={() => onSelect(node.id)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
                   onSelect(node.id);
+                } else if (moveFocus(nodeIndex, event.key)) {
+                  event.preventDefault();
                 }
               }}
               onPointerEnter={(event) => showTooltip(node, event)}
               onPointerMove={(event) => showTooltip(node, event)}
               onPointerLeave={() => setHovered(null)}
-              onFocus={() =>
+              onFocus={() => {
+                setRoving(node.id);
                 setHovered({
                   skill: node,
                   x: node.x ?? width / 2,
                   y: node.y ?? height / 2,
-                })
-              }
+                });
+              }}
               onBlur={() => setHovered(null)}
             >
               <circle r={node.radius} />

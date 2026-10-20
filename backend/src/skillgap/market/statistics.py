@@ -1,6 +1,7 @@
 """Posting-level prevalence, explicit denominators, and adjacent-month comparisons."""
 
 import json
+import re
 from collections import Counter, defaultdict
 from datetime import date
 from hashlib import sha256
@@ -386,6 +387,24 @@ async def warm_pathway_reports(
     return sorted(totals)
 
 
+_WHITESPACE = re.compile(r"\s")
+
+
+def excerpt_bounds(
+    text: str, start_char: int, end_char: int, radius: int = 100
+) -> tuple[int, int]:
+    """A window around a match that never starts or ends in the middle of a word."""
+    start = max(0, start_char - radius)
+    end = min(len(text), end_char + radius)
+    if start > 0 and not text[start - 1].isspace():
+        gap = _WHITESPACE.search(text, start, start_char)
+        start = gap.end() if gap else start_char
+    if end < len(text) and not text[end].isspace():
+        gaps = list(_WHITESPACE.finditer(text, end_char, end))
+        end = gaps[-1].start() if gaps else end_char
+    return start, end
+
+
 async def skill_evidence(
     session: AsyncSession,
     batch_id: str,
@@ -437,14 +456,14 @@ async def skill_evidence(
             MarketSkillEvidence.evidence_id,
         )
     )
-    first_mentions = {}
+    first_mentions: dict[str, MarketSkillEvidence] = {}
     for mention in mentions:
         first_mentions.setdefault(mention.posting_key, mention)
     output = []
     for posting in postings:
         evidence = first_mentions[posting.posting_key]
-        start = max(0, evidence.start_char - 100)
-        end = min(len(posting.description_text), evidence.end_char + 100)
+        text = posting.description_text
+        start, end = excerpt_bounds(text, evidence.start_char, evidence.end_char)
         output.append(
             {
                 "posting_key": posting.posting_key,
@@ -457,8 +476,10 @@ async def skill_evidence(
                 "surface": evidence.surface,
                 "start_char": evidence.start_char,
                 "end_char": evidence.end_char,
-                "excerpt": posting.description_text[start:end],
+                "excerpt": text[start:end],
                 "excerpt_start_char": start,
+                "excerpt_has_more_before": start > 0,
+                "excerpt_has_more_after": end < len(text),
             }
         )
     return output

@@ -182,7 +182,44 @@ type Evidence = {
   country: string | null;
   excerpt: string;
   surface: string;
+  start_char?: number;
+  end_char?: number;
+  excerpt_start_char?: number;
+  excerpt_has_more_before?: boolean;
+  excerpt_has_more_after?: boolean;
 };
+
+/** The excerpt with the matched skill highlighted and ellipses where text continues. */
+function ExcerptText({ item }: { item: Evidence }) {
+  const { excerpt, start_char, end_char, excerpt_start_char } = item;
+  const from =
+    start_char !== undefined && excerpt_start_char !== undefined
+      ? start_char - excerpt_start_char
+      : -1;
+  const to =
+    end_char !== undefined && excerpt_start_char !== undefined
+      ? end_char - excerpt_start_char
+      : -1;
+  const before = item.excerpt_has_more_before ? "…" : "";
+  const after = item.excerpt_has_more_after ? "…" : "";
+  if (from < 0 || to <= from || to > excerpt.length)
+    return (
+      <>
+        {before}
+        {excerpt}
+        {after}
+      </>
+    );
+  return (
+    <>
+      {before}
+      {excerpt.slice(0, from)}
+      <mark>{excerpt.slice(from, to)}</mark>
+      {excerpt.slice(to)}
+      {after}
+    </>
+  );
+}
 
 function safeExternalUrl(value: string): string | null {
   try {
@@ -195,26 +232,34 @@ function safeExternalUrl(value: string): string | null {
   }
 }
 
-function LoadingPage({ label }: { label: string }) {
-  return (
+function LoadingPage({
+  label,
+  standalone = false,
+}: {
+  label: string;
+  standalone?: boolean;
+}) {
+  const content = (
     <main className="career-loading" role="status" aria-label={label}>
       <Skeleton className="h-7 w-52" />
       <Skeleton className="h-4 w-72" />
       <Skeleton className="h-40 w-full" />
     </main>
   );
+  // The gates render before the shell exists; without it the skeleton flashes dark.
+  return standalone ? <div className="career-shell">{content}</div> : content;
 }
 
 export function SignedInGate() {
   const { isLoaded, isSignedIn } = useAuth();
-  if (!isLoaded) return <LoadingPage label="Checking sign-in" />;
+  if (!isLoaded) return <LoadingPage label="Checking sign-in" standalone />;
   if (!isSignedIn) return <Navigate to="/sign-in" replace />;
   return <Outlet />;
 }
 
 export function SignInScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   const { isLoaded, isSignedIn } = useAuth();
-  if (!isLoaded) return <LoadingPage label="Loading sign-in" />;
+  if (!isLoaded) return <LoadingPage label="Loading sign-in" standalone />;
   if (isSignedIn) return <Navigate to="/" replace />;
   return (
     <main className="career-auth-screen">
@@ -264,7 +309,7 @@ export function AdminGate() {
     };
   }, [apiFetch]);
   if (state === "loading")
-    return <LoadingPage label="Checking administrator access" />;
+    return <LoadingPage label="Checking administrator access" standalone />;
   if (state === "allowed") return <Outlet />;
   return (
     <main className="career-access-message">
@@ -354,6 +399,9 @@ export function CareerLayout() {
       active = false;
     };
   }, [apiFetch]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { pathname } = useLocation();
+  useEffect(() => setMenuOpen(false), [pathname]);
   return (
     <SharedFiltersProvider>
     <div className="career-shell">
@@ -367,7 +415,24 @@ export function CareerLayout() {
           </span>
           <span>Temporal Skills</span>
         </Link>
-        <nav aria-label="Student navigation" className="career-nav">
+        <button
+          type="button"
+          className="career-menu-button"
+          aria-expanded={menuOpen}
+          aria-controls="career-nav"
+          onClick={() => setMenuOpen((open) => !open)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setMenuOpen(false);
+          }}
+        >
+          {menuOpen ? "Close" : "Menu"}
+        </button>
+        <nav
+          id="career-nav"
+          aria-label="Student navigation"
+          className="career-nav"
+          data-open={menuOpen}
+        >
           <NavLink to="/" end>
             Explore
           </NavLink>
@@ -375,11 +440,13 @@ export function CareerLayout() {
           <NavLink to="/trends">Trends &amp; evidence</NavLink>
           <NavLink to="/my-skills">My skills</NavLink>
           <Link to="/?restart=1" className="career-restart-link">
-            New session
+            Reset my choices
           </Link>
           {isAdmin && <Link to="/admin">Admin workbench</Link>}
-          <UserButton />
         </nav>
+        <div className="career-account">
+          <UserButton />
+        </div>
       </header>
       <main id="career-main" className="career-main" tabIndex={-1}>
         <Outlet />
@@ -666,6 +733,7 @@ function MarketExplorer({
   const [draftSkills, setDraftSkills] = useState<string[]>(
     preferences.known_skill_ids,
   );
+  const [showAllBubbles, setShowAllBubbles] = useState(false);
   const [sizeBy, setSizeBy] = useState<BubbleSize>("share");
   const [colorBy, setColorBy] = useState<BubbleColor>("change");
   const [evidence, setEvidence] = useState<Evidence[] | null>(null);
@@ -1017,6 +1085,14 @@ function MarketExplorer({
       }),
     [visibleMatches, period],
   );
+  const BUBBLE_LIMIT = 40;
+  const chartSkills = useMemo(() => {
+    if (showAllBubbles || search.trim() || skillRows.length <= BUBBLE_LIMIT)
+      return skillRows;
+    const top = skillRows.slice(0, BUBBLE_LIMIT);
+    const chosen = skillRows.find((item) => item.id === skillId);
+    return chosen && !top.includes(chosen) ? [...top, chosen] : top;
+  }, [skillRows, showAllBubbles, search, skillId]);
   const filters = (
     <div className="career-page-filters">
       <div className="career-control">
@@ -1063,14 +1139,18 @@ function MarketExplorer({
                   {formatPostedDate(item.posted_at)}
                 </span>
               </div>
-              <blockquote>{item.excerpt}</blockquote>
+              <blockquote>
+                <ExcerptText item={item} />
+              </blockquote>
               {safeExternalUrl(item.source_url) && (
                 <a
                   href={safeExternalUrl(item.source_url)!}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  View source posting <ExternalLink aria-hidden="true" />
+                  Read the full posting{" "}
+                  <span className="sr-only">(opens in a new tab)</span>
+                  <ExternalLink aria-hidden="true" />
                 </a>
               )}
             </li>
@@ -1429,13 +1509,12 @@ function MarketExplorer({
                     <div className="career-landscape-bar">
                       <div>
                         <strong>
-                          {visibleSkills.length.toLocaleString()} tracked
-                          skills in this view
-                        </strong>
-                        <span>
+                          {visibleSkills.length.toLocaleString()}{" "}
+                          {visibleSkills.length === 1 ? "skill appears" : "skills appear"}{" "}
                           in {chosenPeriod.total_postings.toLocaleString()}{" "}
-                          distinct postings · {formatMonth(period)}
-                        </span>
+                          {scope === "all" ? "digital tech" : scopeName} postings
+                        </strong>
+                        <span>{formatMonth(period)}</span>
                       </div>
                       <FieldGroup>
                         <Field>
@@ -1452,9 +1531,11 @@ function MarketExplorer({
                         </Field>
                       </FieldGroup>
                     </div>
+                    <details className="career-chart-options">
+                      <summary>Chart options</summary>
                     <div className="career-visual-controls">
                       <div>
-                        <label htmlFor="career-size-by">Bubble size</label>
+                        <label htmlFor="career-size-by">Size by</label>
                         <NativeSelect
                           id="career-size-by"
                           value={sizeBy}
@@ -1471,7 +1552,7 @@ function MarketExplorer({
                         </NativeSelect>
                       </div>
                       <div>
-                        <label htmlFor="career-color-by">Bubble color</label>
+                        <label htmlFor="career-color-by">Colour by</label>
                         <NativeSelect
                           id="career-color-by"
                           value={colorBy}
@@ -1488,12 +1569,13 @@ function MarketExplorer({
                         </NativeSelect>
                       </div>
                     </div>
+                    </details>
                     <section
                       className="career-universe-section"
                       aria-label="Interactive skill landscape"
                     >
                       <SkillUniverse
-                        skills={skillRows}
+                        skills={chartSkills}
                         selectedId={skillId}
                         onSelect={setSkillId}
                         sizeBy={sizeBy}
@@ -1516,11 +1598,20 @@ function MarketExplorer({
                         )}
                       </div>
                       <p className="career-method-mini">
-                        Bubble area approximates the selected metric, with a
-                        minimum radius for readability. Position does not imply
-                        skill similarity. Pan the background, drag bubbles, use
-                        the zoom controls, or select a skill. All{" "}
-                        {skillRows.length} matching skills are shown.
+                        Showing {chartSkills.length} of {skillRows.length}{" "}
+                        skills. Bubble position means nothing; area follows the
+                        chosen measure. Drag, zoom or use the arrow keys.{" "}
+                        {skillRows.length > BUBBLE_LIMIT && !search.trim() && (
+                          <button
+                            type="button"
+                            className="career-link-button"
+                            onClick={() => setShowAllBubbles((value) => !value)}
+                          >
+                            {showAllBubbles
+                              ? `Show only the ${BUBBLE_LIMIT} most common`
+                              : `Show all ${skillRows.length}`}
+                          </button>
+                        )}
                       </p>
                     </section>
                     {skillId && selectedSkill && (

@@ -168,6 +168,12 @@ function mockApi(
                 posted_at: "2026-09-01",
                 country: "United States",
                 excerpt: "Experience with Python",
+                surface: "Python",
+                start_char: 116,
+                end_char: 122,
+                excerpt_start_char: 100,
+                excerpt_has_more_before: false,
+                excerpt_has_more_after: true,
               },
             ],
           }),
@@ -179,6 +185,15 @@ function mockApi(
   );
   vi.stubGlobal("fetch", fetcher);
   return fetcher;
+}
+
+// The skill is highlighted inside its excerpt, so the sentence is split across elements.
+function findExcerpt() {
+  return screen.findByText(
+    (_, element) =>
+      element?.tagName === "BLOCKQUOTE" &&
+      element.textContent === "Experience with Python…",
+  );
 }
 
 function renderPages(initialEntry = "/") {
@@ -270,19 +285,21 @@ test("landscape shows every named skill and opens source evidence", async () => 
   expect(
     await screen.findByText("Every skill, exact values"),
   ).toBeInTheDocument();
-  expect(screen.getByText("2 tracked skills in this view")).toBeInTheDocument();
+  expect(
+    screen.getByText("2 skills appear in 40 digital tech postings"),
+  ).toBeInTheDocument();
   const visual = screen.getByRole("group", {
     name: /Interactive skill bubbles/i,
   });
   expect(within(visual).getAllByRole("button")).toHaveLength(2);
   fireEvent.click(within(visual).getByRole("button", { name: /Python/i }));
-  expect(await screen.findByText("Experience with Python")).toBeInTheDocument();
+  expect(await findExcerpt()).toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: /Open full trend and evidence/i }),
   ).toHaveAttribute("href", expect.stringContaining("/trends?"));
   expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
   expect(
-    screen.getByRole("combobox", { name: "Bubble size" }),
+    screen.getByRole("combobox", { name: "Size by" }),
   ).toBeInTheDocument();
 });
 
@@ -297,7 +314,7 @@ test("trends page keeps monthly chart and source evidence together", async () =>
       name: /Python posting mention share by month/i,
     }),
   ).toBeInTheDocument();
-  expect(await screen.findByText("Experience with Python")).toBeInTheDocument();
+  expect(await findExcerpt()).toBeInTheDocument();
   fireEvent.click(
     screen.getByRole("button", { name: /Aug.*20%.*8 of 40 postings/i }),
   );
@@ -389,7 +406,7 @@ test("trends shows the summary and excerpts for the skill on screen without a cl
   expect(
     await screen.findByText(/In September 2026, Python was mentioned in 12 of 40/),
   ).toBeInTheDocument();
-  expect(await screen.findByText("Experience with Python")).toBeInTheDocument();
+  expect(await findExcerpt()).toBeInTheDocument();
   expect(
     screen.queryByText("Select a skill to see its source excerpts."),
   ).not.toBeInTheDocument();
@@ -470,4 +487,17 @@ test("interest, location and period carry across pages instead of resetting", as
     ),
   );
   expect(screen.getByRole("combobox", { name: "Period" })).toHaveValue("2026-08");
+});
+
+test("the matched skill is highlighted in its excerpt and the source link says where it goes", async () => {
+  mockApi();
+  renderPages("/trends");
+  const quote = await findExcerpt();
+  expect(quote.querySelector("mark")?.textContent).toBe("Python");
+  expect(screen.getByRole("link", { name: /Read the full posting/ })).toHaveAttribute(
+    "href",
+    "https://example.org/post-1",
+  );
+  expect(screen.getByText("(opens in a new tab)")).toBeInTheDocument();
+  expect(screen.getByText(/· 1 Sept 2026/)).toBeInTheDocument();
 });
