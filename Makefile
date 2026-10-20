@@ -10,7 +10,7 @@ PNPM := pnpm
 	training-sample build-training-dataset train-skill-suggest dataset-refresh-audit boundary-evaluate \
 	boundary-benchmark install-role-model role-pilot-score role-pilot-evaluate role-corpus-preview \
 	onet-stage skill-test-sample skill-test-export candidate-discover candidate-triage candidate-promote \
-	silver-label
+	silver-label extractor-data extractor-train extractor-eval
 
 help:
 	@echo "Temporal Skills Engine development commands"
@@ -71,6 +71,9 @@ help:
 	@echo "  make candidate-triage Dry-run name-only Groq vocabulary triage; SEND=1 sends names only"
 	@echo "  make candidate-promote Build a new immutable taxonomy from saved admin decisions"
 	@echo "  make silver-label    Dry-run silver labelling for TRAINING data (PROVIDER=groq|anthropic); SEND=1 sends text"
+	@echo "  make extractor-data  Build GLiNER training windows from silver runs (SILVER_RUNS, DEV_SAMPLE_DIRS)"
+	@echo "  make extractor-train Fine-tune GLiNER on a built dataset (DATASET_DIR, OUTPUT_DIR; use a GPU)"
+	@echo "  make extractor-eval  Score extractors on human gold labels (SAMPLE_DIR; DICTIONARY=1, MODELS='name=path')"
 
 onet-stage:
 	@test -n "$(ONET_XLSX)" || (echo "Set ONET_XLSX=/path/to/Software Skills.xlsx" >&2; exit 2)
@@ -132,6 +135,30 @@ silver-label:
 		$(if $(MODEL),--model "$(MODEL)",) $(if $(WORKERS),--workers "$(WORKERS)",) \
 		$(if $(TOKEN_BUDGET),--token-budget "$(TOKEN_BUDGET)",) \
 		$(if $(EFFORT),--effort "$(EFFORT)",) $(if $(SEND),--send,)
+
+extractor-data:
+	@test -n "$(SILVER_RUNS)" || (echo "Set SILVER_RUNS=\"/abs/run-one /abs/run-two\"" >&2; exit 2)
+	cd backend && $(UV) run python -m skillgap.market.extractor_data \
+		--corpus "$(abspath $(SILVER_CORPUS_DIR))" \
+		--output-root "$(abspath data/processed/extractor_data)" \
+		--exclude-sample-dir "$(abspath $(SILVER_TEST_SAMPLE_DIR))" \
+		$(foreach dir,$(DEV_SAMPLE_DIRS),--exclude-sample-dir "$(abspath $(dir))") \
+		$(foreach dir,$(SILVER_RUNS),--silver-run "$(abspath $(dir))")
+
+extractor-train:
+	@test -n "$(DATASET_DIR)" && test -n "$(OUTPUT_DIR)" || (echo "Set DATASET_DIR and OUTPUT_DIR" >&2; exit 2)
+	cd backend && $(UV) run --extra extractor-training python -m skillgap.market.extractor_train \
+		--dataset-dir "$(abspath $(DATASET_DIR))" --output-dir "$(abspath $(OUTPUT_DIR))" \
+		$(if $(EPOCHS),--epochs "$(EPOCHS)",) $(if $(BATCH_SIZE),--batch-size "$(BATCH_SIZE)",) \
+		$(if $(CPU),--cpu,)
+
+extractor-eval:
+	@test -n "$(SAMPLE_DIR)" || (echo "Set SAMPLE_DIR to a gold-labelled sample folder" >&2; exit 2)
+	cd backend && $(UV) run --extra extractor-training python -m skillgap.market.extractor_eval \
+		--sample-dir "$(abspath $(SAMPLE_DIR))" $(if $(DICTIONARY),--dictionary,) \
+		$(foreach spec,$(MODELS),--gliner "$(spec)") \
+		--thresholds $(or $(THRESHOLDS),0.5) --labels "$(or $(LABELS),single)" \
+		$(if $(PARTIAL),--allow-partial,)
 
 install-role-model:
 	cd backend && $(UV) sync --extra role-model --all-groups

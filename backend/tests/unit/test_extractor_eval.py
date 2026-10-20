@@ -1,0 +1,141 @@
+"""Extractor scoring uses exact and one-to-one lenient matching against human gold only."""
+
+import hashlib
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from skillgap.market.extractor_data import build_extractor_data
+from skillgap.market.extractor_eval import (
+    gliner_predictions,
+    load_gold,
+    match_counts,
+    score,
+)
+from skillgap.market.extractor_train import load_dataset, train
+
+
+def test_exact_and_lenient_matching_are_one_to_one():
+    gold = {(0, 6), (10, 20)}
+    assert match_counts({(0, 6), (10, 20), (30, 35)}, gold, lenient=False) == (2, 1, 0)
+    # (0, 5) overlaps (0, 6) with IoU 5/6, so lenient credits it exactly once.
+    assert match_counts({(0, 5), (0, 4)}, {(0, 6)}, lenient=True) == (1, 1, 0)
+    assert match_counts({(0, 5)}, {(0, 6)}, lenient=False) == (0, 1, 1)
+    assert match_counts(set(), {(0, 6)}, lenient=True) == (0, 0, 1)
+    assert match_counts({(0, 2)}, {(0, 10)}, lenient=True) == (0, 1, 1)  # IoU 0.2 < 0.5
+
+
+def _gold_dir(tmp_path, reviews, *, texts=None):
+    directory = tmp_path / "sample"
+    directory.mkdir()
+    texts = texts or {"a": "We use Python daily.", "b": "Chef needed for kitchen.",
+                      "c": "Java and SQL required."}
+    rows = [{"posting_key": key, "description_text": text} for key, text in texts.items()]
+    (directory / "sample.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    lines = [{
+        "posting_key": key, "source_text_sha256": hashlib.sha256(texts[key].encode()).hexdigest(),
+        "technical_role": role, "gold_mentions": mentions,
+    } for key, role, mentions in reviews]
+    (directory / "human-reviews.jsonl").write_text("".join(json.dumps(r) + "\n" for r in lines))
+    return directory
+
+
+def test_load_gold_scores_only_technical_postings_and_refuses_stale_or_partial(tmp_path):
+    directory = _gold_dir(tmp_path, [
+        ("a", True, [{"start_char": 7, "end_char": 13, "skill_id": None}]),
+        ("b", False, []),
+        ("c", True, [{"start_char": 0, "end_char": 4, "skill_id": None}]),
+    ])
+    gold = load_gold(directory, directory / "human-reviews.jsonl")
+    assert set(gold) == {"a", "c"} and gold["a"]["spans"] == {(7, 13)}
+
+    result = score(gold, {"a": {(7, 13)}, "c": {(0, 4), (9, 12)}})
+    assert result["postings_scored"] == 2 and result["gold_spans"] == 2
+    assert result["exact_span"]["tp"] == 2 and result["exact_span"]["fp"] == 1
+    assert result["exact_span"]["recall"] == 1.0
+    assert result["exact_span"]["precision"] == pytest.approx(0.6667, abs=1e-4)
+
+    with pytest.raises(ValueError, match="1 of 3"):
+        sparse = tmp_path / "sparse"
+        sparse.mkdir()
+        (sparse / "sample.jsonl").write_text((directory / "sample.jsonl").read_text())
+        first = (directory / "human-reviews.jsonl").read_text().splitlines()[0]
+        (sparse / "human-reviews.jsonl").write_text(first + "\n")
+        load_gold(sparse, sparse / "human-reviews.jsonl")
+    assert set(load_gold(sparse, sparse / "human-reviews.jsonl", allow_partial=True)) == {"a"}
+
+    stale = tmp_path / "stale"
+    stale.mkdir()
+    (stale / "sample.jsonl").write_text(
+        json.dumps({"posting_key": "a", "description_text": "Different text now."}) + "\n"
+    )
+    (stale / "human-reviews.jsonl").write_text(
+        (directory / "human-reviews.jsonl").read_text().splitlines()[0] + "\n"
+    )
+    with pytest.raises(ValueError, match="different text"):
+        load_gold(stale, stale / "human-reviews.jsonl", allow_partial=True)
+
+
+class FakeModel:
+    def __init__(self):
+        self.chunks = []
+
+    def predict_entities(self, chunk, labels, threshold):
+        self.chunks.append((chunk, labels, threshold))
+        index = chunk.find("Python")
+        return [{"start": index, "end": index + 6, "text": "Python", "label": labels[0]}] \
+            if index >= 0 else []
+
+
+def test_gliner_predictions_map_window_offsets_back_to_the_full_text():
+    filler = " ".join(f"w{i}" for i in range(200))
+    text = f"{filler} We use Python daily."
+    gold = {"k": {"text": text, "spans": {(text.index("Python"), text.index("Python") + 6)}}}
+    model = FakeModel()
+    predictions = gliner_predictions(gold, "ignored", ["technical skill"], 0.4, model=model)
+    assert len(model.chunks) >= 2 and all(c[2] == 0.4 for c in model.chunks)
+    assert predictions["k"] == gold["k"]["spans"]
+
+
+def test_train_verifies_checksums_passes_settings_and_refuses_overwrite(tmp_path):
+    from test_extractor_data import _silver_run
+    from test_silver_labels import _corpus, _posting, _sample
+
+    postings = [_posting(i) for i in range(60)]
+    corpus = _corpus(tmp_path, postings)
+    sample = _sample(tmp_path, "test-sample", corpus, [postings[0]])
+    silver = _silver_run(tmp_path, corpus, postings)
+    built = build_extractor_data([silver], corpus, tmp_path / "data", [sample])
+    directory = tmp_path / "data" / built["dataset_id"]
+    rows, validation, _ = load_dataset(directory)
+    assert rows and validation
+
+    calls = {}
+
+    class Trainer:
+        @classmethod
+        def from_pretrained(cls, name, **options):
+            calls["load"] = (name, options)
+            return cls()
+
+        def train_model(self, train_rows, validation_rows, **options):
+            calls["train"] = (len(train_rows), len(validation_rows), options)
+
+        def save_pretrained(self, path):
+            (tmp_path / "saved.txt").write_text(path)
+
+    fake_module = SimpleNamespace(GLiNER=Trainer)
+    record = train(directory, tmp_path / "model", epochs=2, batch_size=4,
+                   gliner_module=fake_module, use_cpu=True)
+    assert calls["load"][1] == {"revision": record["base_revision"]}
+    assert calls["train"][2]["max_steps"] == record["max_steps"] > 0
+    assert calls["train"][2]["use_cpu"] is True and calls["train"][2]["bf16"] is False
+    assert json.loads((tmp_path / "model" / "training.json").read_text())["dataset_id"] == \
+        built["dataset_id"]
+    with pytest.raises(ValueError, match="already holds a trained model"):
+        train(directory, tmp_path / "model", gliner_module=fake_module)
+
+    (directory / "train.jsonl").write_text("tampered\n")
+    with pytest.raises(ValueError, match="no longer matches"):
+        load_dataset(directory)
