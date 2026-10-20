@@ -111,6 +111,12 @@ missing from the reply, an unknown id). Fix a problem by pasting that batch agai
 with `AGAIN=1` to get fresh batches for only the postings that are still unlabelled. Importing
 twice is safe.
 
+**Using an agent instead of pasting.** If the other assistant is an agent that can read and write
+files and run commands in this repository, give it
+[silver-labelling-agent-prompt.md](silver-labelling-agent-prompt.md) instead. It does the loop
+itself, imports after every batch so nothing is lost when its budget runs out, and stops with a
+report.
+
 Things to know:
 
 - **Spans are still located by the script.** The chat only names skills; offsets come from the
