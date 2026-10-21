@@ -46,9 +46,11 @@ The user selected the official shadcn sidebar-03 example for the administrator's
 workbench: grouped navigation with submenus, breadcrumbs, dark neutral surfaces,
 and a clear active page. The separate student explorer takes its visual cue from
 Career Dreamer: a bright, approachable field guide with porcelain surfaces,
-deep ink, and cobalt emphasis for selected evidence. Both surfaces retain Geist
-typography, clear focus, and honest source-backed states; the student palette
-does not replace or restyle the administrator's dark workbench.
+deep ink, and cobalt emphasis for selected evidence. Both surfaces use Geist
+for interface text and Geist Mono for data, and the student explorer adds
+Newsreader for page titles. Both keep clear focus and honest source-backed
+states; the student palette does not replace or restyle the administrator's
+dark workbench.
 
 ## Product Principles
 

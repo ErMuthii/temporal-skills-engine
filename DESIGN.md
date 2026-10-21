@@ -39,23 +39,30 @@ colors:
   student-primary-foreground: "#ffffff"
   student-secondary: "#e7edf8"
   student-muted-foreground: "#53627a"
-  student-accent: "#e9f0ff"
+  student-accent: "#edf3ff"
   student-border: "#dce4ef"
+  student-border-strong: "#cbd7e8"
+  student-rule: "#e6edf6"
   student-input: "#bac7d9"
-  student-insight: "#eaf1ff"
-  student-sea-glass: "#e6f4f1"
+  student-ink-secondary: "#3f5069"
+  student-primary-ink: "#173f8c"
+  student-primary-soft: "#a9c3f5"
+  student-border-accent: "#7fa6e3"
+  student-surface-sunken: "#f6f8fc"
+  student-mark: "#dfeaff"
 typography:
   headline:
     fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
-    fontSize: "clamp(1.5rem, 2.5vw, 2rem)"
-    fontWeight: 650
-    lineHeight: 1.3
-    letterSpacing: "-0.025em"
-  title:
-    fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
-    fontSize: "1.15rem"
+    fontSize: "1.5rem"
     fontWeight: 600
     lineHeight: 1.3
+    letterSpacing: "-0.02em"
+  title:
+    fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
+    fontSize: "1.1875rem"
+    fontWeight: 600
+    lineHeight: 1.3
+    letterSpacing: "-0.012em"
   subtitle:
     fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
     fontSize: "1rem"
@@ -63,7 +70,7 @@ typography:
     lineHeight: 1.3
   body:
     fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
-    fontSize: "14px"
+    fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.6
   label:
@@ -73,27 +80,37 @@ typography:
     lineHeight: "1.25rem"
   caption:
     fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
+    fontSize: "0.8125rem"
+    fontWeight: 400
+    lineHeight: "1.25rem"
+  data:
+    fontFamily: '"Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace'
     fontSize: "0.75rem"
     fontWeight: 500
-    lineHeight: "1rem"
+    letterSpacing: "0.02em"
   source:
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace"
-    fontSize: "0.83rem"
+    fontFamily: '"Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace'
+    fontSize: "0.8125rem"
     lineHeight: 1.65
-  student-insight:
+  student-body:
     fontFamily: '"Geist Variable", ui-sans-serif, system-ui, sans-serif'
-    fontSize: "clamp(1.65rem, 2.3vw, 2.45rem)"
-    fontWeight: 680
-    lineHeight: 1.16
-    letterSpacing: "-0.035em"
+    fontSize: "0.9375rem"
+    fontWeight: 400
+    lineHeight: 1.6
+  student-display:
+    fontFamily: '"Newsreader Variable", "Iowan Old Style", Georgia, serif'
+    fontSize: "clamp(2rem, 1.45rem + 1.7vw, 2.75rem)"
+    fontWeight: 450
+    lineHeight: 1.08
+    letterSpacing: "-0.015em"
 rounded:
-  sm: "8px"
-  md: "10px"
-  lg: "0.75rem"
-  xl: "16px"
-  pill: "2rem"
-  student-panel: "16px"
-  student-insight: "18px"
+  sm: "4px"
+  md: "6px"
+  lg: "0.5rem"
+  xl: "12px"
+  panel: "0.75rem"
+  mark: "3px"
+  pill: "999px"
 spacing:
   unit: "0.25rem"
   xs: "0.5rem"
@@ -169,7 +186,7 @@ components:
   source-card:
     backgroundColor: "{colors.card}"
     textColor: "{colors.card-foreground}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.panel}"
     width: "100%"
   student-primary-button:
     backgroundColor: "{colors.student-primary}"
@@ -179,13 +196,8 @@ components:
   student-panel:
     backgroundColor: "{colors.student-card}"
     textColor: "{colors.student-foreground}"
-    rounded: "{rounded.student-panel}"
+    rounded: "{rounded.panel}"
     width: "100%"
-  student-insight:
-    backgroundColor: "{colors.student-insight}"
-    textColor: "{colors.student-foreground}"
-    rounded: "{rounded.student-insight}"
-    padding: "clamp(1.5rem, 2.4vw, 2.4rem)"
 ---
 
 # Design System: Temporal Skills Engine
@@ -196,7 +208,7 @@ components:
 
 The administrator's user-pinned shadcn sidebar-03 example remains the authority for its development workbench: dark neutral surfaces, persistent grouped navigation, breadcrumbs and a clear active page. This is an Operate interface. Its character is quiet, precise and evidence-led; the work remains more prominent than the shell.
 
-The signed-in student explorer is a separate light Operate surface. Its Career Dreamer-inspired ease becomes an evidence field guide: porcelain ground, deep ink, confident cobalt selection, and occasional sea-glass context. Geist typography and source-backed language connect the two surfaces, but the student tokens are scoped to `.career-shell` and `.career-auth-screen`; they must not be applied to the administrator's dark shell.
+The signed-in student explorer is a separate light Operate surface. Its Career Dreamer-inspired ease becomes an evidence field guide: porcelain ground, deep ink, confident cobalt selection, and editorial Newsreader page titles. Geist interface text, Geist Mono data and source-backed language connect the two surfaces, but the student tokens are scoped to `.career-shell` and `.career-auth-screen`; they must not be applied to the administrator's dark shell.
 
 **Key Characteristics:**
 
@@ -246,9 +258,13 @@ The administrator's palette is charcoal and chalk with a restrained pale-blue ac
 - **Porcelain Canvas** (`student-background`) and **White Paper** (`student-card`): the student page and its flat report panels.
 - **Deep Ink** (`student-foreground`) and **Readable Slate** (`student-muted-foreground`): primary findings and secondary coverage or method text.
 - **Evidence Cobalt** (`student-primary`): selected pathway, active ranked bar, monthly observation, links and visible focus. **White Ink** (`student-primary-foreground`) sits on its filled controls.
-- **Quiet Blue Wash** (`student-accent`, `student-secondary`) and **Insight Blue** (`student-insight`): selected rows, secondary actions and the broad finding stage.
-- **Graphite Rules** (`student-border`, `student-input`): panel and field separation without elevation.
-- **Sea-Glass Cue** (`student-sea-glass`): a supporting pathway icon background, never a second data-selection color.
+- **Quiet Blue Wash** (`student-accent`, `student-secondary`): selected rows, hovered tiles and secondary actions. **Mark Blue** (`student-mark`) highlights the matched skill inside an excerpt.
+- **Cobalt Ink** (`student-primary-ink`): links and emphasis set on white. **Soft Cobalt** (`student-primary-soft`) fills chart points and related coverage; **Accent Border** (`student-border-accent`) outlines a hovered tile.
+- **Supporting Slate** (`student-ink-secondary`): copy that supports a finding without being the finding.
+- **Graphite Rules** (`student-border`, `student-border-strong`, `student-rule`, `student-input`): panel edges, chip edges, row dividers inside a panel, and fields. No elevation.
+- **Sunken Paper** (`student-surface-sunken`): quotes, tiles and the bubble field set inside a white panel.
+
+Student colours are defined once as custom properties on `.career-shell` in `frontend/src/styles/career.css`; component rules reference those properties, never raw hex values.
 
 **The Scoped Palette Rule.** Student colors live inside the career shell and auth screen; the dark admin tokens and sidebar are unchanged.
 
@@ -256,20 +272,24 @@ The administrator's palette is charcoal and chalk with a restrained pale-blue ac
 
 ## Typography
 
-**Display and Body Font:** Geist Variable, with ui-sans-serif, system-ui and sans-serif fallbacks. The project imports the variable font locally. The surface contract's “system UI” shorthand describes its neutral character, not the actual primary font.
+Three voices, each with one job, all imported locally as variable fonts:
 
-**Source Font:** ui-monospace, SFMono-Regular, Menlo and monospace for numbered email lines. Skill source prose remains Geist Variable.
+- **Interface — Geist Variable:** controls, navigation, prose and headings on both surfaces.
+- **Data — Geist Mono Variable:** numbered email lines, chart axis ticks, monthly observation tiles, list values, review progress and version strings. Large headline numbers stay in Geist with tabular numerals, because mono looks heavy above about 20px.
+- **Display — Newsreader Variable (student surface only):** page titles and the sign-in heading. Its optical-size axis keeps it crisp at 32px and refined at 44px. The administrator workbench never uses the serif.
+
+Sizes come from one nine-step scale in `frontend/src/styles/tokens.css` (`--type-micro` 12px, `--type-small` 13px, `--type-body` 14px, `--type-body-lg` 15px, `--type-subheading` 16px, `--type-heading` 19px, `--type-title` 24px, `--type-metric` 28px, `--type-display` 32–44px). Weights are 400, 500 and 600; the serif display uses 450. Tracking tightens as size grows (−0.015em serif display, −0.02em titles, −0.012em headings) and opens slightly for 12px mono labels (+0.02em). Bubble labels inside the landscape chart are the one exception at 11px, sized to fit the smallest circles.
 
 ### Hierarchy
 
-- **Headline:** responsive page heading; semibold emphasis and slight negative tracking, as frontmatter specifies. No oversized marketing display scale.
-- **Title / Subtitle:** section headings and working-card hierarchy.
-- **Body:** compact but comfortably spaced prose. Introductory descriptions stop at (72ch); action descriptions at (66ch).
-- **Label / Caption:** controls, navigation, badges and smaller metadata. Recurrent secondary copy also uses (0.78–0.85rem).
-- **Source:** numbered email evidence preserves whitespace, wraps long content and uses tabular line numbers. Skill prose uses (0.88rem/1.8); extraction prose uses (0.9rem/1.8).
+- **Headline:** admin page heading at the title step (24px), semibold, −0.02em. No oversized marketing display scale.
+- **Title / Subtitle:** section headings (19px) and working-card headings (16px).
+- **Body:** 14px on the workbench, 15px on the student surface. Introductory descriptions stop at (72ch); action descriptions at (66ch).
+- **Label / Caption:** controls and navigation at 14px; metadata, helper text and captions at 13px.
+- **Data / Source:** 12px mono for labels and ticks; 13px mono for numbered email lines, which preserve whitespace and wrap long content. Skill prose stays Geist at (14px/1.8).
 - Queue totals and review progress use tabular numerals.
 
-Student insight text uses a sentence-scale Geist heading with balanced wrapping and close tracking; the pathway introduction may grow larger, while report titles remain compact. Posting counts, percentages and monthly observations use tabular numerals. Skill labels and evidence excerpts stay readable before any decorative treatment.
+Student page titles use the serif display step with balanced wrapping; section and card headings stay in Geist. Posting counts, percentages and monthly observations use tabular numerals. Skill labels and evidence excerpts stay readable before any decorative treatment.
 
 **The Readability Rule.** Keep helper text legible with the muted-foreground token; do not lower its opacity into decorative grey.
 
@@ -301,11 +321,11 @@ The student report follows the same flat-at-rest principle with white panels, pa
 
 ## Shapes
 
-The base radius is (0.75rem). The extracted small, medium, large and extra-large radii correspond to the implemented (base minus 4px), (base minus 2px), base, and (base plus 4px) values. Controls and working cards use the large radius; navigation rows use the medium radius. Brand and compact progress boxes also use (10px). Count badges use a pill silhouette (2rem).
+Three radii do the work. Controls use the base radius (0.5rem), which also drives the library's small (4px), medium (6px), large (8px) and extra-large (12px) steps; navigation rows use the medium step. Panels and working cards use the panel radius (0.75rem). Highlights and measurement bars use the mark radius (3px). Only chips and count badges are pills.
 
-Most separators and card boundaries are (1px). Source/card overflow is clipped at the card edge while reading areas handle their own scrolling. Extraction highlights have a much smaller (2px) radius; these are evidence marks, not pills.
+Most separators and card boundaries are (1px). Source/card overflow is clipped at the card edge while reading areas handle their own scrolling. Extraction highlights use the mark radius; these are evidence marks, not pills.
 
-Student report panels use softly rounded corners (16px), the finding stage is slightly broader (18px), and the brand mark is (12px). Ranked bars remain squared-off with a small (2px) radius so their lengths read as measurements rather than pills. Optional pathway chips show their active state with cobalt fill.
+Student panels share the panel radius; tiles and quotes nested inside a panel step down to the control radius. Coverage and ranked bars use the mark radius so their lengths read as measurements rather than pills. Optional focus chips are pills and show their active state with cobalt fill.
 
 ## Components
 
@@ -327,7 +347,7 @@ Compact count or state capsules, not large promotional chips. Secondary badges s
 
 ### Cards / Containers
 
-Source and editor cards use card charcoal, a single quiet border and the base radius. Headers use (1.1rem 1.25rem) padding and a lower divider. Source reading is background charcoal. Label cards keep headers and action strips sticky; role/mention rows use dividers rather than another nested card shell.
+Source and editor cards use card charcoal, a single quiet border and the panel radius. Headers use (1.1rem 1.25rem) padding and a lower divider. Source reading is background charcoal. Label cards keep headers and action strips sticky; role/mention rows use dividers rather than another nested card shell.
 
 ### Inputs / Fields
 
@@ -353,7 +373,7 @@ Relevance, market evidence and dates are never inferred by this control. An inli
 confirmation field precedes the sticky save actions; role edits clear confirmation.
 Development email review keeps proposals hidden for independent evaluation.
 
-Transitions are short and functional: standard controls (150ms), desktop sidebar (200ms linear), mobile sheet (200ms ease-in-out), sheet backdrop (150ms), and confirmation dialog (100ms). Reduced-motion preference brings animations and transitions to (0.01ms) and disables smooth scrolling.
+Transitions are short and functional: standard controls (150ms), desktop sidebar (200ms linear), mobile sheet (200ms ease-in-out), sheet backdrop (150ms), and confirmation dialog (100ms). Motion tokens in `tokens.css` (`--ease-out`, `--ease-in-out`, `--duration-fast` 120ms, `--duration-base` 180ms, `--duration-slow` 240ms) are the values new and student-surface transitions use. Reduced-motion preference brings animations and transitions to (0.01ms) and disables smooth scrolling.
 
 ### Student pathway and evidence patterns
 
@@ -373,7 +393,7 @@ The bubble landscape is an interactive overview: area approximates the chosen me
 
 ### Do:
 
-- Do use the shipped Geist Variable font and semantic custom properties.
+- Do use the three shipped voices for their jobs (Geist for interface, Geist Mono for data, Newsreader for student titles) and the scale, radius and colour tokens rather than raw values.
 - Do preserve the dark neutral sidebar-03 shell, quiet borders and explicit active navigation for the administrator.
 - Do keep the student's porcelain-and-cobalt system scoped to its own shell and auth screen.
 - Do show counts, coverage, dates and source excerpts beside student trend claims.
