@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { WorkspaceEmpty, WorkspaceLoading, WorkspaceNotice } from "./components/WorkspaceFeedback";
 import { readApi, useApiFetch } from "./authApi";
 import { useDraftProtection } from "./draftProtection";
+import { ReviewProgress } from "./components/ReviewProgress";
 
 type Status = { sample_id: string | null; total: number; labelled: number; pending: number };
 type Label = { technical_role: boolean; note: string };
@@ -142,7 +143,7 @@ export default function EligibilityWorkspace({ apiBaseUrl }: { apiBaseUrl: strin
           <h1 id="eligibility-heading">Role eligibility review</h1>
           <p>Judge whether each posting is a technology job using only its source title and description. Rule and model predictions are hidden until evaluation.</p>
         </div>
-        {status?.sample_id && <div className="review__progress"><strong>{status.labelled} / {status.total}</strong><span>reviewed</span></div>}
+        {status?.sample_id && <ReviewProgress done={status.labelled} total={status.total} label="reviewed" />}
       </header>
       {error && <WorkspaceNotice error>{error}</WorkspaceNotice>}
       {notice && <WorkspaceNotice>{notice}</WorkspaceNotice>}

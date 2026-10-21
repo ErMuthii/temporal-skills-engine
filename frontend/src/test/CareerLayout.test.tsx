@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
 import { CareerLayout } from "../CareerApp";
@@ -49,10 +49,9 @@ test("the menu button controls the links, and the account menu never hides insid
     "true",
   );
   expect(nav).toHaveAttribute("data-open", "true");
-  expect(screen.getByRole("link", { name: "Reset my choices" })).toHaveAttribute(
-    "href",
-    "/?restart=1",
-  );
+  expect(within(nav).getByRole("link", { name: "My skills" })).toBeInTheDocument();
+  // Resetting is an action, not a destination: it lives beside the filters, not in the menu.
+  expect(within(nav).queryByRole("link", { name: "Reset my choices" })).toBeNull();
   fireEvent.keyDown(screen.getByRole("button", { name: "Close" }), { key: "Escape" });
   expect(nav).toHaveAttribute("data-open", "false");
 });

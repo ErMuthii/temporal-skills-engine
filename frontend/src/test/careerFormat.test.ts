@@ -1,7 +1,10 @@
 import { expect, test } from "vitest";
 import {
+  deltaDirection,
   formatChange,
   formatChangeVersusPrior,
+  formatDelta,
+  formatMonthRange,
   formatPostedDate,
   formatShare,
   postingsLabel,
@@ -27,4 +30,20 @@ test("counts and shares use one vocabulary", () => {
   expect(postingsLabel(1)).toBe("1 posting");
   expect(postingsLabel(6124)).toBe("6,124 postings");
   expect(formatShare(61.33)).toBe("61.3%");
+});
+
+test("dense rows show a compact change that rounds the same way as the words", () => {
+  expect(formatDelta(1.34)).toBe("▲ 1.3");
+  expect(formatDelta(-0.44)).toBe("▼ 0.4");
+  expect(formatDelta(0.04)).toBe("0.0");
+  expect(formatDelta(null)).toBe("—");
+  expect(deltaDirection(0.04)).toBe("flat");
+  expect(deltaDirection(-2)).toBe("down");
+  expect(deltaDirection(null)).toBe("none");
+});
+
+test("a month range names the year once unless it crosses one", () => {
+  expect(formatMonthRange("2026-04", "2026-09")).toBe("Apr–Sep 2026");
+  expect(formatMonthRange("2025-11", "2026-02")).toBe("Nov 2025–Feb 2026");
+  expect(formatMonthRange("2026-09", "2026-09")).toBe("September 2026");
 });

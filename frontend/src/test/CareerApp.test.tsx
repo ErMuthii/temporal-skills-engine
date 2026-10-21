@@ -349,21 +349,23 @@ test("landscape shows every named skill and opens source evidence", async () => 
   expect(
     await screen.findByRole("heading", { name: "Skill landscape" }),
   ).toBeInTheDocument();
+  // The ranked list is the default view; the fact strip carries the headline numbers.
   expect(
-    await screen.findByText("Every skill, exact values"),
+    await screen.findByRole("heading", { name: "Every skill, ranked" }),
   ).toBeInTheDocument();
-  expect(
-    screen.getByText("2 skills appear in 40 digital tech postings"),
-  ).toBeInTheDocument();
-  const visual = screen.getByRole("group", {
-    name: /Interactive skill bubbles/i,
-  });
-  expect(within(visual).getAllByRole("button")).toHaveLength(2);
-  fireEvent.click(within(visual).getByRole("button", { name: /Python/i }));
+  expect(screen.getByText("Postings in Sep 2026").closest("div")).toHaveTextContent("40");
+  expect(screen.getByText("Skills observed").closest("div")).toHaveTextContent("2");
+  fireEvent.click(screen.getByRole("button", { name: /^Python: 30% of postings/ }));
   expect(await findExcerpt()).toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: /Open full trend and evidence/i }),
   ).toHaveAttribute("href", expect.stringContaining("/trends?"));
+
+  fireEvent.click(screen.getByRole("button", { name: "Bubble overview" }));
+  const visual = await screen.findByRole("group", {
+    name: /Interactive skill bubbles/i,
+  });
+  expect(within(visual).getAllByRole("button")).toHaveLength(2);
   expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
   expect(
     screen.getByRole("combobox", { name: "Size by" }),
@@ -385,18 +387,15 @@ test("trends page keeps monthly chart and source evidence together", async () =>
   fireEvent.click(
     screen.getByRole("button", { name: /Aug.*20%.*8 of 40 postings/i }),
   );
-  expect(screen.getByRole("combobox", { name: "Period" })).toHaveValue(
-    "2026-08",
+  expect(screen.getByRole("region", { name: "Filters" })).toHaveTextContent(
+    "August 2026",
   );
 });
 
 test("selecting a skill shows a plain-language summary in landscape and trends", async () => {
   mockApi();
   const view = renderPages("/landscape");
-  const visual = await screen.findByRole("group", {
-    name: /Interactive skill bubbles/i,
-  });
-  fireEvent.click(within(visual).getByRole("button", { name: /Python/i }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Python: 30% of postings/ }));
   expect(
     await screen.findByText(/In September 2026, Python was mentioned in 12 of 40/),
   ).toBeInTheDocument();
@@ -413,10 +412,7 @@ test("selecting a skill shows a plain-language summary in landscape and trends",
 test("a failed summary degrades quietly and source evidence still loads", async () => {
   mockApi();
   renderPages("/landscape");
-  const visual = await screen.findByRole("group", {
-    name: /Interactive skill bubbles/i,
-  });
-  fireEvent.click(within(visual).getByRole("button", { name: /React/i }));
+  fireEvent.click(await screen.findByRole("button", { name: /^React: 15% of postings/ }));
   expect(
     await screen.findByText(/A written summary is unavailable right now/),
   ).toBeInTheDocument();
@@ -482,6 +478,7 @@ test("trends shows the summary and excerpts for the skill on screen without a cl
 test("the location list leaves out places too small to analyse and says so", async () => {
   mockApi();
   renderPages("/landscape");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit filters" }));
   const select = await screen.findByRole("combobox", { name: "Geography" });
   expect(
     within(select).getByRole("option", { name: /United States/ }),
@@ -539,6 +536,7 @@ test("interest, location and period carry across pages instead of resetting", as
       </SharedFiltersProvider>
     </MemoryRouter>,
   );
+  fireEvent.click(await screen.findByRole("button", { name: "Edit filters" }));
   const interest = await screen.findByRole("combobox", { name: "Interest" });
   fireEvent.change(interest, { target: { value: "cybersecurity" } });
   fireEvent.change(await screen.findByRole("combobox", { name: "Period" }), {
@@ -548,10 +546,14 @@ test("interest, location and period carry across pages instead of resetting", as
   expect(
     await screen.findByRole("heading", { name: "Trends & evidence" }),
   ).toBeInTheDocument();
-  await waitFor(() =>
-    expect(screen.getByRole("combobox", { name: "Interest" })).toHaveValue(
-      "cybersecurity",
-    ),
+  // The collapsed summary already says what is chosen; the controls agree when opened.
+  const summary = await screen.findByRole("region", { name: "Filters" });
+  await waitFor(() => expect(summary).toHaveTextContent("Cybersecurity"));
+  expect(summary).toHaveTextContent("August 2026");
+  // The open filter panel stays open from one page to the next.
+  expect(within(summary).getByRole("button", { name: "Done" })).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Interest" })).toHaveValue(
+    "cybersecurity",
   );
   expect(screen.getByRole("combobox", { name: "Period" })).toHaveValue("2026-08");
 });

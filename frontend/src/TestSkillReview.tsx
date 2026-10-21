@@ -7,6 +7,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { WorkspaceEmpty, WorkspaceLoading, WorkspaceNotice } from "./components/WorkspaceFeedback";
 import { readApi, useApiFetch } from "./authApi";
 import { useDraftProtection } from "./draftProtection";
+import { ReviewProgress } from "./components/ReviewProgress";
 
 type Mention = { start_char: number; end_char: number; skill_id: string | null };
 type Label = { technical_role: boolean; gold_mentions: Mention[]; note: string; revision: number };
@@ -254,7 +255,7 @@ export default function TestSkillReview({ apiBaseUrl, mode = "test" }: {
         <h1 id="test-skill-heading">{development ? "Skill extraction development review" : "Blind skill review"}</h1>
         <p>Read each posting, decide whether it is a digital tech role, then select every explicit technical skill mention. Extractor predictions are hidden while you label.</p>
       </div>
-      {status?.sample_id && <div className="review__progress"><strong>{status.labelled} / {status.total}</strong><span>reviewed</span></div>}
+      {status?.sample_id && <ReviewProgress done={status.labelled} total={status.total} label="reviewed" />}
     </header>
     {error && <WorkspaceNotice error>{error}</WorkspaceNotice>}
     {notice && <WorkspaceNotice>{notice}</WorkspaceNotice>}

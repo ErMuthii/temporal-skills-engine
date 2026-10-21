@@ -19,7 +19,7 @@
   --type-heading: 1.1875rem; /* 19px: section headings */
   --type-title: 1.5rem; /* 24px: admin page titles, student card titles */
   --type-metric: 1.75rem; /* 28px: a single headline number */
-  --type-display: clamp(2rem, 1.45rem + 1.7vw, 2.75rem); /* student page titles, in serif */
+  --type-display: clamp(1.875rem, 1.5rem + 1vw, 2.25rem); /* student page titles, in serif */
 
   /* Tighten tracking as text grows; open it up as text shrinks. */
   --tracking-display: -0.015em;

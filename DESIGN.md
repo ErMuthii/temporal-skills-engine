@@ -99,7 +99,7 @@ typography:
     lineHeight: 1.6
   student-display:
     fontFamily: '"Newsreader Variable", "Iowan Old Style", Georgia, serif'
-    fontSize: "clamp(2rem, 1.45rem + 1.7vw, 2.75rem)"
+    fontSize: "clamp(1.875rem, 1.5rem + 1vw, 2.25rem)"
     fontWeight: 450
     lineHeight: 1.08
     letterSpacing: "-0.015em"
@@ -263,6 +263,7 @@ The administrator's palette is charcoal and chalk with a restrained pale-blue ac
 - **Supporting Slate** (`student-ink-secondary`): copy that supports a finding without being the finding.
 - **Graphite Rules** (`student-border`, `student-border-strong`, `student-rule`, `student-input`): panel edges, chip edges, row dividers inside a panel, and fields. No elevation.
 - **Sunken Paper** (`student-surface-sunken`): quotes, tiles and the bubble field set inside a white panel.
+- **Change colours:** bubbles that rose are green (`data-rising`), fell are red (`data-falling`), held steady are blue (`data-steady`), and have no comparison stay grey (`data-unknown`); each tone has a matching stroke. Written changes use `change-up` green and `change-down` red, always with a ▲ or ▼ arrow and the words "up" or "down", so colour is never the only signal.
 
 Student colours are defined once as custom properties on `.career-shell` in `frontend/src/styles/career.css`; component rules reference those properties, never raw hex values.
 
@@ -278,7 +279,7 @@ Three voices, each with one job, all imported locally as variable fonts:
 - **Data — Geist Mono Variable:** numbered email lines, chart axis ticks, monthly observation tiles, list values, review progress and version strings. Large headline numbers stay in Geist with tabular numerals, because mono looks heavy above about 20px.
 - **Display — Newsreader Variable (student surface only):** page titles and the sign-in heading. Its optical-size axis keeps it crisp at 32px and refined at 44px. The administrator workbench never uses the serif.
 
-Sizes come from one nine-step scale in `frontend/src/styles/tokens.css` (`--type-micro` 12px, `--type-small` 13px, `--type-body` 14px, `--type-body-lg` 15px, `--type-subheading` 16px, `--type-heading` 19px, `--type-title` 24px, `--type-metric` 28px, `--type-display` 32–44px). Weights are 400, 500 and 600; the serif display uses 450. Tracking tightens as size grows (−0.015em serif display, −0.02em titles, −0.012em headings) and opens slightly for 12px mono labels (+0.02em). Bubble labels inside the landscape chart are the one exception at 11px, sized to fit the smallest circles.
+Sizes come from one nine-step scale in `frontend/src/styles/tokens.css` (`--type-micro` 12px, `--type-small` 13px, `--type-body` 14px, `--type-body-lg` 15px, `--type-subheading` 16px, `--type-heading` 19px, `--type-title` 24px, `--type-metric` 28px, `--type-display` 30–36px). Weights are 400, 500 and 600; the serif display uses 450. Tracking tightens as size grows (−0.015em serif display, −0.02em titles, −0.012em headings) and opens slightly for 12px mono labels (+0.02em). Bubble labels inside the landscape chart are the one exception at 11px, sized to fit the smallest circles.
 
 ### Hierarchy
 
@@ -287,7 +288,7 @@ Sizes come from one nine-step scale in `frontend/src/styles/tokens.css` (`--type
 - **Body:** 14px on the workbench, 15px on the student surface. Introductory descriptions stop at (72ch); action descriptions at (66ch).
 - **Label / Caption:** controls and navigation at 14px; metadata, helper text and captions at 13px.
 - **Data / Source:** 12px mono for labels and ticks; 13px mono for numbered email lines, which preserve whitespace and wrap long content. Skill prose stays Geist at (14px/1.8).
-- Queue totals and review progress use tabular numerals.
+- Review progress reads "12 / 240" in the data voice above a thin progress line (shared `ReviewProgress` component); the overview queue table uses the same line. Character offsets are set in mono.
 
 Student page titles use the serif display step with balanced wrapping; section and card headings stay in Geist. Posting counts, percentages and monthly observations use tabular numerals. Skill labels and evidence excerpts stay readable before any decorative treatment.
 
@@ -303,7 +304,7 @@ At widths at or below (1100px), source/editor and extraction pairs stack; review
 
 Desktop source reading is capped at (64vh), extraction source at (60vh), and the editor at (min(78vh, 1000px)). Below (768px), source caps become (50vh) and the editor cap (78vh). Editor headers and bottom actions remain sticky within the editor's scroll area. Mobile editor action buttons have a minimum height of (40px).
 
-The student page uses a white top bar and a centered main canvas capped at (1380px). Below (760px) the links collapse behind a **Menu** button (44px) while the account menu stays visible beside it; links are 44px tall in the open panel. The landing page opens with a plain question, a row of focus chips, and a "What changed" panel of Rising, Falling and Most common skills (one column on narrow screens). Interest, location and period are one shared choice across pages. The landscape page shows the 40 most common skills as bubbles by default, with chart options in a disclosure. These are student breakpoints, not replacements for the admin sidebar behavior.
+The student page uses a white top bar and a centered main canvas capped at (1380px). Below (760px) the links collapse behind a **Menu** button (44px) while the account menu stays visible beside it; links are 44px tall in the open panel. The landing page opens with a plain question, a row of focus chips, and a "What changed" panel of Rising, Falling and Most common skills (one column on narrow screens). Interest, location and period are one shared choice across pages. Every student page opens with a compact head: a serif title, one line of context and a fact strip (postings in the month, skills observed, months covered) in the data voice. On the landscape, trends and My skills pages the filters collapse to a one-line summary ("Showing All digital tech · All locations · September 2026") that sticks to the top while the page scrolls; **Edit filters** opens the controls inline and **Reset my choices** sits beside it rather than in the navigation. The landscape page opens on a ranked list (rank, bar, exact share, change, six-month sparkline) with the selection panel sticky beside it; the bubble overview is one click away and shows the 24 most common skills. The trends skill list stays sticky beside the chart, and source evidence shows three excerpts with the rest behind **Show more**. Below (900px) these side panels stack and stop sticking. These are student breakpoints, not replacements for the admin sidebar behavior.
 
 ## Elevation & Depth
 
@@ -383,6 +384,7 @@ Motion is short, grounded and has a reason. Every transition names its propertie
 - **Bubble landscape:** the force layout settles in about a second rather than drifting; bubble radii ease (240ms) when the measure or filters change. The first tooltip fades and scales in from its anchor (120ms); moving straight to a neighbouring bubble shows the next tooltip at once.
 - **Trend chart:** one halo slides to the selected month (180ms); the selected point's radius eases with it.
 - **Curriculum coverage bar:** segments ease to their new proportions (240ms).
+- **Landscape views:** switching between the ranked list and bubbles fades the new view in (180ms); ranked bars ease to new lengths (240ms) when filters change; a newly selected skill's panel fades in. The filter panel fades down when opened.
 - **My skills:** marking a skill shows it at once (the save confirms or reverts it), and the new row fades in (180ms).
 - **Not animated, on purpose:** counting numbers, route changes, and staggered list entry when filters change.
 
@@ -390,9 +392,9 @@ Reduced-motion preference brings animations and transitions to (0.01ms), disable
 
 ### Student pathway and evidence patterns
 
-The career top bar is horizontal and simple, not the administrator's sidebar. The focus chips are optional filters that save as they are chosen; no pathway is required and there is no setup form. The landing page leads with what changed: a skill counts as a mover only when its month-on-month comparison is valid and at least 30 postings mention it, and the panel says how far a typical skill moved so small changes are not over-read. Marking known skills lives on My skills, which follows the chosen pathway but looks up names from an unfiltered report so a marked skill never disappears.
+The career top bar is horizontal and simple, not the administrator's sidebar, and carries a serif wordmark instead of an icon. Movers read one line per skill: name, share and a compact change (▲ 1.3) in mono, with the typical move beside the Rising and Falling headings. The focus chips are optional filters that save as they are chosen; no pathway is required and there is no setup form. The landing page leads with what changed: a skill counts as a mover only when its month-on-month comparison is valid and at least 30 postings mention it, and the panel says how far a typical skill moved so small changes are not over-read. Marking known skills lives on My skills, which follows the chosen pathway but looks up names from an unfiltered report so a marked skill never disappears.
 
-The bubble landscape is an interactive overview: area approximates the chosen measure, color distinguishes the direction of month-on-month change, and position carries no meaning. The chart is a single tab stop; arrow keys move between bubbles in list order. Exact percentages and counts are repeated in the ranked list. Selecting a skill shows a short plain-language summary (every number re-checked against the data), then source excerpts.
+The bubble landscape is an interactive overview: area approximates the chosen measure, color distinguishes the direction of month-on-month change, and position carries no meaning. The chart is a single tab stop; arrow keys move between bubbles in list order. Bubbles carry a ▲ or ▼ beside their share when the skill moved. Exact percentages and counts are repeated in the ranked list. Selecting a skill shows a short plain-language summary (every number re-checked against the data), then source excerpts.
 
 **One vocabulary.** Say "postings", never "posts" or "mentions"; say "up 1.3 points" or "down 1.3 points", never "-1.3 pp", and define points once under each page's filters. Describe what a mention is once, in "About these numbers", instead of repeating disclaimers.
 

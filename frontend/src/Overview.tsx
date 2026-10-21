@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useApiFetch } from "./authApi";
+import { ProgressMeter } from "./components/ReviewProgress";
 
 type Counts = {
   total: number;
@@ -224,8 +225,12 @@ export default function Overview({ basePath = "/" }: { basePath?: string }) {
                   </td>
                 ) : row.counts ? (
                   <>
-                    <td>
+                    <td className="queue-progress">
                       {row.counts.complete} / {row.counts.total} complete
+                      <ProgressMeter
+                        done={row.counts.complete}
+                        total={row.counts.total}
+                      />
                       <small>
                         {row.kind === "emails" ? "emails" : "technical roles"}
                       </small>

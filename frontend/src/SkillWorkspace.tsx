@@ -16,6 +16,7 @@ import {
 } from "./components/WorkspaceFeedback";
 import { queueName, queueUrl, type ReviewQueue } from "./reviewQueue";
 import { useApiFetch, type ApiFetch } from "./authApi";
+import { ReviewProgress } from "./components/ReviewProgress";
 
 type Requirement = "required" | "preferred" | "mentioned" | "unclear";
 type Decision = "annotated" | "no_explicit_skills" | "deferred";
@@ -500,16 +501,16 @@ export default function SkillWorkspace({
             skills absent from the text.
           </p>
         </div>
-        <div className="review__progress" aria-live="polite">
-          <strong>
-            {(status?.annotated ?? 0) + (status?.no_explicit_skills ?? 0)}
-          </strong>{" "}
-          complete · <strong>{status?.pending ?? 0}</strong> pending
-          <span>
-            of {status?.total ?? "–"} verified tech roles ·{" "}
-            {status?.deferred ?? 0} deferred
-          </span>
-        </div>
+        <ReviewProgress
+          done={(status?.annotated ?? 0) + (status?.no_explicit_skills ?? 0)}
+          total={status?.total}
+          label="verified tech roles complete"
+          detail={
+            <>
+              {status?.pending ?? 0} pending · {status?.deferred ?? 0} deferred
+            </>
+          }
+        />
       </header>
       <div className="review__toolbar skill-review__toolbar">
         <ReviewField>
@@ -809,7 +810,10 @@ export default function SkillWorkspace({
                     </Button>
                   </div>
                   <small>
-                    Characters {mention.start_char}–{mention.end_char}
+                    Characters{" "}
+                    <span className="data-offset">
+                      {mention.start_char}–{mention.end_char}
+                    </span>
                   </small>
                   <SkillPicker
                     terms={taxonomy?.terms ?? []}

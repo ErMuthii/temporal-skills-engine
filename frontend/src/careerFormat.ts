@@ -59,3 +59,27 @@ export function formatChangeVersusPrior(value: number | null): string {
   if (change === 0) return "unchanged from the prior month";
   return `${formatChange(value)} from the prior month`;
 }
+
+/** "Apr–Sep 2026", or "Nov 2025–Feb 2026" when the range crosses a year. */
+export function formatMonthRange(start: string, end: string): string {
+  if (start === end) return formatMonth(start);
+  const year = (value: string) => value.slice(0, 4);
+  const short = (value: string) => `${formatShortMonth(value)} ${year(value)}`;
+  return year(start) === year(end)
+    ? `${formatShortMonth(start)}–${formatShortMonth(end)} ${year(end)}`
+    : `${short(start)}–${short(end)}`;
+}
+
+/** A compact change for dense rows: "▲ 1.3", "▼ 0.4", "0.0" or "—". Pair it with formatChange for screen readers. */
+export function formatDelta(value: number | null): string {
+  const change = displayedChange(value);
+  if (change === null) return "—";
+  if (change === 0) return "0.0";
+  return `${change > 0 ? "▲" : "▼"} ${Math.abs(change).toFixed(1)}`;
+}
+
+export function deltaDirection(value: number | null): "up" | "down" | "flat" | "none" {
+  const change = displayedChange(value);
+  if (change === null) return "none";
+  return change > 0 ? "up" : change < 0 ? "down" : "flat";
+}

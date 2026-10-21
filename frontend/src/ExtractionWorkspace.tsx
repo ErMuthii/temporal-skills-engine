@@ -393,7 +393,10 @@ export default function ExtractionWorkspace({
                               {mention.origin === "taxonomy_match"
                                 ? "Dictionary match"
                                 : `Model score: ${mention.model_score?.toFixed(3)}`}{" "}
-                              · [{mention.start_char}, {mention.end_char})
+                              ·{" "}
+                              <span className="data-offset">
+                                [{mention.start_char}, {mention.end_char})
+                              </span>
                             </small>
                           </button>
                         </li>

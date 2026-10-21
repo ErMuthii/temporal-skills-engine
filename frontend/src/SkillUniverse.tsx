@@ -386,6 +386,11 @@ export default function SkillUniverse({
                   y="19"
                   aria-hidden="true"
                 >
+                  {node.change !== null && Math.round(node.change * 10) !== 0 && (
+                    <tspan className="skill-universe-arrow">
+                      {node.change > 0 ? "▲ " : "▼ "}
+                    </tspan>
+                  )}
                   {node.share.toFixed(1)}%
                 </text>
               )}
@@ -407,6 +412,9 @@ export default function SkillUniverse({
             {hovered.skill.total.toLocaleString()} postings
           </span>
           <small>
+            {hovered.skill.change !== null &&
+              Math.round(hovered.skill.change * 10) !== 0 &&
+              (hovered.skill.change > 0 ? "▲ " : "▼ ")}
             {hovered.skill.change === null
               ? "No comparable prior month"
               : `${changeWords(hovered.skill.change)} vs prior month`}

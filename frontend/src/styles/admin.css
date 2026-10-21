@@ -186,20 +186,59 @@
   min-width: 0;
 }
 .review__progress {
+  display: grid;
   flex-shrink: 0;
+  gap: 0.45rem;
+  min-width: 13rem;
   padding: 0.75rem 1rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   font-variant-numeric: tabular-nums;
 }
+.review__progress-count {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
 .review__progress strong {
   font-family: var(--font-data);
+  font-size: var(--type-subheading);
   font-weight: 500;
 }
-.review__progress span {
-  display: block;
-  font-size: var(--type-small);
+.review__progress-count span,
+.review__progress small {
   color: var(--muted-foreground);
+  font-size: var(--type-small);
+}
+/* A thin line that fills with completed work; shared by review headers and the overview. */
+.progress-meter {
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  border-radius: var(--radius-mark);
+  background: var(--border);
+}
+.progress-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  transform-origin: left;
+  transition: transform var(--duration-slow) var(--ease-out);
+}
+.queue-table .queue-progress {
+  font-family: var(--font-data);
+}
+.queue-table .queue-progress .progress-meter {
+  width: min(10rem, 100%);
+  margin-block: 0.4rem 0.2rem;
+}
+.queue-table .queue-progress small {
+  font-family: var(--font-ui);
+}
+.data-offset {
+  font-family: var(--font-data);
+  font-size: 0.95em;
+  font-variant-numeric: tabular-nums;
 }
 .review__toolbar,
 .extraction-controls {

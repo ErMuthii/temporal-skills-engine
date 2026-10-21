@@ -149,7 +149,7 @@ export default function CurriculumGap() {
 
   return (
     <div className="career-dashboard career-page career-gap">
-      <header className="career-page-hero">
+      <header className="career-page-head">
         <span className="career-eyebrow">Admin preview</span>
         <h1>How a curriculum compares with job postings</h1>
         <p>

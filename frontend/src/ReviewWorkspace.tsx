@@ -15,6 +15,7 @@ import {
 } from "./components/WorkspaceFeedback";
 import { queueName, queueUrl, type ReviewQueue } from "./reviewQueue";
 import { useApiFetch, type ApiFetch } from "./authApi";
+import { ReviewProgress } from "./components/ReviewProgress";
 
 type Decision = "job_alert" | "not_job" | "unclear";
 type Scope = "fallback" | "explicit_multi" | "explicit_single" | "all";
@@ -522,17 +523,17 @@ export default function ReviewWorkspace({
               : "Read the source independently. Proposed role titles and counts stay hidden while you label."}
           </p>
         </div>
-        <div className="review__progress" aria-live="polite">
-          <strong>{labelledTotal}</strong> labelled ·{" "}
-          <strong>{pendingTotal}</strong> pending
-          {deferredTotal > 0 && (
+        <ReviewProgress
+          done={labelledTotal}
+          total={status?.total}
+          label="sampled alerts labelled"
+          detail={
             <>
-              {" "}
-              · <strong>{deferredTotal}</strong> deferred
+              {pendingTotal} pending
+              {deferredTotal > 0 && <> · {deferredTotal} deferred</>}
             </>
-          )}
-          <span>of {status?.total ?? "–"} sampled alerts</span>
-        </div>
+          }
+        />
       </header>
 
       <div className="review__toolbar">

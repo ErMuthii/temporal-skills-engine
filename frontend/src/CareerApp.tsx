@@ -37,13 +37,17 @@ import { readApi, useApiFetch, type ApiFetch } from "./authApi";
 import { computeMovers, MOVER_MIN_POSTINGS, type MoverRow } from "./careerMovers";
 import {
   POINTS_NOTE,
+  deltaDirection,
   formatChange,
   formatChangeVersusPrior,
+  formatDelta,
   formatMonth,
+  formatMonthRange,
   formatPostedDate,
   formatShare,
   formatShortMonth,
 } from "./careerFormat";
+import SkillRanking, { type RankedSkill } from "./SkillRanking";
 import SkillUniverse, {
   type BubbleColor,
   type BubbleSize,
@@ -222,6 +226,25 @@ function ExcerptText({ item }: { item: Evidence }) {
   );
 }
 
+/** A written change with a direction arrow; the arrow is decoration, the words carry it. */
+function ChangeText({
+  value,
+  versusPrior = false,
+}: {
+  value: number | null;
+  versusPrior?: boolean;
+}) {
+  const direction = deltaDirection(value);
+  return (
+    <span className="career-change" data-direction={direction}>
+      {(direction === "up" || direction === "down") && (
+        <span aria-hidden="true">{direction === "up" ? "▲ " : "▼ "}</span>
+      )}
+      {versusPrior ? formatChangeVersusPrior(value) : formatChange(value)}
+    </span>
+  );
+}
+
 function safeExternalUrl(value: string): string | null {
   try {
     const parsed = new URL(value);
@@ -240,12 +263,31 @@ function LoadingPage({
   label: string;
   standalone?: boolean;
 }) {
-  const content = (
+  // Skeletons follow the shape of what replaces them: a title, a filter bar, then rows.
+  const blocks = (
+    <>
+      {standalone && (
+        <>
+          <Skeleton className="h-10 w-80 max-w-full" />
+          <Skeleton className="h-4 w-96 max-w-full" />
+        </>
+      )}
+      <Skeleton className="h-12 w-full" />
+      <div className="career-loading__rows">
+        {[0, 1, 2, 3, 4].map((row) => (
+          <Skeleton key={row} className="h-10 w-full" />
+        ))}
+      </div>
+    </>
+  );
+  const content = standalone ? (
     <main className="career-loading" role="status" aria-label={label}>
-      <Skeleton className="h-7 w-52" />
-      <Skeleton className="h-4 w-72" />
-      <Skeleton className="h-40 w-full" />
+      {blocks}
     </main>
+  ) : (
+    <div className="career-loading" role="status" aria-label={label}>
+      {blocks}
+    </div>
   );
   // The gates render before the shell exists; without it the skeleton flashes dark.
   return standalone ? <div className="career-shell">{content}</div> : content;
@@ -265,9 +307,7 @@ export function SignInScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   return (
     <main className="career-auth-screen">
       <section className="career-auth-intro">
-        <div className="career-brand-mark">
-          <Database aria-hidden="true" />
-        </div>
+        <span className="career-wordmark">Temporal Skills</span>
         <h1>See what the job data actually says.</h1>
         <p>
           Which technical skills do employers name most? Which are rising or
@@ -411,10 +451,9 @@ export function CareerLayout() {
       </a>
       <header className="career-topbar">
         <Link className="career-brand" to="/" aria-label="Temporal Skills home">
-          <span className="career-brand-mark">
-            <Database aria-hidden="true" />
+          <span className="career-wordmark" aria-hidden="true">
+            Temporal Skills
           </span>
-          <span>Temporal Skills</span>
         </Link>
         <button
           type="button"
@@ -440,10 +479,11 @@ export function CareerLayout() {
           <NavLink to="/landscape">Skill landscape</NavLink>
           <NavLink to="/trends">Trends &amp; evidence</NavLink>
           <NavLink to="/my-skills">My skills</NavLink>
-          <Link to="/?restart=1" className="career-restart-link">
-            Reset my choices
-          </Link>
-          {isAdmin && <NavLink to="/curriculum">Curriculum gap</NavLink>}
+          {isAdmin && (
+            <NavLink to="/curriculum" className="career-nav-admin">
+              Curriculum gap
+            </NavLink>
+          )}
           {isAdmin && <Link to="/admin">Admin workbench</Link>}
         </nav>
         <div className="career-account">
@@ -457,6 +497,9 @@ export function CareerLayout() {
     </SharedFiltersProvider>
   );
 }
+
+// Source excerpts shown before "Show more"; the rest stay one click away.
+const EVIDENCE_PREVIEW = 3;
 
 export function CareerDashboard({ page = "explore" }: { page?: CareerPage }) {
   const apiFetch = useApiFetch();
@@ -580,25 +623,55 @@ function WhatsChanging({
       ...(scope === "all" ? {} : { role: scope }),
       ...(country ? { country } : {}),
     }).toString();
-  const column = (title: string, rows: MoverRow[], empty: string) => (
+  const canCompare = previous !== null && movers.comparableCount > 0;
+  const typical =
+    canCompare && movers.typicalMove !== null && movers.typicalMove >= 0.05
+      ? movers.typicalMove.toFixed(1)
+      : null;
+  const column = (
+    title: string,
+    rows: MoverRow[],
+    empty: string,
+    showTypical = false,
+  ) => (
     <section className="career-mover-column" aria-label={title}>
-      <h3>{title}</h3>
+      <h3>
+        {title}
+        {showTypical && typical && (
+          <small>typical move {typical} points</small>
+        )}
+      </h3>
       {rows.length ? (
-        <ol>
-          {rows.map((row) => (
-            <li key={row.id}>
-              <Link to={link(row.id)}>{row.name}</Link>
-              <span>In {formatShare(row.share)} of postings</span>
-              <small>{formatChange(row.change)}</small>
-            </li>
-          ))}
-        </ol>
+        <>
+          <div className="career-mover-head" aria-hidden="true">
+            <span>Skill</span>
+            <span>Share</span>
+            <span>Change</span>
+          </div>
+          <ol>
+            {rows.map((row) => (
+              <li key={row.id}>
+                <Link to={link(row.id)}>{row.name}</Link>
+                <span className="career-mover-share">
+                  {formatShare(row.share)}
+                  <span className="sr-only"> of postings</span>
+                </span>
+                <span
+                  className="career-mover-change"
+                  data-direction={deltaDirection(row.change)}
+                >
+                  <span aria-hidden="true">{formatDelta(row.change)}</span>
+                  <span className="sr-only">{formatChange(row.change)}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </>
       ) : (
         <p>{empty}</p>
       )}
     </section>
   );
-  const canCompare = previous !== null && movers.comparableCount > 0;
   return (
     <section className="career-whats-changing" aria-labelledby="career-changing-title">
       <div className="career-section-heading">
@@ -614,8 +687,8 @@ function WhatsChanging({
       <div className="career-mover-grid">
         {canCompare ? (
           <>
-            {column("Rising", movers.rising, "No skill rose by a visible amount.")}
-            {column("Falling", movers.falling, "No skill fell by a visible amount.")}
+            {column("Rising", movers.rising, "No skill rose by a visible amount.", true)}
+            {column("Falling", movers.falling, "No skill fell by a visible amount.", true)}
           </>
         ) : (
           <p className="career-mover-note">
@@ -836,6 +909,11 @@ function MarketExplorer({
   const [justAddedSkill, setJustAddedSkill] = useState<string | null>(null);
   const [skillId, setSkillId] = useState<string | null>(requested.get("skill"));
   const [showAllBubbles, setShowAllBubbles] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [landscapeView, setLandscapeView] = useState<"ranked" | "bubbles">(
+    "ranked",
+  );
+  const [evidenceLimit, setEvidenceLimit] = useState(EVIDENCE_PREVIEW);
   const [sizeBy, setSizeBy] = useState<BubbleSize>("share");
   const [colorBy, setColorBy] = useState<BubbleColor>("change");
   const [evidence, setEvidence] = useState<Evidence[] | null>(null);
@@ -989,6 +1067,7 @@ function MarketExplorer({
     let active = true;
     setEvidence(null);
     setEvidenceError(null);
+    setEvidenceLimit(EVIDENCE_PREVIEW);
     const query = new URLSearchParams({ period });
     if (activeRole) query.set("role", activeRole);
     if (country) query.set("country", country);
@@ -1059,8 +1138,12 @@ function MarketExplorer({
   useEffect(() => {
     if (!selectedSkill || page !== "landscape") return;
     const frame = requestAnimationFrame(() => {
-      selectionHeadingRef.current?.focus({ preventScroll: true });
-      selectionHeadingRef.current?.scrollIntoView?.({
+      const heading = selectionHeadingRef.current;
+      heading?.focus({ preventScroll: true });
+      const box = heading?.getBoundingClientRect();
+      // Beside the ranked list the panel is already in view; only scroll when it is not.
+      if (box && box.top >= 0 && box.bottom <= window.innerHeight) return;
+      heading?.scrollIntoView?.({
         block: "start",
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
           ? "instant"
@@ -1185,7 +1268,25 @@ function MarketExplorer({
       }),
     [visibleMatches, period],
   );
-  const BUBBLE_LIMIT = 40;
+  const BUBBLE_LIMIT = 24;
+  const periodIndex = report?.periods.findIndex((item) => item.period === period) ?? -1;
+  const historyPeriods =
+    report && periodIndex >= 0
+      ? report.periods.slice(Math.max(0, periodIndex - 5), periodIndex + 1)
+      : [];
+  const rankedSkills: RankedSkill[] = skillRows.map((row) => {
+    const skill = visibleMatches.find((item) => item.skill_id === row.id);
+    return {
+      ...row,
+      history: historyPeriods.map((month) => {
+        const value = skill?.periods.find((item) => item.period === month.period);
+        return value && value.share_pct !== null && value.total_postings >= 30
+          ? value.share_pct
+          : null;
+      }),
+    };
+  });
+  const maxShare = Math.max(0, ...skillRows.map((row) => row.share));
   const chartSkills = useMemo(() => {
     if (showAllBubbles || search.trim() || skillRows.length <= BUBBLE_LIMIT)
       return skillRows;
@@ -1225,12 +1326,25 @@ function MarketExplorer({
           <AlertDescription>{evidenceError}</AlertDescription>
         </Alert>
       ) : evidence === null ? (
-        <Skeleton className="h-28 w-full" />
+        <div
+          className="career-source-skeleton"
+          role="status"
+          aria-label="Loading source excerpts"
+        >
+          {[0, 1, 2].map((row) => (
+            <div key={row}>
+              <Skeleton className="h-4 w-56 max-w-full" />
+              <Skeleton className="h-3 w-40 max-w-full" />
+              <Skeleton className="h-14 w-full" />
+            </div>
+          ))}
+        </div>
       ) : evidence.length === 0 ? (
         <p>No source excerpts are available for these filters.</p>
       ) : (
+        <>
         <ul className="career-source-list">
-          {evidence.map((item) => (
+          {evidence.slice(0, evidenceLimit).map((item) => (
             <li key={item.posting_key}>
               <div>
                 <strong>{item.title}</strong>
@@ -1256,6 +1370,18 @@ function MarketExplorer({
             </li>
           ))}
         </ul>
+        {evidence.length > evidenceLimit && (
+          <Button
+            variant="ghost"
+            className="career-source-more"
+            onClick={() => setEvidenceLimit(evidence.length)}
+          >
+            Show {evidence.length - evidenceLimit} more{" "}
+            {evidence.length - evidenceLimit === 1 ? "excerpt" : "excerpts"}
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        )}
+        </>
       )}
     </>
   );
@@ -1268,7 +1394,10 @@ function MarketExplorer({
           are unaffected.
         </p>
       ) : explanation === null ? (
-        <Skeleton className="h-20 w-full" />
+        <div className="career-explanation-skeleton">
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-3/4" />
+        </div>
       ) : (
         <>
           <ul>
@@ -1292,6 +1421,73 @@ function MarketExplorer({
       )}
     </section>
   ) : null;
+  const selectionPanel =
+    skillId && selectedSkill ? (
+      <section
+        key={selectedSkill.skill_id}
+        className="career-selection-panel"
+        aria-live="polite"
+      >
+        <div className="career-section-heading">
+          <div>
+            <span className="career-eyebrow">
+              Selected skill
+            </span>
+            <h2 ref={selectionHeadingRef} tabIndex={-1}>
+              {selectedSkill.name}
+            </h2>
+          </div>
+          <Button
+            variant="ghost"
+            onClick={() => setSkillId(null)}
+          >
+            Close
+          </Button>
+        </div>
+        {explanationError && (
+          <p>
+            {formatShare(
+              selectedSkill.periods.find(
+                (item) => item.period === period,
+              )?.share_pct ?? 0,
+            )}{" "}
+            of postings mention this skill (
+            <ChangeText
+              versusPrior
+              value={
+                selectedSkill.periods.find((item) => item.period === period)
+                  ?.change_percentage_points ?? null
+              }
+            />
+            ).
+          </p>
+        )}
+        <div className="career-selection-actions">
+          <Button
+            render={
+              <Link
+                to={
+                  "/trends?" +
+                  new URLSearchParams({
+                    skill: skillId,
+                    period,
+                    ...(scope === "all" ? {} : { role: scope }),
+                    ...(country ? { country } : {}),
+                  }).toString()
+                }
+              />
+            }
+            nativeButton={false}
+          >
+            Open full trend and evidence{" "}
+            <ArrowRight data-icon="inline-end" />
+          </Button>
+        </div>
+        {explanationBlock}
+        <h3>Source excerpts</h3>
+        {evidenceList}
+      </section>
+    ) : null;
   const pageTitle =
     page === "explore"
       ? "What are employers asking for right now?"
@@ -1302,21 +1498,89 @@ function MarketExplorer({
           : "My skills";
   const pageIntro =
     page === "explore"
-      ? report && chosenPeriod
-        ? `See which technical skills appear in ${report.periods.reduce((sum, item) => sum + item.total_postings, 0).toLocaleString()} ${scopeName} postings from ${formatMonth(report.periods.find((item) => item.total_postings > 0)?.period ?? period)} to ${formatMonth([...report.periods].reverse().find((item) => item.total_postings > 0)?.period ?? period)}, and how that is changing.`
-        : "See which technical skills appear in recent job postings, and how that is changing from month to month."
+      ? "Which technical skills job postings name, and how that is changing month to month."
       : page === "landscape"
-        ? "Each bubble is a skill. Bigger means it appears in more postings. Colour shows whether it rose or fell since last month. Select one for details."
+        ? "Every skill in the chosen month, ranked by how many postings name it."
         : page === "trends"
-          ? "See how often a skill appears each month, with real postings behind the numbers."
-          : "Mark the skills you already have to see what is common in postings that you have not marked yet.";
-
+          ? "How often a skill appears each month, with real postings behind the numbers."
+          : "Mark what you already know to see what is common but still unfamiliar.";
+  const activePeriods = report?.periods.filter((item) => item.total_postings > 0) ?? [];
+  const facts =
+    report && chosenPeriod && chosenPeriod.total_postings > 0
+      ? [
+          {
+            label: `Postings in ${formatShortMonth(period)} ${period.slice(0, 4)}`,
+            value: chosenPeriod.total_postings.toLocaleString(),
+          },
+          {
+            label: "Skills observed",
+            value: visibleSkills.length.toLocaleString(),
+          },
+          {
+            label: "Months covered",
+            value: activePeriods.length
+              ? formatMonthRange(
+                  activePeriods[0].period,
+                  activePeriods[activePeriods.length - 1].period,
+                )
+              : "—",
+          },
+        ]
+      : null;
+  const filterBar = (
+    <section
+      className="career-filter-bar"
+      data-open={filtersOpen}
+      aria-label="Filters"
+    >
+      <div className="career-filter-summary">
+        <p>
+          <span className="career-filter-label">Showing</span>{" "}
+          <strong>{scope === "all" ? "All digital tech" : scopeName}</strong>
+          <span aria-hidden="true"> · </span>
+          <strong>{country || "All locations"}</strong>
+          <span aria-hidden="true"> · </span>
+          <strong>{period ? formatMonth(period) : "Latest month"}</strong>
+        </p>
+        <div className="career-filter-actions">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-expanded={filtersOpen}
+            aria-controls="career-filter-panel"
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            {filtersOpen ? "Done" : "Edit filters"}
+          </Button>
+          {hasSession && (
+            <Link className="career-filter-reset" to="/?restart=1">
+              Reset my choices
+            </Link>
+          )}
+        </div>
+      </div>
+      {filtersOpen && (
+        <div id="career-filter-panel" className="career-filter-panel">
+          {filters}
+        </div>
+      )}
+    </section>
+  );
   return (
     <div className="career-dashboard career-page" data-page={page}>
-      <header className="career-page-hero">
-        <span className="career-eyebrow">Digital tech · observed postings</span>
+      <header className="career-page-head">
         <h1>{pageTitle}</h1>
         <p>{pageIntro}</p>
+        {facts && (
+          <dl className="career-fact-strip">
+            {facts.map((fact) => (
+              <div key={fact.label}>
+                <dt>{fact.label}</dt>
+                <dd>{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
       </header>
       {profileError && (
         <Alert variant="destructive">
@@ -1502,7 +1766,7 @@ function MarketExplorer({
           </Empty>
         ) : (
           <>
-            {filters}
+            {filterBar}
             <p className="career-points-note">{POINTS_NOTE}</p>
             {!chosenPeriod || chosenPeriod.total_postings === 0 ? (
               <Empty className="career-empty">
@@ -1536,14 +1800,25 @@ function MarketExplorer({
                 {page === "landscape" && (
                   <>
                     <div className="career-landscape-bar">
-                      <div>
-                        <strong>
-                          {visibleSkills.length.toLocaleString()}{" "}
-                          {visibleSkills.length === 1 ? "skill appears" : "skills appear"}{" "}
-                          in {chosenPeriod.total_postings.toLocaleString()}{" "}
-                          {scope === "all" ? "digital tech" : scopeName} postings
-                        </strong>
-                        <span>{formatMonth(period)}</span>
+                      <div
+                        className="career-view-toggle"
+                        role="group"
+                        aria-label="Landscape view"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={landscapeView === "ranked"}
+                          onClick={() => setLandscapeView("ranked")}
+                        >
+                          Ranked list
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={landscapeView === "bubbles"}
+                          onClick={() => setLandscapeView("bubbles")}
+                        >
+                          Bubble overview
+                        </button>
                       </div>
                       <FieldGroup>
                         <Field>
@@ -1560,210 +1835,212 @@ function MarketExplorer({
                         </Field>
                       </FieldGroup>
                     </div>
-                    <details className="career-chart-options">
-                      <summary>Chart options</summary>
-                    <div className="career-visual-controls">
-                      <div>
-                        <label htmlFor="career-size-by">Size by</label>
-                        <NativeSelect
-                          id="career-size-by"
-                          value={sizeBy}
-                          onChange={(event) =>
-                            setSizeBy(event.target.value as BubbleSize)
-                          }
+                    {landscapeView === "ranked" ? (
+                      <div className="career-landscape-layout" key="ranked">
+                        <section
+                          className="career-ranking-section"
+                          aria-labelledby="career-ranking-title"
                         >
-                          <NativeSelectOption value="share">
-                            Posting share
-                          </NativeSelectOption>
-                          <NativeSelectOption value="change">
-                            Size of monthly change
-                          </NativeSelectOption>
-                        </NativeSelect>
-                      </div>
-                      <div>
-                        <label htmlFor="career-color-by">Colour by</label>
-                        <NativeSelect
-                          id="career-color-by"
-                          value={colorBy}
-                          onChange={(event) =>
-                            setColorBy(event.target.value as BubbleColor)
-                          }
-                        >
-                          <NativeSelectOption value="change">
-                            Change direction
-                          </NativeSelectOption>
-                          <NativeSelectOption value="share">
-                            Posting share
-                          </NativeSelectOption>
-                        </NativeSelect>
-                      </div>
-                    </div>
-                    </details>
-                    <section
-                      className="career-universe-section"
-                      aria-label="Interactive skill landscape"
-                    >
-                      <SkillUniverse
-                        skills={chartSkills}
-                        selectedId={skillId}
-                        onSelect={setSkillId}
-                        sizeBy={sizeBy}
-                        colorBy={colorBy}
-                      />
-                      <div className="career-universe-legend">
-                        {colorBy === "change" ? (
-                          <>
-                            <span data-tone="rising">Higher</span>
-                            <span data-tone="falling">Lower</span>
-                            <span data-tone="steady">Unchanged</span>
-                            <span data-tone="unknown">No comparison</span>
-                          </>
-                        ) : (
-                          <>
-                            <span data-tone="high">30% or more</span>
-                            <span data-tone="medium">10–29.9%</span>
-                            <span data-tone="low">Below 10%</span>
-                          </>
+                          <div className="career-section-heading">
+                            <div>
+                              <h2 id="career-ranking-title">
+                                Every skill, ranked
+                              </h2>
+                              <p>
+                                Share of {formatMonth(period)} postings that name
+                                each skill. Select one for its summary and
+                                postings.
+                              </p>
+                            </div>
+                          </div>
+                          {rankedSkills.length ? (
+                            <>
+                              <SkillRanking
+                                skills={
+                                  showAll || search.trim()
+                                    ? rankedSkills
+                                    : rankedSkills.slice(0, 16)
+                                }
+                                maxShare={maxShare}
+                                selectedId={skillId}
+                                onSelect={setSkillId}
+                              />
+                              {!search.trim() && rankedSkills.length > 16 && (
+                                <Button
+                                  variant="ghost"
+                                  onClick={() => setShowAll((value) => !value)}
+                                >
+                                  {showAll
+                                    ? "Show top 16"
+                                    : "Show all " +
+                                      rankedSkills.length +
+                                      " skills"}{" "}
+                                  <ChevronDown aria-hidden="true" />
+                                </Button>
+                              )}
+                            </>
+                          ) : (
+                            <p className="career-ranking-empty">
+                              No matching measurable skills. Try a broader
+                              search.
+                            </p>
+                          )}
+                        </section>
+                        {selectionPanel ?? (
+                          <aside className="career-selection-placeholder">
+                            <p>
+                              Select a skill to see a plain-language summary and
+                              real postings that mention it.
+                            </p>
+                          </aside>
                         )}
                       </div>
-                      <p className="career-method-mini">
-                        Showing {chartSkills.length} of {skillRows.length}{" "}
-                        skills. Bubble position means nothing; area follows the
-                        chosen measure. Drag, zoom or use the arrow keys.{" "}
-                        {skillRows.length > BUBBLE_LIMIT && !search.trim() && (
-                          <button
-                            type="button"
-                            className="career-link-button"
-                            onClick={() => setShowAllBubbles((value) => !value)}
+                    ) : (
+                      <div className="career-bubble-view" key="bubbles">
+                      <details className="career-chart-options">
+                        <summary>Chart options</summary>
+                      <div className="career-visual-controls">
+                        <div>
+                          <label htmlFor="career-size-by">Size by</label>
+                          <NativeSelect
+                            id="career-size-by"
+                            value={sizeBy}
+                            onChange={(event) =>
+                              setSizeBy(event.target.value as BubbleSize)
+                            }
                           >
-                            {showAllBubbles
-                              ? `Show only the ${BUBBLE_LIMIT} most common`
-                              : `Show all ${skillRows.length}`}
-                          </button>
-                        )}
-                      </p>
-                    </section>
-                    {skillId && selectedSkill && (
+                            <NativeSelectOption value="share">
+                              Posting share
+                            </NativeSelectOption>
+                            <NativeSelectOption value="change">
+                              Size of monthly change
+                            </NativeSelectOption>
+                          </NativeSelect>
+                        </div>
+                        <div>
+                          <label htmlFor="career-color-by">Colour by</label>
+                          <NativeSelect
+                            id="career-color-by"
+                            value={colorBy}
+                            onChange={(event) =>
+                              setColorBy(event.target.value as BubbleColor)
+                            }
+                          >
+                            <NativeSelectOption value="change">
+                              Change direction
+                            </NativeSelectOption>
+                            <NativeSelectOption value="share">
+                              Posting share
+                            </NativeSelectOption>
+                          </NativeSelect>
+                        </div>
+                      </div>
+                      </details>
                       <section
-                        className="career-selection-panel"
-                        aria-live="polite"
+                        className="career-universe-section"
+                        aria-label="Interactive skill landscape"
+                      >
+                        <SkillUniverse
+                          skills={chartSkills}
+                          selectedId={skillId}
+                          onSelect={setSkillId}
+                          sizeBy={sizeBy}
+                          colorBy={colorBy}
+                        />
+                        <div className="career-universe-legend">
+                          {colorBy === "change" ? (
+                            <>
+                              <span data-tone="rising">Higher</span>
+                              <span data-tone="falling">Lower</span>
+                              <span data-tone="steady">Unchanged</span>
+                              <span data-tone="unknown">No comparison</span>
+                            </>
+                          ) : (
+                            <>
+                              <span data-tone="high">30% or more</span>
+                              <span data-tone="medium">10–29.9%</span>
+                              <span data-tone="low">Below 10%</span>
+                            </>
+                          )}
+                        </div>
+                        <p className="career-method-mini">
+                          Showing {chartSkills.length} of {skillRows.length}{" "}
+                          skills. Bubble position means nothing; area follows the
+                          chosen measure. Drag, zoom or use the arrow keys.{" "}
+                          {skillRows.length > BUBBLE_LIMIT && !search.trim() && (
+                            <button
+                              type="button"
+                              className="career-link-button"
+                              onClick={() => setShowAllBubbles((value) => !value)}
+                            >
+                              {showAllBubbles
+                                ? `Show only the ${BUBBLE_LIMIT} most common`
+                                : `Show all ${skillRows.length}`}
+                            </button>
+                          )}
+                        </p>
+                      </section>
+                      {selectionPanel}
+                      <section
+                        className="career-exact-index"
+                        aria-labelledby="career-exact-title"
                       >
                         <div className="career-section-heading">
                           <div>
-                            <span className="career-eyebrow">
-                              Selected skill
-                            </span>
-                            <h2 ref={selectionHeadingRef} tabIndex={-1}>
-                              {selectedSkill.name}
+                            <h2 id="career-exact-title">
+                              Every skill, exact values
                             </h2>
+                            <p>
+                              Bubble sizes are an overview; use this list for
+                              precise comparison and keyboard access.
+                            </p>
                           </div>
-                          <Button
-                            variant="ghost"
-                            onClick={() => setSkillId(null)}
-                          >
-                            Close
-                          </Button>
                         </div>
-                        {explanationError && (
-                          <p>
-                            {formatShare(
-                              selectedSkill.periods.find(
-                                (item) => item.period === period,
-                              )?.share_pct ?? 0,
-                            )}{" "}
-                            of postings mention this skill (
-                            {formatChangeVersusPrior(
-                              selectedSkill.periods.find(
-                                (item) => item.period === period,
-                              )?.change_percentage_points ?? null,
+                        {skillRows.length ? (
+                          <>
+                            <ol>
+                              {(showAll || search.trim()
+                                ? skillRows
+                                : skillRows.slice(0, 16)
+                              ).map((skill) => (
+                                <li key={skill.id}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSkillId(skill.id)}
+                                  >
+                                    <span>{skill.name}</span>
+                                    <strong>{formatShare(skill.share)}</strong>
+                                    <small>
+                                      {skill.postings.toLocaleString()} of{" "}
+                                      {skill.total.toLocaleString()} postings ·{" "}
+                                      <ChangeText value={skill.change} />
+                                    </small>
+                                  </button>
+                                </li>
+                              ))}
+                            </ol>
+                            {!search.trim() && skillRows.length > 16 && (
+                              <Button
+                                variant="ghost"
+                                onClick={() => setShowAll((value) => !value)}
+                              >
+                                {showAll
+                                  ? "Show top 16"
+                                  : "Show all " +
+                                    skillRows.length +
+                                    " skills"}{" "}
+                                <ChevronDown aria-hidden="true" />
+                              </Button>
                             )}
-                            ).
+                          </>
+                        ) : (
+                          <p>
+                            No matching measurable skills. Try a broader search.
                           </p>
                         )}
-                        <div className="career-selection-actions">
-                          <Button
-                            render={
-                              <Link
-                                to={
-                                  "/trends?" +
-                                  new URLSearchParams({
-                                    skill: skillId,
-                                    period,
-                                    ...(scope === "all" ? {} : { role: scope }),
-                                    ...(country ? { country } : {}),
-                                  }).toString()
-                                }
-                              />
-                            }
-                            nativeButton={false}
-                          >
-                            Open full trend and evidence{" "}
-                            <ArrowRight data-icon="inline-end" />
-                          </Button>
-                        </div>
-                        {explanationBlock}
-                        <h3>Source excerpts</h3>
-                        {evidenceList}
                       </section>
-                    )}
-                    <section
-                      className="career-exact-index"
-                      aria-labelledby="career-exact-title"
-                    >
-                      <div className="career-section-heading">
-                        <div>
-                          <h2 id="career-exact-title">
-                            Every skill, exact values
-                          </h2>
-                          <p>
-                            Bubble sizes are an overview; use this list for
-                            precise comparison and keyboard access.
-                          </p>
-                        </div>
                       </div>
-                      {skillRows.length ? (
-                        <>
-                          <ol>
-                            {(showAll || search.trim()
-                              ? skillRows
-                              : skillRows.slice(0, 16)
-                            ).map((skill) => (
-                              <li key={skill.id}>
-                                <button
-                                  type="button"
-                                  onClick={() => setSkillId(skill.id)}
-                                >
-                                  <span>{skill.name}</span>
-                                  <strong>{formatShare(skill.share)}</strong>
-                                  <small>
-                                    {skill.postings.toLocaleString()} of{" "}
-                                    {skill.total.toLocaleString()} postings ·{" "}
-                                    {formatChange(skill.change)}
-                                  </small>
-                                </button>
-                              </li>
-                            ))}
-                          </ol>
-                          {!search.trim() && skillRows.length > 16 && (
-                            <Button
-                              variant="ghost"
-                              onClick={() => setShowAll((value) => !value)}
-                            >
-                              {showAll
-                                ? "Show top 16"
-                                : "Show all " +
-                                  skillRows.length +
-                                  " skills"}{" "}
-                              <ChevronDown aria-hidden="true" />
-                            </Button>
-                          )}
-                        </>
-                      ) : (
-                        <p>
-                          No matching measurable skills. Try a broader search.
-                        </p>
-                      )}
-                    </section>
+                    )}
                   </>
                 )}
                 {page === "trends" && (
@@ -1819,9 +2096,9 @@ function MarketExplorer({
                                       {row.postings_mentioning_skill.toLocaleString()}{" "}
                                       of {row.total_postings.toLocaleString()}{" "}
                                       postings ·{" "}
-                                      {formatChange(
-                                        row.change_percentage_points,
-                                      )}
+                                      <ChangeText
+                                        value={row.change_percentage_points}
+                                      />
                                     </small>
                                   </button>
                                 </li>
