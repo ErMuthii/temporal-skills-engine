@@ -10,7 +10,9 @@ from skillgap.market.extractor_data import build_extractor_data
 from skillgap.market.extractor_eval import (
     gliner_predictions,
     load_gold,
+    load_scope_audit,
     match_counts,
+    out_of_scope_found,
     score,
     skill_match_counts,
 )
@@ -59,6 +61,32 @@ def test_skill_level_counts_treat_repeated_mentions_as_one_skill():
     assert skill_match_counts(text, {(0, 2)}, {aws_1}, lenient=False) == (0, 1, 1)
     assert skill_match_counts(text, {(0, 1)}, {aws_1}, lenient=True) == (0, 1, 1)
     assert skill_match_counts(text, set(), set(), lenient=True) == (0, 0, 0)
+
+
+def test_out_of_scope_skills_are_left_out_and_reported_separately(tmp_path):
+    text = "Python, design patterns and Kafka. Distributed systems. Rust"
+    python, patterns, kafka, systems, rust = (0, 6), (8, 23), (28, 33), (35, 54), (56, 60)
+    gold = {python, patterns, kafka, systems}
+    predicted = {python, patterns, systems, rust}  # misses Kafka, finds both concepts, adds Rust
+    out = frozenset({"design patterns", "distributed systems"})
+    assert skill_match_counts(text, predicted, gold, lenient=False) == (3, 1, 1)
+    assert skill_match_counts(text, predicted, gold, lenient=False, out_of_scope=out) == (1, 1, 1)
+    # a predicted concept the human did not label is not a false positive either
+    assert skill_match_counts(text, {python, patterns}, {python}, lenient=False,
+                              out_of_scope=out) == (1, 0, 0)
+    assert out_of_scope_found(text, predicted, gold, lenient=False, out_of_scope=out) == (2, 2)
+    assert out_of_scope_found(text, {python}, gold, lenient=False, out_of_scope=out) == (0, 2)
+
+    path = tmp_path / "scope-audit.json"
+    path.write_text(json.dumps({"generic_concept": ["Design  Patterns", "state machines"]}))
+    assert load_scope_audit(path) == frozenset({"design patterns", "state machines"})
+
+    result = score({"a": {"text": text, "spans": gold}}, {"a": predicted}, out)
+    assert result["gold_out_of_scope_skills"] == 2
+    assert result["skill_in_scope_exact"]["tp"] == 1
+    assert result["out_of_scope_found"]["exact"] == {"found": 2, "total": 2, "recall": 1.0}
+    assert "skill_in_scope_exact" not in score({"a": {"text": text, "spans": gold}},
+                                               {"a": predicted})
 
 
 def test_load_gold_scores_only_technical_postings_and_refuses_stale_or_partial(tmp_path):

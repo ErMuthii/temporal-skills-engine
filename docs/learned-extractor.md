@@ -78,6 +78,14 @@ make extractor-eval SAMPLE_DIR=data/processed/skill_dev_samples/evaluations/<dev
   fair headline and matches the market statistics (postings per skill). Strict means the same
   surface (case and spacing ignored, any occurrence); lenient also accepts overlapping mentions.
   Surfaces are not merged across aliases, so "AWS" and "Amazon Web Services" are different skills.
+- **Scope audit.** The project counts named tools and specific methods, not generic concepts. If
+  `scope-audit.json` sits in the sample folder (or `--scope-audit` is given), the report adds
+  `skill_in_scope_*` scores that leave the listed concept surfaces out of both sides (a predicted
+  concept is neither a hit nor a false positive), and `out_of_scope_found` (how many of those
+  concepts were found, reported separately). The file lists surfaces, not postings. The current one
+  was written by a language model, not a person: **read it and move surfaces between its lists
+  before relying on those scores.** Borderline surfaces are counted in scope, which is the
+  stricter choice.
 - Only postings a human marked technical are scored. Incomplete reviews are refused unless
   `PARTIAL=1`, and then the output is labelled partial.
 - **Choose the threshold on the development sample only.** Run the untouched 200-posting test
@@ -89,20 +97,25 @@ make extractor-eval SAMPLE_DIR=data/processed/skill_dev_samples/evaluations/<dev
 First GPU run (Colab T4, 432 s, dataset `a0c77ccc362c`, 5 epochs, silver validation loss flat
 after about epoch 1.5). Scored on the development sample, **12 technical postings with 130 human
 gold skills** (35 of the 48 postings are still unreviewed, so this is partial and preliminary).
-Skill-level, lenient, threshold 0.5:
+Skill-level, lenient, threshold 0.5. "In scope" leaves out 28 gold skills (22%) that the audit
+judges to be generic concepts (for example design patterns, data structures, distributed systems);
+the remaining 102 are named tools and specific methods.
 
-| | Precision | Recall | F1 |
+| | All 130: P / R / F1 | In scope (102): P / R / F1 | Concepts found (of 28) |
 | --- | ---: | ---: | ---: |
-| Dictionary | 0.50 | 0.37 | 0.43 |
-| Base GLiNER, untuned (project labels) | 0.43 | 0.59 | 0.49 |
-| **Fine-tuned** | 0.65 | 0.69 | 0.67 |
+| Dictionary | 0.50 / 0.37 / 0.42 | 0.48 / 0.42 / 0.45 | 5 |
+| Base GLiNER, untuned | 0.42 / 0.58 / 0.49 | 0.42 / 0.73 / 0.53 | 2 |
+| **Fine-tuned** | 0.65 / 0.69 / 0.67 | 0.65 / 0.87 / 0.74 | 1 |
 
-Thresholds 0.3 to 0.7 move the fine-tuned F1 between 0.65 and 0.69, which is within noise on 12
-postings. Results are saved under `data/processed/extractor_eval/` (ignored by Git).
+- On named tools and methods the fine-tuned model finds about 87% of what the human labelled
+  (dictionary 42%), with the same 0.65 precision. Thresholds 0.3 to 0.7 move its in-scope F1 between
+  0.69 and 0.76, which is within noise on 12 postings.
+- It finds almost none of the generic concepts (1 of 28), by design: the silver guideline excluded
+  them. That is consistent with the scope, not a defect, and it is why the concepts are reported
+  apart. The dictionary finds 5 of 28 only because its taxonomy has a few broad terms.
+- Boundary differences ("Groovy" vs "Groovy scripting") still fail even the lenient match.
 
-Known gaps: the silver guideline excludes generic concepts ("design patterns", "data structures",
-"distributed systems") that the human gold includes, so the model misses them; and boundary
-differences ("Groovy" vs "Groovy scripting") fail even the lenient match. Not done: the 200-posting
-test sample (it has no human reviews yet), and any claim beyond this development sample. No
-fine-tuned model is wired into the extraction batch, and nothing here changes the published
-dictionary results.
+Results are saved under `data/processed/extractor_eval/` (ignored by Git). Not done: the
+200-posting test sample (it has no human reviews yet) and any claim beyond this development
+sample. No fine-tuned model is wired into the extraction batch, and nothing here changes the
+published dictionary results.

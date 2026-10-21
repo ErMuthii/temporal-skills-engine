@@ -18,6 +18,7 @@ from skillgap.market.corpus import digest_json
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
 DATASET_FILES = ("manifest.json", "train.jsonl", "validation.jsonl")
 SAMPLE_FILES = ("manifest.json", "sample.jsonl", "human-reviews.jsonl")
+OPTIONAL_SAMPLE_FILE = "scope-audit.json"
 MAX_BUNDLE_BYTES = 60_000_000
 
 
@@ -45,6 +46,9 @@ def collect_files(
             if not path.exists():
                 raise ValueError(f"{path} is missing; the development sample must be reviewed")
             files[f"dev_sample/{name}"] = path.read_bytes()
+        optional = sample_dir / OPTIONAL_SAMPLE_FILE
+        if optional.exists():
+            files[f"dev_sample/{OPTIONAL_SAMPLE_FILE}"] = optional.read_bytes()
     return files
 
 
