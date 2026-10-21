@@ -65,6 +65,29 @@
     border-radius: var(--radius-sm);
   }
 }
+/* Set only while ⌘B / Ctrl+B applies the sidebar toggle (see components/ui/sidebar.tsx). */
+[data-sidebar-instant] [data-slot="sidebar-gap"],
+[data-sidebar-instant] [data-slot="sidebar-container"],
+[data-sidebar-instant] [data-sidebar="group-label"] {
+  transition: none;
+}
+
+/* Disclosures open with a short height reveal where the browser supports it. */
+:root {
+  interpolate-size: allow-keywords;
+}
+details::details-content {
+  block-size: 0;
+  overflow-y: clip;
+  transition:
+    block-size var(--duration-fast) var(--ease-out),
+    content-visibility var(--duration-fast) allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto;
+  transition-duration: var(--duration-base);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -540,7 +540,13 @@ export function CareerDashboard({ page = "explore" }: { page?: CareerPage }) {
         const known = new Set(preferences.known_skill_ids);
         if (known.has(skillId)) known.delete(skillId);
         else known.add(skillId);
-        void save({ ...preferences, known_skill_ids: [...known] });
+        const previous = preferences;
+        const next = { ...preferences, known_skill_ids: [...known] };
+        // Show the change at once; the saved profile replaces it, or the old one returns on failure.
+        setPreferences(next);
+        void save(next).then((saved) => {
+          if (!saved) setPreferences(previous);
+        });
       }}
       apiFetch={apiFetch}
     />
@@ -664,6 +670,9 @@ function SkillTrendChart({
   const xFor = (index: number) =>
     58 + (index * 568) / Math.max(1, months.length - 1);
   const yFor = (share: number) => 188 - (share / scaleMax) * 148;
+  const selectedIndex = months.findIndex(
+    (item) => item.period === selectedPeriod && usable(item),
+  );
 
   return (
     <figure className="career-trend-chart">
@@ -705,6 +714,16 @@ function SkillTrendChart({
               y2={yFor(item.share_pct ?? 0)}
             />
           ) : null,
+        )}
+        {selectedIndex >= 0 && (
+          // One halo slides between months, so changing the month reads as moving, not swapping.
+          <circle
+            className="career-trend-marker"
+            r="13"
+            style={{
+              transform: `translate(${xFor(selectedIndex)}px, ${yFor(months[selectedIndex].share_pct ?? 0)}px)`,
+            }}
+          />
         )}
         {months.map((item, index) => (
           <g key={item.period}>
@@ -814,6 +833,7 @@ function MarketExplorer({
   const [search, setSearch] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [knownSearch, setKnownSearch] = useState("");
+  const [justAddedSkill, setJustAddedSkill] = useState<string | null>(null);
   const [skillId, setSkillId] = useState<string | null>(requested.get("skill"));
   const [showAllBubbles, setShowAllBubbles] = useState(false);
   const [sizeBy, setSizeBy] = useState<BubbleSize>("share");
@@ -1912,6 +1932,7 @@ function MarketExplorer({
                                 disabled={saving}
                                 onClick={() => {
                                   onToggleSkill(skill.skill_id);
+                                  setJustAddedSkill(skill.skill_id);
                                   setKnownSearch("");
                                 }}
                               >
@@ -1926,7 +1947,10 @@ function MarketExplorer({
                       {namedKnownSkills.length ? (
                         <ul className="career-known-list">
                           {namedKnownSkills.map((skill) => (
-                            <li key={skill.skill_id}>
+                            <li
+                              key={skill.skill_id}
+                              data-entering={skill.skill_id === justAddedSkill}
+                            >
                               <span>{skill.name}</span>
                               <Button
                                 type="button"

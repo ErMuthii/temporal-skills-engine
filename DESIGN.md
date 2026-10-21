@@ -339,7 +339,7 @@ Compact and restrained. The default button is (32px) high with (10px) horizontal
 - **Ghost:** transparent at rest; dark-theme hover uses muted fill at (50%).
 - **Destructive:** coral text over coral at (20%); hover reaches (30%). Reserved for the explicit discard-draft choice.
 - **Link:** pale-blue text; hover adds an underline with (4px) offset.
-- Focus changes border and adds the focus ring. Disabled controls become non-interactive and (50%) opaque. Non-popup buttons move down (1px) while pressed.
+- Focus changes border and adds the focus ring. Disabled controls become non-interactive and (50%) opaque. Non-popup buttons scale to (0.97) while pressed and ease back in (120ms).
 
 ### Badges
 
@@ -365,7 +365,7 @@ The mobile sheet has an explicitly labeled close control; choosing a destination
 
 Numbered email lines can become selectable for boundary picking; hover fill is only enabled in selection mode. Skill source prose preserves text selection. Extraction mention buttons use the accent fill on hover and `aria-pressed="true"`; the selected source span uses primary fill and primary-foreground ink.
 
-Loading uses skeleton or explicit loading text. Errors and unavailable states explain the cause and recovery action without inventing counts. Success notices and progress statuses are announced by existing status/alert semantics. Unsaved drafts are visibly flagged and require an explicit keep-editing or discard decision before navigation.
+Loading uses static skeletons (no pulse) or explicit loading text; on the student surface the content that replaces them fades in over (180ms). Errors and unavailable states explain the cause and recovery action without inventing counts. Success notices and progress statuses are announced by existing status/alert semantics. Unsaved drafts are visibly flagged and require an explicit keep-editing or discard decision before navigation.
 
 Training email review includes an outline **Prefill proposed boundaries** action
 inside the editor. Loaded proposals remain editable, explicitly unverified drafts.
@@ -373,7 +373,20 @@ Relevance, market evidence and dates are never inferred by this control. An inli
 confirmation field precedes the sticky save actions; role edits clear confirmation.
 Development email review keeps proposals hidden for independent evaluation.
 
-Transitions are short and functional: standard controls (150ms), desktop sidebar (200ms linear), mobile sheet (200ms ease-in-out), sheet backdrop (150ms), and confirmation dialog (100ms). Motion tokens in `tokens.css` (`--ease-out`, `--ease-in-out`, `--duration-fast` 120ms, `--duration-base` 180ms, `--duration-slow` 240ms) are the values new and student-surface transitions use. Reduced-motion preference brings animations and transitions to (0.01ms) and disables smooth scrolling.
+Motion is short, grounded and has a reason. Every transition names its properties (never `all`) and uses the tokens in `tokens.css`: `--ease-out` (`cubic-bezier(0.23, 1, 0.32, 1)`), `--ease-in-out`, and `--duration-fast` 120ms, `--duration-base` 180ms, `--duration-slow` 240ms. These tokens also back Tailwind's `ease-out` and `ease-in-out` utilities. No linear easing on interface elements. Exits are faster than entrances.
+
+- **Controls:** colour changes (150–180ms); press scale (120ms). Badges change colour only.
+- **Sidebar:** slides over (200ms) with ease-out when clicked. ⌘B / Ctrl+B toggles land at once, because keyboard actions repeat too often to animate.
+- **Mobile sheet:** enters over (240ms), leaves over (160ms); backdrop (150ms) in, (100ms) out. Confirmation dialog (100ms).
+- **Student menu (≤760px):** fades down over (180ms), leaves over (120ms).
+- **Disclosures:** `<details>` reveal their height over (180ms) and close over (120ms) where the browser supports `::details-content`; elsewhere they open instantly.
+- **Bubble landscape:** the force layout settles in about a second rather than drifting; bubble radii ease (240ms) when the measure or filters change. The first tooltip fades and scales in from its anchor (120ms); moving straight to a neighbouring bubble shows the next tooltip at once.
+- **Trend chart:** one halo slides to the selected month (180ms); the selected point's radius eases with it.
+- **Curriculum coverage bar:** segments ease to their new proportions (240ms).
+- **My skills:** marking a skill shows it at once (the save confirms or reverts it), and the new row fades in (180ms).
+- **Not animated, on purpose:** counting numbers, route changes, and staggered list entry when filters change.
+
+Reduced-motion preference brings animations and transitions to (0.01ms), disables smooth scrolling, and makes the bubble layout appear already settled.
 
 ### Student pathway and evidence patterns
 

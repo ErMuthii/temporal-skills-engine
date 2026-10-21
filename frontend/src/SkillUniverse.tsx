@@ -85,6 +85,10 @@ export default function SkillUniverse({
   const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
   const [width, setWidth] = useState(1100);
   const [hovered, setHovered] = useState<Hovered | null>(null);
+  // The first tooltip fades in; moving straight to a neighbouring bubble shows the next one at once.
+  const tooltipOpen = useRef(false);
+  const tooltipClosedAt = useRef(0);
+  const [tooltipInstant, setTooltipInstant] = useState(false);
   const [roving, setRoving] = useState<string | null>(null);
   const height = Math.max(460, Math.min(740, width * 0.59));
 
@@ -163,7 +167,9 @@ export default function SkillUniverse({
           .strength(0.95)
           .iterations(2),
       )
-      .alphaDecay(reducedMotion ? 0.12 : 0.045);
+      // A firm settle (about a second) rather than a long drift after every filter change.
+      .alphaDecay(0.12)
+      .velocityDecay(0.55);
     const paint = () => {
       for (const node of nodes) {
         node.x = Math.max(
@@ -254,13 +260,27 @@ export default function SkillUniverse({
     if (svg && behavior) select(svg).call(behavior.transform, zoomIdentity);
   }
 
+  function openTooltip(next: Hovered) {
+    if (!tooltipOpen.current) {
+      tooltipOpen.current = true;
+      setTooltipInstant(performance.now() - tooltipClosedAt.current < 400);
+    }
+    setHovered(next);
+  }
+
+  function closeTooltip() {
+    tooltipOpen.current = false;
+    tooltipClosedAt.current = performance.now();
+    setHovered(null);
+  }
+
   function showTooltip(
     skill: UniverseSkill,
     event: React.PointerEvent<SVGGElement>,
   ) {
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return;
-    setHovered({
+    openTooltip({
       skill,
       x: Math.max(110, Math.min(rect.width - 110, event.clientX - rect.left)),
       y: Math.max(75, event.clientY - rect.top),
@@ -337,16 +357,16 @@ export default function SkillUniverse({
               }}
               onPointerEnter={(event) => showTooltip(node, event)}
               onPointerMove={(event) => showTooltip(node, event)}
-              onPointerLeave={() => setHovered(null)}
+              onPointerLeave={closeTooltip}
               onFocus={() => {
                 setRoving(node.id);
-                setHovered({
+                openTooltip({
                   skill: node,
                   x: node.x ?? width / 2,
                   y: node.y ?? height / 2,
                 });
               }}
-              onBlur={() => setHovered(null)}
+              onBlur={closeTooltip}
             >
               <circle r={node.radius} />
               {node.radius >= 25 && (
@@ -376,6 +396,7 @@ export default function SkillUniverse({
       {hovered && (
         <div
           className="skill-universe-tooltip"
+          data-instant={tooltipInstant}
           style={{ left: hovered.x, top: hovered.y }}
           aria-hidden="true"
         >

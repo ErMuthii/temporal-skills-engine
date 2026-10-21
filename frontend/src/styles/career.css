@@ -83,7 +83,8 @@ body:has(.career-auth-screen) {
   transition:
     background-color var(--duration-base) var(--ease-out),
     border-color var(--duration-base) var(--ease-out),
-    color var(--duration-base) var(--ease-out);
+    color var(--duration-base) var(--ease-out),
+    scale var(--duration-fast) var(--ease-out);
 }
 .career-shell .skip-link {
   position: absolute;
@@ -327,6 +328,19 @@ body:has(.career-auth-screen) {
 .career-my-skills-card,
 .career-next-skills {
   padding: 1.25rem;
+}
+
+/* Content that replaces a skeleton fades in, so new data arrives instead of popping in. */
+.career-source-list,
+.career-explanation,
+.career-whats-changing,
+.career-gap-coverage {
+  animation: career-fade-in var(--duration-base) var(--ease-out);
+}
+@keyframes career-fade-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* ---- Filters ------------------------------------------------------------------------ */
@@ -630,7 +644,9 @@ body:has(.career-auth-screen) {
   fill: var(--data-low);
   stroke: var(--data-stroke);
   stroke-width: 1.4;
+  /* Radius eases when the size measure or filters change, so a bubble reads as the same skill growing. */
   transition:
+    r var(--duration-slow) var(--ease-out),
     fill var(--duration-base) var(--ease-out),
     stroke var(--duration-base) var(--ease-out);
 }
@@ -704,6 +720,17 @@ body:has(.career-auth-screen) {
   box-shadow: var(--shadow-popover);
   color: var(--foreground);
   pointer-events: none;
+  transform-origin: 50% 100%;
+  animation: career-tooltip-in var(--duration-fast) var(--ease-out);
+}
+.skill-universe-tooltip[data-instant="true"] {
+  animation: none;
+}
+@keyframes career-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -112%) scale(0.96);
+  }
 }
 .skill-universe-tooltip strong,
 .skill-universe-tooltip span,
@@ -948,6 +975,16 @@ body:has(.career-auth-screen) {
 .career-trend-point[data-selected="true"] {
   fill: var(--primary);
 }
+.career-trend-point {
+  transition:
+    r var(--duration-base) var(--ease-out),
+    fill var(--duration-base) var(--ease-out);
+}
+.career-trend-marker {
+  fill: var(--primary);
+  fill-opacity: 0.14;
+  transition: transform var(--duration-base) var(--ease-out);
+}
 .career-trend-chart figcaption {
   margin: 0.3rem 0 0.8rem;
   color: var(--muted-foreground);
@@ -1097,6 +1134,15 @@ body:has(.career-auth-screen) {
 .career-my-skills-card .career-known-list {
   padding: 1rem 0 0;
 }
+.career-known-list li[data-entering="true"] {
+  animation: career-row-in var(--duration-base) var(--ease-out);
+}
+@keyframes career-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
 .career-known-list li {
   display: flex;
   align-items: center;
@@ -1208,6 +1254,7 @@ body:has(.career-auth-screen) {
 }
 .career-gap-bar span {
   min-width: 0;
+  transition: flex-grow var(--duration-slow) var(--ease-out);
 }
 .career-gap-bar [data-kind="covered"] {
   background: var(--primary);
@@ -1345,6 +1392,26 @@ body:has(.career-auth-screen) {
   }
   .career-nav[data-open="true"] {
     display: flex;
+  }
+  /* The menu fades down on open and leaves faster than it arrived. */
+  .career-nav {
+    opacity: 0;
+    translate: 0 -4px;
+    transition:
+      opacity var(--duration-fast) var(--ease-out),
+      translate var(--duration-fast) var(--ease-out),
+      display var(--duration-fast) allow-discrete;
+  }
+  .career-nav[data-open="true"] {
+    opacity: 1;
+    translate: 0;
+    transition-duration: var(--duration-base);
+  }
+  @starting-style {
+    .career-nav[data-open="true"] {
+      opacity: 0;
+      translate: 0 -4px;
+    }
   }
   .career-nav a {
     min-height: 44px;
