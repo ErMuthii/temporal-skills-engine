@@ -12,6 +12,7 @@ from skillgap.market.extractor_eval import (
     load_gold,
     match_counts,
     score,
+    skill_match_counts,
 )
 from skillgap.market.extractor_train import load_dataset, train
 
@@ -41,6 +42,25 @@ def _gold_dir(tmp_path, reviews, *, texts=None):
     return directory
 
 
+def test_skill_level_counts_treat_repeated_mentions_as_one_skill():
+    text = "AWS and Python. Python and AWS again. Rust"
+    aws_1, python_1, python_2, aws_2 = (0, 3), (8, 14), (16, 22), (27, 30)
+    gold = {aws_1, python_1}  # the human labelled each skill once
+    predicted = {aws_1, python_1, python_2, aws_2, (40, 44)}
+    assert match_counts(predicted, gold, lenient=False) == (2, 3, 0)  # repeats count as errors
+    assert skill_match_counts(text, predicted, gold, lenient=False) == (2, 1, 0)
+    # a later mention of the same skill still finds the skill the human labelled earlier
+    assert skill_match_counts(text, {python_2}, {python_1}, lenient=False) == (1, 0, 0)
+    # a different surface never matches; case and spacing are ignored when grouping
+    assert skill_match_counts(text, {(40, 44)}, {aws_1}, lenient=False) == (0, 1, 1)
+    assert skill_match_counts("a  b A B", {(0, 4)}, {(5, 8)}, lenient=False) == (1, 0, 0)
+    # lenient also accepts a different surface whose mention overlaps (IoU >= 0.5)
+    assert skill_match_counts(text, {(0, 2)}, {aws_1}, lenient=True) == (1, 0, 0)
+    assert skill_match_counts(text, {(0, 2)}, {aws_1}, lenient=False) == (0, 1, 1)
+    assert skill_match_counts(text, {(0, 1)}, {aws_1}, lenient=True) == (0, 1, 1)
+    assert skill_match_counts(text, set(), set(), lenient=True) == (0, 0, 0)
+
+
 def test_load_gold_scores_only_technical_postings_and_refuses_stale_or_partial(tmp_path):
     directory = _gold_dir(tmp_path, [
         ("a", True, [{"start_char": 7, "end_char": 13, "skill_id": None}]),
@@ -55,6 +75,7 @@ def test_load_gold_scores_only_technical_postings_and_refuses_stale_or_partial(t
     assert result["exact_span"]["tp"] == 2 and result["exact_span"]["fp"] == 1
     assert result["exact_span"]["recall"] == 1.0
     assert result["exact_span"]["precision"] == pytest.approx(0.6667, abs=1e-4)
+    assert result["gold_skills"] == 2 and result["skill_exact"]["tp"] == 2
 
     with pytest.raises(ValueError, match="1 of 3"):
         sparse = tmp_path / "sparse"

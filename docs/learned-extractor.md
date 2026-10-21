@@ -72,6 +72,12 @@ make extractor-eval SAMPLE_DIR=data/processed/skill_dev_samples/evaluations/<dev
 
 - Reports exact-span and lenient (IoU >= 0.5, one-to-one) precision, recall and F1, with Wilson
   and posting-clustered bootstrap intervals, using the project's existing metric code.
+- Also reports **skill-level** scores (`skill_exact`, `skill_lenient_iou_0.5`): one item per
+  distinct skill surface per posting. The human gold labels each skill once, while an extractor
+  marks every mention, so span-level scores count repeats as false positives. Skill-level is the
+  fair headline and matches the market statistics (postings per skill). Strict means the same
+  surface (case and spacing ignored, any occurrence); lenient also accepts overlapping mentions.
+  Surfaces are not merged across aliases, so "AWS" and "Amazon Web Services" are different skills.
 - Only postings a human marked technical are scored. Incomplete reviews are refused unless
   `PARTIAL=1`, and then the output is labelled partial.
 - **Choose the threshold on the development sample only.** Run the untouched 200-posting test
@@ -80,7 +86,23 @@ make extractor-eval SAMPLE_DIR=data/processed/skill_dev_samples/evaluations/<dev
 
 ## Status
 
-Verified: data builder on real silver labels (34 postings, 685 spans, 0.4% dropped), a real
-2-step CPU fine-tune that saves a loadable model, and the evaluator on partial gold labels.
-Not done: a GPU training run and any accuracy claim. No fine-tuned model is wired into the
-extraction batch, and nothing here changes the published dictionary results.
+First GPU run (Colab T4, 432 s, dataset `a0c77ccc362c`, 5 epochs, silver validation loss flat
+after about epoch 1.5). Scored on the development sample, **12 technical postings with 130 human
+gold skills** (35 of the 48 postings are still unreviewed, so this is partial and preliminary).
+Skill-level, lenient, threshold 0.5:
+
+| | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: |
+| Dictionary | 0.50 | 0.37 | 0.43 |
+| Base GLiNER, untuned (project labels) | 0.43 | 0.59 | 0.49 |
+| **Fine-tuned** | 0.65 | 0.69 | 0.67 |
+
+Thresholds 0.3 to 0.7 move the fine-tuned F1 between 0.65 and 0.69, which is within noise on 12
+postings. Results are saved under `data/processed/extractor_eval/` (ignored by Git).
+
+Known gaps: the silver guideline excludes generic concepts ("design patterns", "data structures",
+"distributed systems") that the human gold includes, so the model misses them; and boundary
+differences ("Groovy" vs "Groovy scripting") fail even the lenient match. Not done: the 200-posting
+test sample (it has no human reviews yet), and any claim beyond this development sample. No
+fine-tuned model is wired into the extraction batch, and nothing here changes the published
+dictionary results.

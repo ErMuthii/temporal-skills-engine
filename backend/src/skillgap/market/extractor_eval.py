@@ -80,23 +80,71 @@ def match_counts(predicted: set[Span], gold: set[Span], *, lenient: bool) -> tup
     return tp, len(predicted) - tp, len(gold) - tp
 
 
+def _skill_groups(text: str, spans: set[Span]) -> dict[str, set[Span]]:
+    """Group a posting's mentions by surface, so each skill is one item however often it recurs."""
+    groups: dict[str, set[Span]] = {}
+    for span in spans:
+        groups.setdefault(" ".join(text[span[0]:span[1]].lower().split()), set()).add(span)
+    return groups
+
+
+def skill_match_counts(
+    text: str, predicted: set[Span], gold: set[Span], *, lenient: bool
+) -> tuple[int, int, int]:
+    """Like match_counts, but one item per distinct skill surface in the posting.
+
+    Human gold labels each skill once, while an extractor marks every mention, and the human may
+    have labelled a different occurrence. A predicted skill is right when it has the same surface
+    as a gold skill (case and spacing ignored); lenient also accepts overlapping mentions
+    (IoU >= 0.5), which covers boundary differences.
+    """
+    predicted_groups = _skill_groups(text, predicted)
+    gold_groups = _skill_groups(text, gold)
+    pairs = []
+    for p_surface, p_spans in predicted_groups.items():
+        for g_surface, g_spans in gold_groups.items():
+            if p_surface == g_surface:
+                pairs.append((2.0, p_surface, g_surface))
+            elif lenient:
+                best = max(_iou(p, g) for p in p_spans for g in g_spans)
+                if best >= LENIENT_IOU:
+                    pairs.append((best, p_surface, g_surface))
+    used_p: set[str] = set()
+    used_g: set[str] = set()
+    for _, p_surface, g_surface in sorted(pairs, reverse=True):
+        if p_surface not in used_p and g_surface not in used_g:
+            used_p.add(p_surface)
+            used_g.add(g_surface)
+    tp = len(used_p)
+    return tp, len(predicted_groups) - tp, len(gold_groups) - tp
+
+
 def score(
     gold: dict[str, dict[str, Any]], predictions: dict[str, set[Span]]
 ) -> dict[str, Any]:
+    """Span-level scores plus skill-level ones (one item per distinct skill per posting)."""
     totals: Counter[str] = Counter()
     per_posting: list[Counter[str]] = []
     for key, item in gold.items():
         counts: Counter[str] = Counter()
+        predicted = predictions.get(key, set())
         for name, lenient in (("exact", False), ("lenient", True)):
-            tp, fp, fn = match_counts(predictions.get(key, set()), item["spans"], lenient=lenient)
+            tp, fp, fn = match_counts(predicted, item["spans"], lenient=lenient)
             counts.update({f"{name}_tp": tp, f"{name}_fp": fp, f"{name}_fn": fn})
+            tp, fp, fn = skill_match_counts(item["text"], predicted, item["spans"], lenient=lenient)
+            counts.update({f"skill_{name}_tp": tp, f"skill_{name}_fp": fp, f"skill_{name}_fn": fn})
         totals.update(counts)
         per_posting.append(counts)
     return {
         "postings_scored": len(gold),
         "gold_spans": sum(len(item["spans"]) for item in gold.values()),
+        "gold_skills": sum(
+            len(_skill_groups(item["text"], item["spans"])) for item in gold.values()
+        ),
         "exact_span": _metrics(totals, per_posting, "exact"),
         "lenient_span_iou_0.5": _metrics(totals, per_posting, "lenient"),
+        "skill_exact": _metrics(totals, per_posting, "skill_exact"),
+        "skill_lenient_iou_0.5": _metrics(totals, per_posting, "skill_lenient"),
     }
 
 

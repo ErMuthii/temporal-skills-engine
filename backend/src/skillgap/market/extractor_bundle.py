@@ -190,8 +190,12 @@ print('best validation loss:', min(v for _, v in valid) if valid else 'n/a')
 
 The same postings are scored three ways: the project's dictionary extractor, the **untuned** base
 model, and the **fine-tuned** model at several confidence thresholds. Only postings a human marked
-as technical roles are scored. A span counts as correct when it matches the human span exactly
-(strict) or overlaps it with IoU ≥ 0.5 (lenient).
+as technical roles are scored. Two ways of counting are reported:
+
+- **span**: every mention is an item. Correct means the exact span (strict) or IoU ≥ 0.5 (lenient).
+  A skill repeated five times and labelled once by the human counts as four false positives.
+- **skill**: each distinct skill is one item per posting, which matches how the humans labelled and
+  how the market statistics count (postings per skill). **Use this one for the headline.**
 
 **Pick the threshold on this development sample only.** The untouched 200-posting test sample is
 run once, afterwards, with the model and threshold already fixed. If the review is incomplete, the
@@ -219,12 +223,14 @@ print('partial review:', base['partial'])
 import pandas as pd
 rows = []
 for name, r in results.items():
-    for kind in ('exact_span', 'lenient_span_iou_0.5'):
+    for kind, label in (('exact_span', 'span strict'), ('lenient_span_iou_0.5', 'span lenient'),
+                        ('skill_exact', 'skill strict'),
+                        ('skill_lenient_iou_0.5', 'skill lenient')):
         m = r[kind]
-        rows.append({'extractor': name, 'match': 'strict' if kind == 'exact_span' else 'lenient',
+        rows.append({'extractor': name, 'match': label,
                      'precision': m['precision'], 'recall': m['recall'], 'f1': m['f1'],
                      'tp': m['tp'], 'fp': m['fp'], 'fn': m['fn'],
-                     'postings': r['postings_scored'], 'gold spans': r['gold_spans']})
+                     'postings': r['postings_scored'], 'gold skills': r['gold_skills']})
 table = pd.DataFrame(rows).round(3)
 table.to_csv(OUT / 'results-table.csv', index=False)
 table
