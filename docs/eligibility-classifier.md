@@ -27,7 +27,7 @@ silver labels (training only) --> classifier --> scored on 48 blind human review
   model trained on them alone has never seen an obviously non-digital role. Every variant is
   reported with and without them.
 
-## Results (gold, 48 rows, default 0.5 cut-off)
+## First run: 87 training postings (gold, 48 rows, default 0.5 cut-off)
 
 | | Precision | Recall | F1 | Accuracy | AUC | False admissions | Misses |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -41,7 +41,31 @@ silver labels (training only) --> classifier --> scored on 48 blind human review
 Trained on 87 postings (77 technical, 10 not). With 48 gold rows every interval is wide (the report
 has Wilson intervals); treat differences of a few rows as noise.
 
-## What the results mean
+## Rerun with all 300 silver labels (2026-10-21)
+
+The silver plan finished (251 technical, 28 not digital tech, 21 borderline unused), so the
+training set grew from 87 to 279 postings plus the same easy negatives. Same 48 gold rows, never
+trained on. Run folder: `data/processed/eligibility_model/run-2026-10-21-full300/`.
+
+| | At 0.5: accuracy | At the silver-chosen cut-off: precision | recall | accuracy | False admissions | Misses |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Existing title rule** | n/a | 0.88 | 0.93 | **0.94** | 2 | 1 |
+| Title TF-IDF + easy negatives | 0.83 | 0.65 | 1.00 | 0.83 | 8 | 0 |
+| Title + description + easy negatives | 0.79 | 0.65 | 1.00 | 0.83 | 8 | 0 |
+| JobBERT titles | 0.62 | 1.00 | 0.87 | **0.96** | 0 | 2 |
+| JobBERT titles + easy negatives | 0.81 | 1.00 | 0.80 | 0.94 | 0 | 3 |
+| TF-IDF + JobBERT + easy negatives | 0.77 | 1.00 | 0.80 | 0.94 | 0 | 3 |
+
+- The cut-off is chosen from silver cross-validation only, never from the gold rows. For the
+  JobBERT variants that cut-off (0.74 to 0.82) removes every false admission.
+- **JobBERT titles now match the title rule (0.94 to 0.96 against 0.94), with no false
+  admissions, but it misses 2 to 3 technical roles.** On 48 rows that is one or two postings, so
+  this is a tie, not a win. The variant was picked after seeing these 48 rows, so a fresh
+  eligibility sample is needed before claiming anything.
+- Going from 10 to 28 non-technical examples is what changed JobBERT from unusable at 0.5
+  (accuracy 0.62) to competitive once the cut-off is set from silver data.
+
+## What the first run (87 postings) showed
 
 1. **The model ranks well but is poorly calibrated without easy negatives.** AUC is about 0.97 for
    every variant, yet the plain variants call nearly everything technical at 0.5. A threshold chosen

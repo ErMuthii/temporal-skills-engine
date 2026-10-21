@@ -36,7 +36,31 @@ make extractor-train DATASET_DIR=data/processed/extractor_data/<id> OUTPUT_DIR=m
 ```
 
 Install with `uv sync --extra extractor-training`. Model weights stay out of Git. The output
-`training.json` records the dataset hashes, base revision and hyperparameters.
+`training.json` records the dataset hashes, base revision and hyperparameters, and `history.json`
+holds the training and validation loss at each logged step (for the learning-curve plot).
+
+Every window is trained with the fixed label set `["technical skill"]`. Without it, a batch where
+no window contains a skill (most windows contain none) has no label classes and GLiNER's loss
+fails with a reshape error; a real CPU run caught this.
+
+### Colab GPU run (recommended)
+
+```sh
+make extractor-bundle DATASET_DIR=data/processed/extractor_data/<id> \
+  DEV_SAMPLE_DIR=data/processed/skill_dev_samples/evaluations/<dev-id>
+```
+
+This writes `data/processed/colab_extractor/<id12>/` with a checksummed ZIP (package source, the
+training windows and the development sample with its human reviews) and a matching notebook. The
+ZIP holds posting text, so keep it on private Drive only. Upload the ZIP to
+`My Drive/TemporalSkillsEngine/extractor/`, open the notebook in Colab with a T4 GPU, and run the
+cells in order. It trains, plots the loss curves, scores the dictionary, the untuned base model and
+the fine-tuned model against the human gold labels, and saves everything to Drive under
+`extractor/results/<id12>/`. Download `final/` into `models/artifacts/` for local use. The
+notebook never overwrites a previous run and ships with empty outputs; re-run it to see results.
+
+What to show a reader: the loss curve (the model fits the silver labels), then the gold table
+(whether it beats the dictionary). The first is not evidence of accuracy; only the second is.
 
 ## 3. Evaluate against human gold labels
 

@@ -121,6 +121,9 @@ def test_train_verifies_checksums_passes_settings_and_refuses_overwrite(tmp_path
 
         def train_model(self, train_rows, validation_rows, **options):
             calls["train"] = (len(train_rows), len(validation_rows), options)
+            log = [{"step": 1, "epoch": 0.5, "loss": 2.0, "learning_rate": 1e-6, "grad_norm": 3.0},
+                   {"step": 1, "epoch": 0.5, "eval_loss": 1.5}, {"train_runtime": 9.0}]
+            return SimpleNamespace(state=SimpleNamespace(log_history=log))
 
         def save_pretrained(self, path):
             (tmp_path / "saved.txt").write_text(path)
@@ -133,6 +136,10 @@ def test_train_verifies_checksums_passes_settings_and_refuses_overwrite(tmp_path
     assert calls["train"][2]["use_cpu"] is True and calls["train"][2]["bf16"] is False
     assert json.loads((tmp_path / "model" / "training.json").read_text())["dataset_id"] == \
         built["dataset_id"]
+    assert json.loads((tmp_path / "model" / "history.json").read_text()) == [
+        {"step": 1, "epoch": 0.5, "loss": 2.0, "learning_rate": 1e-6},
+        {"step": 1, "epoch": 0.5, "eval_loss": 1.5},
+    ]
     with pytest.raises(ValueError, match="already holds a trained model"):
         train(directory, tmp_path / "model", gliner_module=fake_module)
 

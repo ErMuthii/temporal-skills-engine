@@ -16,6 +16,7 @@ from typing import Any
 from skillgap.core.config import settings
 from skillgap.extraction.engine import MODEL_REVISION
 from skillgap.ingestion.manifest import sha256_file
+from skillgap.market.extractor_data import LABEL
 
 BASE_MODEL = "urchade/gliner_small-v2.1"
 
@@ -59,6 +60,10 @@ def train(
     gliner_module: Any = None,
 ) -> dict[str, Any]:
     train_rows, validation_rows, data_manifest = load_dataset(dataset_dir)
+    # Without a fixed label set, a batch whose windows all lack skills (most windows do) has no
+    # label classes at all and GLiNER's loss cannot reshape it.
+    train_rows = [{**row, "ner_labels": [LABEL]} for row in train_rows]
+    validation_rows = [{**row, "ner_labels": [LABEL]} for row in validation_rows]
     final = output_dir / "final"
     if final.exists():
         raise ValueError("This output directory already holds a trained model; choose a new one")
@@ -71,16 +76,24 @@ def train(
     model = module.GLiNER.from_pretrained(base_model, **options)
     steps = max_steps or math.ceil(len(train_rows) / batch_size) * epochs
     started = time.time()
-    model.train_model(
+    trainer = model.train_model(
         train_rows, validation_rows,
         output_dir=str(output_dir / "checkpoints"),
         learning_rate=learning_rate, others_lr=others_learning_rate,
         per_device_train_batch_size=batch_size, per_device_eval_batch_size=batch_size,
         max_steps=steps, save_steps=max(1, steps // 5), save_total_limit=2,
-        logging_steps=max(1, steps // 20), use_cpu=use_cpu, bf16=False, report_to="none",
+        logging_steps=max(1, steps // 20), eval_strategy="steps",
+        eval_steps=max(1, steps // 10), use_cpu=use_cpu, bf16=False, report_to="none",
     )
     final.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(str(final))
+    history = [
+        {key: entry[key] for key in ("step", "epoch", "loss", "eval_loss", "learning_rate")
+         if key in entry}
+        for entry in getattr(getattr(trainer, "state", None), "log_history", [])
+        if "loss" in entry or "eval_loss" in entry
+    ]
+    (output_dir / "history.json").write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
     record = {
         "base_model": base_model, "base_revision": revision if options else None,
         "dataset_id": data_manifest["dataset_id"],

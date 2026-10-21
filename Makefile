@@ -11,7 +11,7 @@ PNPM := pnpm
 	boundary-benchmark install-role-model role-pilot-score role-pilot-evaluate role-corpus-preview \
 	onet-stage skill-test-sample skill-test-export candidate-discover candidate-triage candidate-promote \
 	silver-label extractor-data extractor-train extractor-eval silver-chat-export silver-chat-import \
-	curriculum-analyze eligibility-train eligibility-audit
+	curriculum-analyze eligibility-train eligibility-audit extractor-bundle
 
 help:
 	@echo "Temporal Skills Engine development commands"
@@ -78,6 +78,7 @@ help:
 	@echo "  make eligibility-train Train and score the role-eligibility classifier (SILVER_RUNS, OUTPUT_DIR)"
 	@echo "  make eligibility-audit List postings the classifier questions (MODEL, OUTPUT, SILVER_RUNS)"
 	@echo "  make extractor-data  Build GLiNER training windows from silver runs (SILVER_RUNS, DEV_SAMPLE_DIRS)"
+	@echo "  make extractor-bundle Package a dataset + notebook for a Colab GPU run (DATASET_DIR; DEV_SAMPLE_DIR)"
 	@echo "  make extractor-train Fine-tune GLiNER on a built dataset (DATASET_DIR, OUTPUT_DIR; use a GPU)"
 	@echo "  make extractor-eval  Score extractors on human gold labels (SAMPLE_DIR; DICTIONARY=1, MODELS='name=path')"
 
@@ -195,6 +196,13 @@ extractor-train:
 		--dataset-dir "$(abspath $(DATASET_DIR))" --output-dir "$(abspath $(OUTPUT_DIR))" \
 		$(if $(EPOCHS),--epochs "$(EPOCHS)",) $(if $(BATCH_SIZE),--batch-size "$(BATCH_SIZE)",) \
 		$(if $(CPU),--cpu,)
+
+extractor-bundle:
+	@test -n "$(DATASET_DIR)" || (echo "Set DATASET_DIR=data/processed/extractor_data/<id>" >&2; exit 2)
+	cd backend && $(UV) run python -m skillgap.market.extractor_bundle \
+		--dataset-dir "$(abspath $(DATASET_DIR))" \
+		$(if $(DEV_SAMPLE_DIR),--dev-sample-dir "$(abspath $(DEV_SAMPLE_DIR))",) \
+		--output-root "$(abspath data/processed/colab_extractor)"
 
 extractor-eval:
 	@test -n "$(SAMPLE_DIR)" || (echo "Set SAMPLE_DIR to a gold-labelled sample folder" >&2; exit 2)
