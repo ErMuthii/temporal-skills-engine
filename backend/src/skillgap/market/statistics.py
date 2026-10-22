@@ -350,11 +350,11 @@ async def warm_pathway_reports(
         month = period.strftime("%Y-%m")
         distinct[role][skill_id][month] = posting_count
         occurrences[role][(skill_id, month)] = mention_count
-    names = {
-        row.skill_id: row.name for row in await session.scalars(
-            select(Skill).where(Skill.taxonomy_version == batch.config["taxonomy_version"])
-        )
-    }
+    skill_rows = list(await session.scalars(
+        select(Skill).where(Skill.taxonomy_version == batch.config["taxonomy_version"])
+    ))
+    names = {row.skill_id: row.name for row in skill_rows}
+    kinds = {row.skill_id: row.kind for row in skill_rows}
     parameters = corpus.manifest["parameters"]
     periods = months(
         date.fromisoformat(parameters["start"]), date.fromisoformat(parameters["end_exclusive"])
@@ -375,6 +375,7 @@ async def warm_pathway_reports(
                 periods, totals[role], processed[role], distinct[role],
                 occurrences[role], unmapped[role], names, with_skills[role],
                 minimum_sample=minimum_sample,
+                kinds=kinds,
             ),
         }
         await session.execute(
