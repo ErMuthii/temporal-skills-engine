@@ -134,6 +134,8 @@ const pathwayIcons = {
 } satisfies Record<RoleFamily, typeof Code2>;
 type Preferences = {
   role_family: RoleFamily | null;
+  // Set on My gap; kept when skills change, cleared when the focus pathway changes.
+  target_role?: string | null;
   known_skill_ids: string[];
 };
 export type CareerPage = "explore" | "landscape" | "trends" | "my-skills";

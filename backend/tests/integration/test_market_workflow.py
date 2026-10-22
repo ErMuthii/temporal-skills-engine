@@ -26,7 +26,13 @@ from skillgap.database.session import get_session
 from skillgap.market.cooccurrence import ensure_pairs, load_pairs
 from skillgap.market.corpus import PostingRecord, digest_json
 from skillgap.market.eval_export import export_predictions
-from skillgap.market.gap import posting_match
+from skillgap.market.gap import build_gap, posting_match
+from skillgap.market.role_store import (
+    ensure_role_profiles,
+    role_catalogue,
+    role_trend,
+    store_roles,
+)
 from skillgap.market.service import batch_extract, import_corpus
 from skillgap.market.skill_sets import ensure_skill_sets
 from skillgap.market.statistics import skill_evidence, trend_report, warm_pathway_reports
@@ -159,6 +165,24 @@ async def test_import_resume_unique_statistics_evidence_and_filters(market_facto
         # Each synthetic posting names one tracked skill, so there are no pairs to count.
         assert await ensure_pairs(session, completed["batch_id"]) == 0
         assert await load_pairs(session, completed["batch_id"], "software_engineering") == {}
+        # Roles: every synthetic title is "Software Engineer", placed by the title rules.
+        roles = await store_roles(session, corpus_id, None, None)
+        assert roles["by_role"] == {"software_engineer": 4}
+        assert roles["by_method"] == {"rule": 4}
+        with pytest.raises(ValueError, match="already stored"):
+            await store_roles(session, corpus_id, None, None)
+        assert await ensure_role_profiles(session, completed["batch_id"]) == roles["role_version"]
+        role_report = await role_trend(session, completed["batch_id"], "software_engineer")
+        assert role_report["total_postings"] == 4
+        assert next(row for row in role_report["skills"] if row["name"] == "Python")[
+            "unique_postings"] == 3
+        catalogue = await role_catalogue(session, completed["batch_id"])
+        engineer = next(row for row in catalogue["roles"] if row["role_id"] == "software_engineer")
+        assert engineer["postings"] == 4 and engineer["has_profile"] is False
+        with pytest.raises(ValueError, match="fewer than 100"):
+            await build_gap(session, completed["batch_id"], role="software_engineering",
+                            country=None, kind="all", known_ids=[],
+                            target_role="software_engineer")
         python_id = next(row["skill_id"] for row in report["skills"] if row["name"] == "Python")
         match = await posting_match(
             session, completed["batch_id"], corpus_id, "software_engineering", None,

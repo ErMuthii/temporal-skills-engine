@@ -319,6 +319,53 @@ and SQL to machine learning. Postings list real alternatives together ("AWS, Azu
 the "seldom together" test excludes exactly the pairs it should find. No alternatives are shown
 to students.
 
+## Results for component D (23 October 2026)
+
+`make roles-assign` stored role version `title-roles/v1-4b904103ea48` for the frozen corpus:
+31 roles under the six families, seeded from the JobBERT pilot's prototypes plus common
+titles it lacked (AI engineer, data analyst, data architect, analytics engineer).
+
+| Placed by | Postings |
+| --- | --- |
+| Title rules | 84,752 (77%) |
+| JobBERT-v2, nearest prototype inside the family | 8,726 (8%) |
+| Left at family level | 16,336 (15%) |
+
+Thirty roles clear the 100-posting floor; business intelligence developer (88) does not. A
+manual spot check of the first run found three problems, which were fixed before this version:
+
+- JobBERT mapped manufacturing and lab QA titles ("Quality Assurance Manager", "QA Specialist …
+  Rotating Shift") to QA engineer. Quality assurance is now placed by rules only, and QA engineer
+  fell from 6,769 to 2,402 postings.
+- "Java Developer" became full-stack. Plain "developer" and "software" titles in software
+  engineering now fall to the generic software-engineer role by rule.
+- "Internship – Data Engineer" lost its role because only the text before the dash was kept.
+
+Title seniority wording is stored with each posting (unspecified 58,248; senior 46,670; entry
+3,305; intern 1,591) for a later entry-level filter. **Role labels are not yet evaluated:** the
+300-title reviewed sample in the evaluation section still has to be drawn and labelled, and
+role views say so.
+
+`make nearest-eval` predicts each held-out posting's family from its skills (81,618 training
+and 20,413 test postings with at least one tracked skill; the majority family is 37.8% of test
+postings):
+
+| Method | Macro-F1 | Accuracy |
+| --- | --- | --- |
+| Nearest pathway profile (cosine) | 0.688 | 0.706 |
+| Logistic regression on skill indicators | 0.760 | 0.781 |
+
+Logistic regression does better. The student-facing ranking still uses cosine for now, because
+each score is explained by the shared skills and it needs no model file or scikit-learn in the
+API image. Whether to switch is left open below. Both methods learn to reproduce title-rule
+labels, so neither score measures career fit.
+
+Not built: comparing a CV's held job titles with the role list through JobBERT (component D's
+second signal). It would put PyTorch and the 425 MB model into the API image.
+
 ## Open questions
 
 - Should learn-alongside replace "popular minus known" on My skills, as the evaluation supports?
+- Should the nearest ranking switch to logistic regression (macro-F1 0.76 against 0.69), with a
+  stored model and scikit-learn in the API image?
+- Should CV job titles be matched to roles with JobBERT inside the API, given the image size?

@@ -12,11 +12,13 @@ from sqlalchemy import String, case, cast, func, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from skillgap.database.models import MarketPosting, MarketPostingSkillSet
+from skillgap.database.models import MarketPosting, MarketPostingRole, MarketPostingSkillSet
 from skillgap.market.cooccurrence import learn_alongside, load_pairs
 from skillgap.market.corpus import digest_json
 from skillgap.market.explanations import CAVEATS, ROLE_LABELS
 from skillgap.market.profiles import pooled_profile
+from skillgap.market.role_store import role_trend
+from skillgap.market.roles import MIN_ROLE_POSTINGS, ROLE_BY_ID
 from skillgap.market.skill_sets import ensure_skill_sets
 from skillgap.market.statistics import trend_report
 
@@ -88,6 +90,9 @@ async def posting_match(
     country: str | None,
     known_ids: list[str],
     names: dict[str, str],
+    *,
+    target_role: str | None = None,
+    role_version: str | None = None,
 ) -> dict[str, Any]:
     """How many target postings the student's skills cover, and a few examples (E)."""
     await ensure_skill_sets(session, batch_id)
@@ -106,13 +111,19 @@ async def posting_match(
     if country:
         conditions.append(sets.country.is_(None) if country == "Unknown"
                           else sets.country == country)
-    rows = (await session.execute(
+    query = (
         select(sets.posting_key, named.label("named"), matched.label("matched"),
                MarketPosting.posted_at)
         .join(MarketPosting, (MarketPosting.corpus_id == corpus_id)
               & (MarketPosting.posting_key == sets.posting_key))
         .where(*conditions)
-    )).all()
+    )
+    if target_role:
+        query = query.join(MarketPostingRole, (MarketPostingRole.corpus_id == corpus_id)
+                           & (MarketPostingRole.posting_key == sets.posting_key)
+                           & (MarketPostingRole.role_version == role_version)
+                           & (MarketPostingRole.role_id == target_role))
+    rows = (await session.execute(query)).all()
     eligible = len(rows)
     counts = [eligible] + [
         sum(1 for row in rows if row.matched * 100 >= threshold * row.named)
@@ -210,25 +221,40 @@ async def build_gap(
     country: str | None,
     kind: str,
     known_ids: list[str],
+    target_role: str | None = None,
 ) -> dict[str, Any]:
-    trend = await trend_report(session, batch_id, role=role, country=country)
-    await session.commit()
+    specific = ROLE_BY_ID.get(target_role or "")
+    if target_role and (specific is None or specific.family != role):
+        raise ValueError("That role is not part of the chosen pathway")
+    if specific:
+        # Roles split families further, so role views pool every location.
+        country = None
+        trend = await role_trend(session, batch_id, specific.role_id)
+    else:
+        trend = await trend_report(session, batch_id, role=role, country=country)
+        await session.commit()
     body = assemble_gap(trend, known_ids, kind)
+    if specific and body["profile"]["total_postings"] < MIN_ROLE_POSTINGS:
+        raise ValueError(f"{specific.name} has fewer than {MIN_ROLE_POSTINGS} postings")
     match = None
     alongside = None
     if body["coverage"] is not None and known_ids:
         names = {skill["skill_id"]: skill["name"] for skill in trend["skills"]}
         match = await posting_match(
-            session, batch_id, trend["corpus_id"], role, country, known_ids, names)
+            session, batch_id, trend["corpus_id"], role, country, known_ids, names,
+            target_role=specific and specific.role_id, role_version=trend.get("role_version"))
         alongside = await related_skills(session, batch_id, role, known_ids)
     inputs = {"version": GAP_VERSION, "batch_id": batch_id, "role": role, "country": country,
+              "target_role": target_role, "role_version": trend.get("role_version"),
               "kind": kind, "known_skill_ids": sorted(known_ids)}
     return {
         "gap_id": digest_json(inputs)[:16],
         "version": GAP_VERSION,
         "generated_at": datetime.now(UTC).isoformat(),
         "filters": {"role": role, "role_label": ROLE_LABELS[role], "country": country,
-                    "kind": kind},
+                    "kind": kind, "target_role": specific and specific.role_id,
+                    "target_role_label": specific and specific.name,
+                    "role_version": trend.get("role_version")},
         **body,
         "posting_match": match,
         "alongside": alongside,
@@ -243,6 +269,9 @@ async def build_gap(
             *CAVEATS,
             "Coverage compares your marked skills with the skills these postings name most "
             "often; it does not measure readiness or competence.",
+            *(["Roles come from job titles automatically and have not yet been checked "
+               "against a reviewed sample; role views include every location."]
+              if specific else []),
         ],
         "limitations": trend["limitations"],
     }

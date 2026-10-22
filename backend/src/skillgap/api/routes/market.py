@@ -13,7 +13,9 @@ from skillgap.database.models import MarketBatch, MarketCorpus, MarketPosting, U
 from skillgap.market.explanations import ExplanationError, explain_skill
 from skillgap.market.gap import build_gap
 from skillgap.market.narrative import explain_with_writer
+from skillgap.market.nearest import nearest_targets
 from skillgap.market.report import build_report
+from skillgap.market.role_store import role_catalogue
 from skillgap.market.statistics import skill_evidence, trend_report
 from skillgap.market.vocabulary_store import VocabularyUnavailable
 from skillgap.preprocessing.documents import UnreadableDocument
@@ -210,14 +212,40 @@ async def gap(
         "all", "language", "framework", "tool", "skill", "concept", "methodology",
         "certification",
     ] = "all",
+    target_role: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
 ) -> dict[str, Any]:
-    """The signed-in student's marked skills against their target pathway, pooled over time."""
+    """The signed-in student's marked skills against their target pathway or role, pooled."""
     try:
         preference = await session.get(UserPreference, user_id)
         return await build_gap(
             session, batch_id, role=role, country=country, kind=kind,
             known_ids=preference.known_skill_ids if preference else [],
+            target_role=target_role,
         )
+    except SQLAlchemyError as error:
+        raise database_error() from error
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+
+
+@router.get("/batches/{batch_id}/roles")
+async def roles(batch_id: str, session: DatabaseSession) -> dict[str, Any]:
+    """Specific roles under each pathway, with pooled postings and whether they have a profile."""
+    try:
+        return await role_catalogue(session, batch_id)
+    except SQLAlchemyError as error:
+        raise database_error() from error
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+
+
+@router.get("/batches/{batch_id}/nearest")
+async def nearest(batch_id: str, session: DatabaseSession, user_id: UserId) -> dict[str, Any]:
+    """Pathways and roles whose postings the signed-in student's skills most resemble."""
+    try:
+        preference = await session.get(UserPreference, user_id)
+        return await nearest_targets(
+            session, batch_id, preference.known_skill_ids if preference else [])
     except SQLAlchemyError as error:
         raise database_error() from error
     except ValueError as error:

@@ -227,6 +227,56 @@ class MarketSkillPairBuild(Base):
     built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class MarketRoleVersion(Base):
+    """One versioned set of role rules, prototypes and model, applied to one corpus."""
+
+    __tablename__ = "market_role_versions"
+    role_version: Mapped[str] = mapped_column(String(64), primary_key=True)
+    corpus_id: Mapped[str] = mapped_column(
+        ForeignKey("market_corpora.corpus_id"), primary_key=True
+    )
+    definition: Mapped[dict[str, Any]] = mapped_column(JSON)
+    summary: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MarketPostingRole(Base):
+    """A posting's specific role in one role version; None keeps it at family level."""
+
+    __tablename__ = "market_posting_roles"
+    corpus_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    posting_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    role_version: Mapped[str] = mapped_column(String(64), primary_key=True)
+    role_id: Mapped[str | None] = mapped_column(String(100))
+    seniority: Mapped[str] = mapped_column(String(20))
+    method: Mapped[str] = mapped_column(String(20))
+    score: Mapped[float | None] = mapped_column(Float)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["corpus_id", "posting_key"],
+            ["market_postings.corpus_id", "market_postings.posting_key"],
+        ),
+        CheckConstraint("method IN ('rule', 'jobbert', 'family')",
+                        name="ck_market_posting_roles_method"),
+        Index("ix_market_posting_roles_version_role", "role_version", "role_id"),
+    )
+
+
+class MarketRoleProfile(Base):
+    """Per-role, per-month posting and skill counts derived from a batch's skill sets."""
+
+    __tablename__ = "market_role_profiles"
+    batch_id: Mapped[str] = mapped_column(
+        ForeignKey("market_extraction_batches.batch_id"), primary_key=True
+    )
+    role_version: Mapped[str] = mapped_column(String(64), primary_key=True)
+    role_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    period: Mapped[date] = mapped_column(Date, primary_key=True)
+    total_postings: Mapped[int] = mapped_column(Integer)
+    postings_with_skills: Mapped[int] = mapped_column(Integer)
+    skill_counts: Mapped[dict[str, int]] = mapped_column(JSON)
+
+
 class MarketTrendCache(Base):
     """Immutable-filter report for a completed extraction batch."""
 
@@ -301,5 +351,6 @@ class UserPreference(Base):
     __tablename__ = "user_preferences"
     clerk_user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
     role_family: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    target_role: Mapped[str | None] = mapped_column(String(100), nullable=True)
     known_skill_ids: Mapped[list[str]] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

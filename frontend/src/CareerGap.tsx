@@ -51,6 +51,8 @@ export type SkillsGap = {
     role_label: string;
     country: string | null;
     kind: KindFilter;
+    target_role?: string | null;
+    target_role_label?: string | null;
   };
   profile: {
     state: "complete" | "partial" | "insufficient_sample" | "no_data";
@@ -109,8 +111,33 @@ export type SkillsGap = {
 type Batch = { batch_id: string; status: string };
 type Preferences = {
   role_family: RoleFamily | null;
+  target_role?: string | null;
   known_skill_ids: string[];
 };
+type RoleOption = {
+  role_id: string;
+  family: RoleFamily;
+  name: string;
+  postings: number;
+  has_profile: boolean;
+};
+type RoleCatalogue = {
+  role_version: string | null;
+  minimum_postings: number;
+  roles: RoleOption[];
+  note: string;
+};
+type NearestTarget = {
+  kind: "pathway" | "role";
+  family: RoleFamily;
+  target_role: string | null;
+  label: string;
+  postings: number;
+  similarity: number;
+  shared_skills: string[];
+  shared_count: number;
+};
+type Nearest = { targets: NearestTarget[]; method: string };
 
 function safeUrl(value: string | null): string | null {
   if (!value) return null;
@@ -163,10 +190,44 @@ export default function CareerGap() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [catalogue, setCatalogue] = useState<RoleCatalogue | null>(null);
+  const [nearest, setNearest] = useState<Nearest | null>(null);
   const focus = pathways.some((item) => item.id === scope)
     ? (scope as RoleFamily)
     : null;
   const target = focus ?? preferences?.role_family ?? null;
+  const savedRole = catalogue?.roles.find(
+    (item) => item.role_id === preferences?.target_role,
+  );
+  // A saved role only applies inside its own pathway.
+  const targetRole =
+    savedRole && savedRole.family === target && savedRole.has_profile
+      ? savedRole.role_id
+      : null;
+
+  useEffect(() => {
+    if (!batch) return;
+    let active = true;
+    const base = `${apiBaseUrl}/market/batches/${encodeURIComponent(batch.batch_id)}`;
+    void readApi<RoleCatalogue>(apiFetch, `${base}/roles`)
+      .then((result) => {
+        if (active) setCatalogue(result);
+      })
+      .catch(() => {
+        // Roles are optional; the pathway view works without them.
+        if (active) setCatalogue(null);
+      });
+    void readApi<Nearest>(apiFetch, `${base}/nearest`)
+      .then((result) => {
+        if (active) setNearest(result);
+      })
+      .catch(() => {
+        if (active) setNearest(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiFetch, batch, preferences?.known_skill_ids]);
 
   useEffect(() => {
     let active = true;
@@ -200,6 +261,7 @@ export default function CareerGap() {
     setError(null);
     const query = new URLSearchParams({ role: target, kind });
     if (country) query.set("country", country);
+    if (targetRole) query.set("target_role", targetRole);
     void readApi<SkillsGap>(
       apiFetch,
       `${apiBaseUrl}/market/batches/${encodeURIComponent(batch.batch_id)}/gap?${query}`,
@@ -217,13 +279,14 @@ export default function CareerGap() {
     apiFetch,
     batch,
     target,
+    targetRole,
     country,
     kind,
     retry,
     preferences?.known_skill_ids,
   ]);
 
-  async function chooseTarget(role: RoleFamily) {
+  async function chooseTarget(role: RoleFamily, roleId: string | null = null) {
     if (!preferences) return;
     setScope(role);
     setSaving(true);
@@ -234,7 +297,11 @@ export default function CareerGap() {
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...preferences, role_family: role }),
+          body: JSON.stringify({
+            ...preferences,
+            role_family: role,
+            target_role: roleId,
+          }),
         },
       );
       setPreferences(saved);
@@ -246,6 +313,11 @@ export default function CareerGap() {
       setSaving(false);
     }
   }
+
+  const roleOptions =
+    catalogue?.roles.filter(
+      (item) => item.family === target && item.has_profile,
+    ) ?? [];
 
   const targetPicker = (
     <section className="career-focus" aria-labelledby="career-mygap-target">
@@ -271,6 +343,98 @@ export default function CareerGap() {
           </button>
         ))}
       </div>
+      {target && roleOptions.length > 0 && (
+        <>
+          <h3 id="career-mygap-role">Narrow to a role (optional)</h3>
+          <div
+            className="career-focus-chips career-mygap-roles"
+            role="group"
+            aria-labelledby="career-mygap-role"
+          >
+            <button
+              type="button"
+              aria-pressed={targetRole === null}
+              disabled={saving}
+              onClick={() => void chooseTarget(target)}
+            >
+              Whole pathway
+            </button>
+            {roleOptions.map((item) => (
+              <button
+                type="button"
+                key={item.role_id}
+                aria-pressed={targetRole === item.role_id}
+                disabled={saving}
+                onClick={() => void chooseTarget(target, item.role_id)}
+              >
+                {item.name}
+              </button>
+            ))}
+          </div>
+          <p className="career-mygap-note">
+            {catalogue?.note} Roles with fewer than{" "}
+            {catalogue?.minimum_postings} postings are left out.
+          </p>
+        </>
+      )}
+    </section>
+  );
+
+  const closest = nearest && nearest.targets.length > 0 && (
+    <section
+      className="career-mygap-list-card"
+      aria-labelledby="career-mygap-closest"
+    >
+      <h2 id="career-mygap-closest">
+        {target ? "Closest to your skills" : "Not sure? Closest to your skills"}
+      </h2>
+      <p>
+        Pathways and roles whose postings name the skills you marked most often.
+      </p>
+      <ol className="career-mygap-closest">
+        {nearest.targets.slice(0, 3).map((item) => {
+          const chosen =
+            item.family === target && (item.target_role ?? null) === targetRole;
+          return (
+            <li key={`${item.kind}:${item.target_role ?? item.family}`}>
+              <div>
+                <strong>
+                  {item.kind === "pathway"
+                    ? pathwayName(item.family)
+                    : item.label}
+                </strong>
+                <span className="career-cv-kind">
+                  {item.kind === "pathway"
+                    ? "Pathway"
+                    : `Role in ${pathwayName(item.family)}`}
+                </span>
+              </div>
+              <span>
+                Shares {item.shared_skills.join(", ")}
+                {item.shared_count > item.shared_skills.length &&
+                  ` and ${item.shared_count - item.shared_skills.length} more`}{" "}
+                · similarity {item.similarity.toFixed(2)} ·{" "}
+                {postingsLabel(item.postings)}
+              </span>
+              {chosen ? (
+                <span className="career-mygap-current">Comparing now</span>
+              ) : (
+                <button
+                  type="button"
+                  className="career-link-button"
+                  disabled={saving}
+                  onClick={() =>
+                    void chooseTarget(item.family, item.target_role)
+                  }
+                >
+                  Compare with this
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="career-mygap-note">{nearest.method}</p>
     </section>
   );
 
@@ -300,6 +464,7 @@ export default function CareerGap() {
           </p>
         </header>
         {targetPicker}
+        {closest}
       </div>
     );
   if (!gap || !target)
@@ -315,7 +480,8 @@ export default function CareerGap() {
       </div>
     );
 
-  const name = pathwayName(target);
+  const roleLabel = gap.filters.target_role_label ?? null;
+  const name = roleLabel ?? pathwayName(target);
   const known = preferences?.known_skill_ids.length ?? 0;
   const place = gap.filters.country ? ` in ${gap.filters.country}` : "";
   const kindNote = kind === "all" ? "skills" : KIND_LABELS[kind].toLowerCase();
@@ -327,8 +493,9 @@ export default function CareerGap() {
       <header className="career-page-head">
         <h1>My gap: {name}</h1>
         <p>
-          Your marked skills against the {kindNote} {gap.filters.role_label}{" "}
-          postings{place} name most often, {windowLabel(gap)} combined.
+          {roleLabel
+            ? `Your marked skills against the ${kindNote} ${roleLabel.toLowerCase()} postings (part of ${gap.filters.role_label}) name most often, in every location, ${windowLabel(gap)} combined.`
+            : `Your marked skills against the ${kindNote} ${gap.filters.role_label} postings${place} name most often, ${windowLabel(gap)} combined.`}
         </p>
         {measured && (
           <dl className="career-fact-strip">
@@ -348,6 +515,7 @@ export default function CareerGap() {
         )}
       </header>
       {targetPicker}
+      {closest}
       {kind !== "all" && (
         <p className="career-mygap-note">
           Showing {KIND_LABELS[kind].toLowerCase()} only.{" "}

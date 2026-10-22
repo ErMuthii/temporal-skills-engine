@@ -33,6 +33,8 @@ def main() -> None:
             "warm-reports",
             "register-vocabulary",
             "cooccurrence-eval",
+            "roles-assign",
+            "nearest-eval",
             "openjob-plan",
             "openjob-fetch",
             "openjob-audit",
@@ -55,6 +57,7 @@ def main() -> None:
     parser.add_argument("--country")
     parser.add_argument("--plan", type=Path)
     parser.add_argument("--taxonomy", type=Path)
+    parser.add_argument("--rules-only", action="store_true")
     parser.add_argument("--audit-date", type=date.fromisoformat, action="append")
     parser.add_argument("--max-download-bytes", type=int, default=1_200_000_000)
     parser.add_argument("--max-file-bytes", type=int, default=250_000_000)
@@ -242,9 +245,31 @@ async def cooccurrence_evaluation(session: Any, batch_id: str, root: Path) -> di
     return {"report_file": str(output), **result}
 
 
+async def nearest_evaluation(session: Any, batch_id: str, root: Path) -> dict[str, Any]:
+    """Macro-F1 of nearest-profile cosine against logistic regression for pathways."""
+    from sqlalchemy import select
+
+    from skillgap.database.models import MarketPostingSkillSet
+    from skillgap.market.nearest import evaluate_nearest
+    from skillgap.market.skill_sets import ensure_skill_sets
+
+    await ensure_skill_sets(session, batch_id)
+    rows = (await session.execute(
+        select(MarketPostingSkillSet.posting_key, MarketPostingSkillSet.role_family,
+               MarketPostingSkillSet.skill_ids)
+        .where(MarketPostingSkillSet.batch_id == batch_id)
+    )).all()
+    result = {"batch_id": batch_id, **evaluate_nearest([tuple(row) for row in rows])}
+    output = root / "processed/nearest_eval" / f"{batch_id}.json"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(result, indent=2) + "\n")
+    return {"report_file": str(output), **result}
+
+
 async def database_command(args: argparse.Namespace) -> dict[str, Any]:
     from skillgap.database.session import SessionFactory, engine
     from skillgap.market.cooccurrence import ensure_pairs
+    from skillgap.market.role_store import ensure_role_profiles, store_roles
     from skillgap.market.service import batch_extract, import_corpus
     from skillgap.market.sidecar import import_cloud_sidecar
     from skillgap.market.skill_sets import ensure_skill_sets
@@ -258,6 +283,14 @@ async def database_command(args: argparse.Namespace) -> dict[str, Any]:
             if args.command == "import-sidecar":
                 path = args.corpus or selected_corpus(args.data_root)[1]
                 return await import_cloud_sidecar(session, path)
+            if args.command == "roles-assign":
+                corpus_id = args.corpus_id or selected_corpus(args.data_root)[0]
+                encoder, revision = None, None
+                if not args.rules_only:
+                    from skillgap.market.role_matcher import MODEL_REVISION, JobBertEncoder
+
+                    encoder, revision = JobBertEncoder().encode, MODEL_REVISION
+                return await store_roles(session, corpus_id, encoder, revision)
             if args.command == "register-vocabulary":
                 return await register_vocabulary_file(session, args.taxonomy)
             if args.command == "extract":
@@ -281,8 +314,12 @@ async def database_command(args: argparse.Namespace) -> dict[str, Any]:
                 await session.commit()
                 skill_sets = await ensure_skill_sets(session, args.batch_id)
                 pairs = await ensure_pairs(session, args.batch_id)
+                role_version = await ensure_role_profiles(session, args.batch_id)
                 return {"batch_id": args.batch_id, "cached_pathways": roles, "all_skills": True,
-                        "posting_skill_sets": skill_sets, "skill_pairs": pairs}
+                        "posting_skill_sets": skill_sets, "skill_pairs": pairs,
+                        "role_profiles": role_version}
+            if args.command == "nearest-eval":
+                return await nearest_evaluation(session, args.batch_id, args.data_root)
             if args.command == "cooccurrence-eval":
                 return await cooccurrence_evaluation(session, args.batch_id, args.data_root)
             report = await trend_report(

@@ -115,5 +115,8 @@ def test_the_gap_endpoint_needs_a_target_pathway(gap_client):
     assert client.get("/api/v1/market/batches/b1/gap?role=astronaut").status_code == 422
     response = client.get("/api/v1/market/batches/b1/gap?role=data_ai&country=Kenya&kind=tool")
     assert response.status_code == 200
-    assert calls[-1] == {"role": "data_ai", "country": "Kenya", "kind": "tool", "known_ids": []}
+    assert calls[-1] == {"role": "data_ai", "country": "Kenya", "kind": "tool", "known_ids": [],
+                         "target_role": None}
+    client.get("/api/v1/market/batches/b1/gap?role=data_ai&target_role=data_engineer")
+    assert calls[-1]["target_role"] == "data_engineer"
     assert client.get("/api/v1/market/batches/missing/gap?role=data_ai").status_code == 404

@@ -56,9 +56,11 @@ help:
 	@echo "  make global-import-sidecar Import a complete cloud dictionary sidecar"
 	@echo "  make global-extract  Resume batch extraction (METHOD=dictionary; optional LIMIT)"
 	@echo "  make global-report   Export trends (optional ROLE/COUNTRY/BATCH_ID)"
-	@echo "  make global-warm-reports Cache trends, posting skill sets and skill pairs for a batch"
+	@echo "  make global-warm-reports Cache trends, skill sets, skill pairs and role profiles"
 	@echo "  make vocab-register     Store a batch vocabulary snapshot for CV matching (TAXONOMY=...)"
 	@echo "  make cooccurrence-eval  Check learn-alongside suggestions against popularity (hit@5)"
+	@echo "  make roles-assign       Assign specific roles from titles (RULES_ONLY=1 skips JobBERT)"
+	@echo "  make nearest-eval       Compare nearest-profile and logistic-regression pathway guesses"
 	@echo "  make openjob-plan    Prepare a pinned, bounded multi-period coverage audit"
 	@echo "  make openjob-fetch   Fetch checksum-verified files (PLAN required)"
 	@echo "  make openjob-audit   Measure paired text/date/lifecycle coverage (PLAN required)"
@@ -411,7 +413,7 @@ baseline-evaluate:
 	HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false $(UV) run --project backend --extra suggestions \
 		python -m skillgap.extraction.cli evaluate
 
-.PHONY: global-fetch global-audit global-freeze global-import global-import-sidecar global-extract global-report global-warm-reports vocab-register cooccurrence-eval
+.PHONY: global-fetch global-audit global-freeze global-import global-import-sidecar global-extract global-report global-warm-reports vocab-register cooccurrence-eval roles-assign nearest-eval
 global-fetch:
 	$(UV) run --project backend python -m skillgap.market.cli fetch
 
@@ -454,6 +456,18 @@ vocab-register:
 	@test -n "$(TAXONOMY)" || (echo "Set TAXONOMY=/path/to/vocabulary_versions/<id>/taxonomy.json" >&2; exit 2)
 	$(UV) run --project backend python -m skillgap.market.cli register-vocabulary \
 		--taxonomy "$(abspath $(TAXONOMY))"
+
+# Specific roles from posting titles: rules, then pinned JobBERT-v2 (RULES_ONLY=1 skips it).
+roles-assign:
+	HF_HOME="$(abspath models/artifacts/huggingface)" TOKENIZERS_PARALLELISM=false \
+		$(UV) run --project backend $(if $(RULES_ONLY),,--extra role-model) \
+		python -m skillgap.market.cli roles-assign \
+		$(if $(CORPUS_ID),--corpus-id "$(CORPUS_ID)",) $(if $(RULES_ONLY),--rules-only,)
+
+# Held-out macro-F1: nearest pathway profile (cosine) against logistic regression.
+nearest-eval:
+	$(UV) run --project backend python -m skillgap.market.cli nearest-eval \
+		$(if $(BATCH_ID),--batch-id "$(BATCH_ID)",)
 
 # Held-out hit@5 of learn-alongside suggestions against "popular minus known", per pathway.
 cooccurrence-eval:

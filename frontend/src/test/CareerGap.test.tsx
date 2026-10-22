@@ -110,9 +110,64 @@ const gap: SkillsGap = {
   limitations: ["Sampled source."],
 };
 
+const roles = {
+  role_version: "title-roles/v1-test",
+  minimum_postings: 100,
+  note: "Roles come from job titles automatically.",
+  roles: [
+    {
+      role_id: "data_engineer",
+      family: "data_ai",
+      name: "Data engineer",
+      postings: 5541,
+      has_profile: true,
+    },
+    {
+      role_id: "bi_developer",
+      family: "data_ai",
+      name: "Business intelligence developer",
+      postings: 88,
+      has_profile: false,
+    },
+    {
+      role_id: "android_developer",
+      family: "mobile_development",
+      name: "Android developer",
+      postings: 539,
+      has_profile: true,
+    },
+  ],
+};
+const nearest = {
+  method: "Cosine similarity between the skills you marked and each profile.",
+  targets: [
+    {
+      kind: "role",
+      family: "mobile_development",
+      target_role: "android_developer",
+      label: "Android developer",
+      postings: 539,
+      similarity: 0.4,
+      shared_skills: ["Kotlin"],
+      shared_count: 1,
+    },
+    {
+      kind: "pathway",
+      family: "data_ai",
+      target_role: null,
+      label: "data and AI",
+      postings: 26421,
+      similarity: 0.35,
+      shared_skills: ["Python"],
+      shared_count: 1,
+    },
+  ],
+};
+
 function mockApi(roleFamily: string | null, body: SkillsGap = gap) {
   let preferences = {
     role_family: roleFamily,
+    target_role: null as string | null,
     known_skill_ids: ["python", "rust"],
   };
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
@@ -129,6 +184,10 @@ function mockApi(roleFamily: string | null, body: SkillsGap = gap) {
       };
     if (url.includes("/market/batches/b1/gap?"))
       return { ok: true, json: async () => body };
+    if (url.endsWith("/market/batches/b1/roles"))
+      return { ok: true, json: async () => roles };
+    if (url.endsWith("/market/batches/b1/nearest"))
+      return { ok: true, json: async () => nearest };
     throw new Error("Unexpected request: " + url);
   });
   vi.stubGlobal("fetch", fetcher);
@@ -156,6 +215,7 @@ test("without a focus the student picks a target, which is saved and compared", 
     const put = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
     expect(JSON.parse(String(put?.[1]?.body))).toEqual({
       role_family: "data_ai",
+      target_role: null,
       known_skill_ids: ["python", "rust"],
     });
   });
@@ -236,4 +296,63 @@ test("a small location sample is withheld with a way back to all locations", asy
   expect(
     screen.getByRole("button", { name: "Use all locations" }),
   ).toBeInTheDocument();
+});
+
+test("a role inside the pathway narrows the comparison and is saved", async () => {
+  const fetcher = mockApi("data_ai");
+  renderGap();
+  const narrow = await screen.findByRole("group", {
+    name: "Narrow to a role (optional)",
+  });
+  // Roles below the posting floor are not offered.
+  expect(
+    within(narrow).queryByRole("button", { name: /Business intelligence/ }),
+  ).toBeNull();
+  expect(
+    within(narrow).getByRole("button", { name: "Whole pathway" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(
+    within(narrow).getByRole("button", { name: "Data engineer" }),
+  );
+  await waitFor(() => {
+    const put = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
+      role_family: "data_ai",
+      target_role: "data_engineer",
+    });
+  });
+  await waitFor(() => {
+    const urls = fetcher.mock.calls.map(([url]) => String(url));
+    expect(
+      urls.some(
+        (url) =>
+          url.includes("/gap?") && url.includes("target_role=data_engineer"),
+      ),
+    ).toBe(true);
+  });
+});
+
+test("the closest pathways and roles can be chosen as the target", async () => {
+  const fetcher = mockApi(null);
+  renderGap();
+  const closest = await screen.findByRole("region", {
+    name: "Not sure? Closest to your skills",
+  });
+  const items = within(closest).getAllByRole("listitem");
+  expect(items[0]).toHaveTextContent("Android developer");
+  expect(items[1]).toHaveTextContent("Data & AI");
+  expect(items[0]).toHaveTextContent("Role in Mobile development");
+  expect(items[0]).toHaveTextContent(
+    "Shares Kotlin · similarity 0.40 · 539 postings",
+  );
+  fireEvent.click(
+    within(items[0]).getByRole("button", { name: "Compare with this" }),
+  );
+  await waitFor(() => {
+    const put = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
+      role_family: "mobile_development",
+      target_role: "android_developer",
+    });
+  });
 });

@@ -178,3 +178,43 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.career-mygap h3#career-mygap-role {
+  margin: 0.4rem 0 0;
+  color: var(--ink-secondary);
+  font-size: var(--type-body);
+  font-weight: 600;
+}
+.career-mygap-closest {
+  display: grid;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.career-mygap-closest li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 1rem;
+  align-items: center;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--rule);
+}
+.career-mygap-closest li > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  align-items: center;
+}
+.career-mygap-closest li > span:first-of-type {
+  grid-column: 1;
+  color: var(--ink-secondary);
+  font-size: var(--type-small);
+}
+.career-mygap-closest li > button,
+.career-mygap-closest .career-mygap-current {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  font-size: var(--type-small);
+}
+.career-mygap-current {
+  color: var(--success);
+}
