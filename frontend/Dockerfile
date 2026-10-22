@@ -5,7 +5,8 @@ FROM node:22-alpine AS base
 RUN corepack enable && corepack prepare pnpm@11.19.0 --activate
 WORKDIR /app
 
-COPY package.json pnpm-lock.yaml ./
+# pnpm-workspace.yaml carries the build-script policy (allowBuilds); without it pnpm 11 fails the install.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 FROM base AS development
