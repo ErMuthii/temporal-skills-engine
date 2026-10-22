@@ -20,7 +20,7 @@ The v4 batch processed every posting in the four-month cohort; 11,559 postings h
 
 These are provisional, source-specific observations. Role eligibility, geography, vocabulary coverage, and extraction accuracy still need independent evaluation. The earlier Kenya-focused proposal and its personalised learning-roadmap objective are **not** claims about the current student-facing prototype. The explorer's “investigate next” list ranks observed skills a user has not marked as known; it is not a validated career-fit model.
 
-See the [frozen corpus audit](docs/global-corpus-audit.md), [v4 vocabulary and evaluation record](docs/skill-scope-and-onet-staging.md), and [product boundaries](PRODUCT.md).
+See the [frozen corpus audit](docs/global-corpus-audit.md), [v4 vocabulary and evaluation record](docs/skill-scope-and-onet-staging.md), and [product boundaries](PRODUCT.md). A proposed scope change, from monthly trends to pooled-cohort skill profiles and gap analysis, is recorded in [ADR 0002](docs/decisions/0002-pooled-cohort-skill-profiles.md); nothing it describes is implemented yet.
 
 ## Architecture
 
