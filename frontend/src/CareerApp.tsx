@@ -36,6 +36,16 @@ import { apiBaseUrl } from "./DashboardLayout";
 import { readApi, useApiFetch, type ApiFetch } from "./authApi";
 import { computeMovers, MOVER_MIN_POSTINGS, type MoverRow } from "./careerMovers";
 import {
+  countByKind,
+  filterByKind,
+  hasKinds,
+  isKindFilter,
+  KIND_LABELS,
+  KIND_SINGULAR,
+  type KindFilter,
+  type SkillKind,
+} from "./skillKinds";
+import {
   POINTS_NOTE,
   deltaDirection,
   formatChange,
@@ -47,6 +57,7 @@ import {
   formatShare,
   formatShortMonth,
 } from "./careerFormat";
+import SkillKindSwitcher from "./SkillKindSwitcher";
 import SkillRanking, { type RankedSkill } from "./SkillRanking";
 import SkillUniverse, {
   type BubbleColor,
@@ -153,6 +164,7 @@ type SkillPeriod = {
 type SkillTrend = {
   skill_id: string;
   name: string;
+  kind?: SkillKind | null;
   unique_postings: number;
   periods: SkillPeriod[];
 };
@@ -177,6 +189,8 @@ type Explanation = {
   sentences: Array<{ text: string; facts: string[] }>;
   caveats: string[];
   definition: string;
+  /** Who worded the sentences; numbers are always checked against the data first. */
+  writer?: { provider: string; model: string | null };
 };
 type Evidence = {
   posting_key: string;
@@ -395,7 +409,7 @@ export function SharedFiltersProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function useSharedFilter(key: string, initial: string, queryValue: string | null) {
+export function useSharedFilter(key: string, initial: string, queryValue: string | null) {
   const shared = useContext(SharedFiltersContext);
   const [local, setLocal] = useState(queryValue ?? initial);
   const update = shared?.update;
@@ -479,6 +493,7 @@ export function CareerLayout() {
           <NavLink to="/landscape">Skill landscape</NavLink>
           <NavLink to="/trends">Trends &amp; evidence</NavLink>
           <NavLink to="/my-skills">My skills</NavLink>
+          <NavLink to="/report">Report</NavLink>
           {isAdmin && (
             <NavLink to="/curriculum" className="career-nav-admin">
               Curriculum gap
@@ -598,21 +613,27 @@ export function CareerDashboard({ page = "explore" }: { page?: CareerPage }) {
 
 function WhatsChanging({
   report,
+  skills,
+  kind,
   period,
   scope,
   scopeName,
   country,
 }: {
   report: TrendReport;
+  skills: SkillTrend[];
+  kind: KindFilter;
   period: string;
   scope: RoleFamily | "all";
   scopeName: string;
   country: string;
 }) {
   const movers = useMemo(
-    () => computeMovers(report.skills, period),
-    [report, period],
+    () => computeMovers(skills, period),
+    [skills, period],
   );
+  const kindNote =
+    kind === "all" ? "" : ` Showing ${KIND_LABELS[kind].toLowerCase()} only.`;
   const index = report.periods.findIndex((item) => item.period === period);
   const previous = index > 0 ? report.periods[index - 1] : null;
   const link = (id: string) =>
@@ -622,6 +643,7 @@ function WhatsChanging({
       period,
       ...(scope === "all" ? {} : { role: scope }),
       ...(country ? { country } : {}),
+      ...(kind === "all" ? {} : { kind }),
     }).toString();
   const canCompare = previous !== null && movers.comparableCount > 0;
   const typical =
@@ -679,8 +701,8 @@ function WhatsChanging({
           <h2 id="career-changing-title">What changed in {formatMonth(period)}</h2>
           <p>
             {previous
-              ? `Compared with ${formatMonth(previous.period)}, across ${scopeName} postings. ${POINTS_NOTE}`
-              : `Across ${scopeName} postings.`}
+              ? `Compared with ${formatMonth(previous.period)}, across ${scopeName} postings.${kindNote} ${POINTS_NOTE}`
+              : `Across ${scopeName} postings.${kindNote}`}
           </p>
         </div>
       </div>
@@ -696,7 +718,13 @@ function WhatsChanging({
             month, so only the most common skills are shown.
           </p>
         )}
-        {column("Most common", movers.common, "No skills in this view.")}
+        {column(
+          "Most common",
+          movers.common,
+          kind === "all"
+            ? "No skills in this view."
+            : `No ${KIND_LABELS[kind].toLowerCase()} in this view.`,
+        )}
       </div>
       {canCompare && movers.typicalMove !== null && (
         <p className="career-mover-note">
@@ -902,6 +930,12 @@ function MarketExplorer({
     "",
     requested.get("period"),
   );
+  const queryKind = requested.get("kind");
+  const [kindValue, setKindValue] = useSharedFilter(
+    "kind",
+    "all",
+    isKindFilter(queryKind) ? queryKind : null,
+  );
   const [allReport, setAllReport] = useState<TrendReport | null>(null);
   const [search, setSearch] = useState("");
   const [showAll, setShowAll] = useState(false);
@@ -1033,9 +1067,17 @@ function MarketExplorer({
   }, [apiFetch, batch, page, activeRole]);
 
   const chosenPeriod = report?.periods.find((item) => item.period === period);
+  // Reports from taxonomies without kinds offer no switcher and always show every skill.
+  const kindsAvailable = hasKinds(report?.skills ?? []);
+  const kind: KindFilter =
+    kindsAvailable && isKindFilter(kindValue) ? kindValue : "all";
+  const kindSkills = useMemo(
+    () => filterByKind(report?.skills ?? [], kind),
+    [report, kind],
+  );
   const visibleSkills = useMemo(
     () =>
-      [...(report?.skills ?? [])]
+      [...kindSkills]
         .sort((a, b) => {
           const aRow = a.periods.find((item) => item.period === period);
           const bRow = b.periods.find((item) => item.period === period);
@@ -1051,8 +1093,29 @@ function MarketExplorer({
               item.period === period && item.postings_mentioning_skill > 0,
           ),
         ),
+    [kindSkills, period],
+  );
+  // Counts follow the month on screen, so a type with nothing to show is left out.
+  const kindCounts = useMemo(
+    () =>
+      countByKind(
+        (report?.skills ?? []).filter((skill) =>
+          skill.periods.some(
+            (item) =>
+              item.period === period && item.postings_mentioning_skill > 0,
+          ),
+        ),
+      ),
     [report, period],
   );
+  function changeKind(next: KindFilter) {
+    setKindValue(next);
+    setSkillId(null);
+    setShowAll(false);
+  }
+  const kindSwitcher = kindsAvailable ? (
+    <SkillKindSwitcher value={kind} counts={kindCounts} onChange={changeKind} />
+  ) : null;
   const selectedSkill = visibleSkills.find(
     (skill) => skill.skill_id === skillId,
   );
@@ -1408,6 +1471,9 @@ function MarketExplorer({
           <details>
             <summary>How we checked these numbers</summary>
             <p>
+              {explanation.writer && explanation.writer.provider !== "template"
+                ? `Worded by ${explanation.writer.model ?? "a language model"}. `
+                : ""}
               Every number was re-read from the data and compared with its
               sentence before it was shown. {explanation.definition}.
             </p>
@@ -1431,7 +1497,10 @@ function MarketExplorer({
         <div className="career-section-heading">
           <div>
             <span className="career-eyebrow">
-              Selected skill
+              Selected{" "}
+              {selectedSkill.kind
+                ? KIND_SINGULAR[selectedSkill.kind].toLowerCase()
+                : "skill"}
             </span>
             <h2 ref={selectionHeadingRef} tabIndex={-1}>
               {selectedSkill.name}
@@ -1473,6 +1542,7 @@ function MarketExplorer({
                     period,
                     ...(scope === "all" ? {} : { role: scope }),
                     ...(country ? { country } : {}),
+                    ...(kind === "all" ? {} : { kind }),
                   }).toString()
                 }
               />
@@ -1513,7 +1583,8 @@ function MarketExplorer({
             value: chosenPeriod.total_postings.toLocaleString(),
           },
           {
-            label: "Skills observed",
+            label:
+              kind === "all" ? "Skills observed" : `${KIND_LABELS[kind]} observed`,
             value: visibleSkills.length.toLocaleString(),
           },
           {
@@ -1540,6 +1611,12 @@ function MarketExplorer({
           <span aria-hidden="true"> · </span>
           <strong>{country || "All locations"}</strong>
           <span aria-hidden="true"> · </span>
+          {kind !== "all" && (
+            <>
+              <strong>{KIND_LABELS[kind]}</strong>
+              <span aria-hidden="true"> · </span>
+            </>
+          )}
           <strong>{period ? formatMonth(period) : "Latest month"}</strong>
         </p>
         <div className="career-filter-actions">
@@ -1630,6 +1707,7 @@ function MarketExplorer({
               </p>
             )}
           </section>
+          {kindSwitcher}
           {batchLoading || reportLoading ? (
             <LoadingPage label="Loading what is changing" />
           ) : error ? (
@@ -1672,6 +1750,8 @@ function MarketExplorer({
           ) : (
             <WhatsChanging
               report={report}
+              skills={kindSkills}
+              kind={kind}
               period={period}
               scope={scope}
               scopeName={scopeName}
@@ -1767,6 +1847,7 @@ function MarketExplorer({
         ) : (
           <>
             {filterBar}
+            {kindSwitcher}
             <p className="career-points-note">{POINTS_NOTE}</p>
             {!chosenPeriod || chosenPeriod.total_postings === 0 ? (
               <Empty className="career-empty">
@@ -2256,8 +2337,9 @@ function MarketExplorer({
                         Common in {scopeName} postings, not yet marked by you
                       </h2>
                       <p>
-                        Skills that appear often in these postings and that you
-                        have not marked.
+                        {kind === "all" ? "Skills" : KIND_LABELS[kind]} that
+                        appear often in these postings and that you have not
+                        marked.
                       </p>
                       {priorities.length ? (
                         <ol>

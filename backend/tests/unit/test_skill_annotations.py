@@ -60,7 +60,7 @@ def test_skill_review_validates_exact_spans_and_can_revise(
             vacancy.vacancy_key
         )
         taxonomy = client.get("/api/v1/skill-annotations/taxonomy").json()
-        assert taxonomy["version"] == "local-skills/v3"
+        assert taxonomy["version"] == "local-skills/v5"
         assert {term["id"] for term in taxonomy["terms"]} >= {"skill:python", "skill:sql"}
         url = f"/api/v1/skill-annotations/items/{vacancy.vacancy_key}/label"
         bad = client.put(

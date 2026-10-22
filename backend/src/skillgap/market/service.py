@@ -35,7 +35,8 @@ async def seed_taxonomy(session: AsyncSession) -> None:
         )
     }
     for term in TECHNOLOGY_TERMS:
-        values = {"name": term.name, "category": term.category, "aliases": term.aliases}
+        values = {"name": term.name, "category": term.category, "kind": term.kind,
+                  "aliases": term.aliases}
         current = existing.get(term.id)
         if current is None:
             session.add(Skill(taxonomy_version=TAXONOMY_VERSION, skill_id=term.id, **values))

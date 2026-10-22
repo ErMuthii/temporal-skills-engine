@@ -1,3 +1,4 @@
+import CareerReport from "./CareerReport";
 import {
   createBrowserRouter,
   createMemoryRouter,
@@ -121,6 +122,7 @@ const applicationRoutes = [
           { path: "landscape", element: <CareerDashboard page="landscape" /> },
           { path: "trends", element: <CareerDashboard page="trends" /> },
           { path: "my-skills", element: <CareerDashboard page="my-skills" /> },
+          { path: "report", element: <CareerReport /> },
           {
             path: "curriculum",
             element: <AdminGate />,

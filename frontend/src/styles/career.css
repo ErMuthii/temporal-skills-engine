@@ -567,6 +567,57 @@ body:has(.career-auth-screen) {
 .career-focus-chips button[aria-pressed="true"] svg {
   color: var(--primary-foreground);
 }
+/* Skill type: one shared choice, quieter than the focus chips it sits beside. */
+.career-kind {
+  display: grid;
+  gap: 0.5rem;
+}
+.career-kind h2 {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--type-small);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.career-kind-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.career-kind-options button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 36px;
+  padding: 0 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--type-small);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+.career-kind-options button:hover {
+  border-color: var(--border-accent);
+  background: var(--accent);
+}
+.career-kind-options button[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--accent);
+  color: var(--primary-ink);
+}
+.career-kind-count {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.career-kind-options button[aria-pressed="true"] .career-kind-count {
+  color: var(--primary-ink);
+}
 .career-focus-note,
 .career-start-hint {
   margin: 0;

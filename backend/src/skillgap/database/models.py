@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -53,7 +54,15 @@ class Skill(Base):
     skill_id: Mapped[str] = mapped_column(String(100), primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
     category: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[str | None] = mapped_column(String(20))
     aliases: Mapped[list[str]] = mapped_column(JSON)
+    __table_args__ = (
+        CheckConstraint(
+            "kind IS NULL OR kind IN ('language', 'framework', 'tool', 'skill', 'concept', "
+            "'methodology', 'certification')",
+            name="ck_skills_kind",
+        ),
+    )
 
 
 class ExtractionRun(Base):
@@ -110,6 +119,10 @@ class MarketCandidateDecision(Base):
     note: Mapped[str] = mapped_column(Text)
     reviewer_user_id: Mapped[str] = mapped_column(String(100))
     reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Set for new skills from local-skills/v5 on; earlier decisions take kinds from a file.
+    kind: Mapped[str | None] = mapped_column(String(20), default=None)
+    category: Mapped[str | None] = mapped_column(String(100), default=None)
+    match_case: Mapped[bool] = mapped_column(Boolean, default=False)
     __table_args__ = (
         CheckConstraint("decision IN ('approve_new', 'merge_alias', 'reject')"),
     )
@@ -156,6 +169,18 @@ class MarketTrendCache(Base):
     cache_key: Mapped[str] = mapped_column(String(64), primary_key=True)
     batch_id: Mapped[str] = mapped_column(ForeignKey("market_extraction_batches.batch_id"))
     report: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class MarketExplanationCache(Base):
+    """Writer rewrites that passed every check, stored per batch, filters, skill and writer."""
+
+    __tablename__ = "market_explanation_cache"
+    cache_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    batch_id: Mapped[str] = mapped_column(
+        ForeignKey("market_extraction_batches.batch_id"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    explanation: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
 class MarketExtraction(Base):

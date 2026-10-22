@@ -69,6 +69,8 @@ def alias_matches(
             escaped = r"\s+".join(re.escape(word) for word in alias.split())
             pattern = rf"(?<![\w+#]){escaped}(?![\w+#])"
             for match in re.finditer(pattern, text, flags=re.IGNORECASE):
+                if term.match_case and match.group() != alias:
+                    continue
                 if alias in {"C", "R", "Go"}:
                     # A grade C, an initial R, or 'go to the office' is not evidence.
                     context = text[max(0, match.start() - 50) : match.end() + 50]

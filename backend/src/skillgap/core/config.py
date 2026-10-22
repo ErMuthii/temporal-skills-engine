@@ -1,7 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -44,6 +45,14 @@ class Settings(BaseSettings):
     skill_taxonomy_file: Path | None = None
     skill_test_sample_id: str = "5e1003fe71add33dafb0411172828e76fd9816dcbafdd71c372f854b8d66ecdd"
     skill_test_taxonomy_file: Path | None = None
+    # Who words trend explanations: "template" (no model), "ollama", "anthropic" or "groq".
+    # Every rewrite is checked against the data; failures fall back to the template.
+    explanation_writer: Literal["template", "ollama", "anthropic", "groq"] = "template"
+    explanation_model: str | None = None
+    # A local model can take a minute to load on first use.
+    explanation_timeout_seconds: float = 120
+    ollama_base_url: str = "http://localhost:11434"
+    anthropic_api_key: SecretStr | None = None
 
 
 @lru_cache

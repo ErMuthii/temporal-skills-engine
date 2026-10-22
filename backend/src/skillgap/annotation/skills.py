@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from skillgap.annotation.dataset import CanonicalVacancy, SplitAssignment
 from skillgap.annotation.io import read_jsonl, write_jsonl
-from skillgap.annotation.taxonomy import SKILL_IDS
+from skillgap.annotation.taxonomy import SKILL_IDS, TAXONOMY_VERSION
 from skillgap.ingestion.manifest import sha256_file, utc_now
 
 _save_lock = Lock()
@@ -49,8 +49,9 @@ class SkillAnnotation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     schema_version: Literal["skill-annotation/v1"] = "skill-annotation/v1"
-    taxonomy_version: Literal["local-skills/v1", "local-skills/v2", "local-skills/v3"] = (
-        "local-skills/v3"
+    # The vocabulary the skill IDs were validated against, not a fixed release.
+    taxonomy_version: str = Field(
+        default_factory=lambda: TAXONOMY_VERSION, pattern=r"^local-skills/"
     )
     vacancy_key: str
     source_text_hash: str
@@ -86,8 +87,9 @@ class SkillSuggestionSet(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     schema_version: Literal["skill-suggestions/v1"] = "skill-suggestions/v1"
-    taxonomy_version: Literal["local-skills/v1", "local-skills/v2", "local-skills/v3"] = (
-        "local-skills/v3"
+    # The vocabulary the skill IDs were validated against, not a fixed release.
+    taxonomy_version: str = Field(
+        default_factory=lambda: TAXONOMY_VERSION, pattern=r"^local-skills/"
     )
     vacancy_key: str
     source_text_hash: str

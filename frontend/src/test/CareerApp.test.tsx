@@ -79,7 +79,7 @@ function mockApi(
     role_family: null as string | null,
     known_skill_ids: [] as string[],
   },
-  options: { roleReport?: unknown } = {},
+  options: { roleReport?: unknown; report?: unknown } = {},
 ) {
   let preferences = initial;
   const fetcher = vi.fn(
@@ -134,7 +134,7 @@ function mockApi(
           json: async () =>
             options.roleReport && url.includes("role=")
               ? options.roleReport
-              : report,
+              : (options.report ?? report),
         };
       if (url.includes("/skills/python/explanation?"))
         return {
@@ -151,6 +151,7 @@ function mockApi(
             ],
             caveats: ["A mention is not a requirement."],
             definition: "100 × distinct posts mentioning the skill / eligible posts",
+            writer: { provider: "groq", model: "test-writer" },
           }),
         };
       if (url.includes("/skills/react/explanation?"))
@@ -401,6 +402,7 @@ test("selecting a skill shows a plain-language summary in landscape and trends",
   ).toBeInTheDocument();
   expect(screen.getByText("The short version")).toBeInTheDocument();
   expect(screen.getByText("How we checked these numbers")).toBeInTheDocument();
+  expect(screen.getByText(/Worded by test-writer\. Every number was re-read/)).toBeInTheDocument();
   view.unmount();
 
   renderPages("/trends?skill=python");
@@ -569,4 +571,77 @@ test("the matched skill is highlighted in its excerpt and the source link says w
   );
   expect(screen.getByText("(opens in a new tab)")).toBeInTheDocument();
   expect(screen.getByText(/· 1 Sept 2026/)).toBeInTheDocument();
+});
+
+// The same two skills, classified, plus a certification named in fewer postings.
+const kindedReport = {
+  ...report,
+  skills: [
+    { ...report.skills[0], kind: "language" },
+    { ...report.skills[1], kind: "framework" },
+    {
+      ...report.skills[1],
+      skill_id: "ccna",
+      name: "CCNA",
+      kind: "certification",
+      unique_postings: 3,
+      periods: report.skills[1].periods.map((row) => ({
+        ...row,
+        postings_mentioning_skill: 2,
+        share_pct: 5,
+        change_percentage_points: null,
+      })),
+    },
+  ],
+};
+
+test("a skill type choice filters every list, keeps shares and carries across pages", async () => {
+  mockApi(undefined, { report: kindedReport });
+  render(
+    <MemoryRouter initialEntries={["/landscape"]}>
+      <SharedFiltersProvider>
+        <nav>
+          <Link to="/trends">Go to trends</Link>
+        </nav>
+        <Routes>
+          <Route
+            path="/landscape"
+            element={<CareerDashboard page="landscape" />}
+          />
+          <Route path="/trends" element={<CareerDashboard page="trends" />} />
+        </Routes>
+      </SharedFiltersProvider>
+    </MemoryRouter>,
+  );
+  const types = await screen.findByRole("group", { name: "Skill type" });
+  expect(within(types).getByRole("button", { name: /All types\s*3/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // Types with no skills this month are not offered.
+  expect(within(types).queryByRole("button", { name: /Methodologies/ })).toBeNull();
+  fireEvent.click(within(types).getByRole("button", { name: /Certifications\s*1/ }));
+  expect(screen.getByText("Certifications observed").closest("div")).toHaveTextContent("1");
+  expect(screen.getByRole("button", { name: /^CCNA: 5% of postings/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Python:/ })).toBeNull();
+  expect(screen.getByRole("region", { name: "Filters" })).toHaveTextContent(
+    "Certifications",
+  );
+
+  fireEvent.click(screen.getByRole("link", { name: "Go to trends" }));
+  expect(
+    await screen.findByRole("heading", { name: "Trends & evidence" }),
+  ).toBeInTheDocument();
+  const list = await screen.findByRole("region", { name: "Observed skills" });
+  await waitFor(() => expect(list).toHaveTextContent("CCNA"));
+  expect(list).not.toHaveTextContent("Python");
+});
+
+test("reports without skill types show every skill and no type switcher", async () => {
+  mockApi();
+  renderPages("/landscape");
+  expect(
+    await screen.findByRole("heading", { name: "Every skill, ranked" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "Skill type" })).toBeNull();
 });

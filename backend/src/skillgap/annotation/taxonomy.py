@@ -1,10 +1,18 @@
 """Versioned local technology vocabulary and explicit spelling aliases."""
 
 from pathlib import Path
+from typing import Literal, get_args
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from skillgap.core.config import settings
+
+# What a learner would study, orthogonal to the domain `category`. Snapshots before
+# local-skills/v5 carry no kind; omitting None keeps their serialized hashes unchanged.
+SkillKind = Literal[
+    "language", "framework", "tool", "skill", "concept", "methodology", "certification"
+]
+SKILL_KINDS: tuple[SkillKind, ...] = get_args(SkillKind)
 
 
 class TechnologyTerm(BaseModel):
@@ -12,7 +20,10 @@ class TechnologyTerm(BaseModel):
     id: str
     name: str
     category: str
+    kind: SkillKind | None = Field(default=None, exclude_if=lambda value: value is None)
     aliases: list[str]
+    # Names that are also ordinary words ("Cursor", "Helm") only count in their exact case.
+    match_case: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class TechnologyVocabulary(BaseModel):

@@ -92,7 +92,8 @@ async def import_verified(session: AsyncSession, data_root: Path) -> dict[str, i
             inserted += 1
         for term in TECHNOLOGY_TERMS:
             skill = await session.get(Skill, (TAXONOMY_VERSION, term.id))
-            values = {"name": term.name, "category": term.category, "aliases": term.aliases}
+            values = {"name": term.name, "category": term.category, "kind": term.kind,
+                      "aliases": term.aliases}
             if skill is None:
                 session.add(Skill(taxonomy_version=TAXONOMY_VERSION, skill_id=term.id, **values))
             elif any(getattr(skill, key) != value for key, value in values.items()):

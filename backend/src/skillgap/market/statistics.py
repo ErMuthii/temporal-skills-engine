@@ -88,6 +88,7 @@ def assemble_statistics(
     postings_with_skills: Counter[str],
     *,
     minimum_sample: int = 30,
+    kinds: dict[str, str | None] | None = None,
 ) -> dict[str, Any]:
     """Build the public contract from bounded posting-level aggregates."""
     period_rows = [
@@ -146,6 +147,8 @@ def assemble_statistics(
             {
                 "skill_id": skill_id,
                 "name": names.get(skill_id, skill_id),
+                # None for taxonomies before kinds existed; filtering never changes denominators.
+                "kind": (kinds or {}).get(skill_id),
                 "unique_postings": sum(distinct[skill_id].values()),
                 "periods": values,
             }
@@ -255,12 +258,11 @@ async def trend_report(
         month = period.strftime("%Y-%m")
         distinct[skill_id][month] = posting_count
         occurrences[(skill_id, month)] = mention_count
-    names = {
-        row.skill_id: row.name
-        for row in await session.scalars(
-            select(Skill).where(Skill.taxonomy_version == batch.config["taxonomy_version"])
-        )
-    }
+    skill_rows = list(await session.scalars(
+        select(Skill).where(Skill.taxonomy_version == batch.config["taxonomy_version"])
+    ))
+    names = {row.skill_id: row.name for row in skill_rows}
+    kinds = {row.skill_id: row.kind for row in skill_rows}
     parameters = corpus.manifest["parameters"]
     periods = months(
         date.fromisoformat(parameters["start"]), date.fromisoformat(parameters["end_exclusive"])
@@ -280,6 +282,7 @@ async def trend_report(
             periods, totals, processed, distinct, occurrences, unmapped, names,
             postings_with_skills,
             minimum_sample=minimum_sample,
+            kinds=kinds,
         ),
     }
     if batch.status == "completed":

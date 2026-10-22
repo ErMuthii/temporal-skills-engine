@@ -10,6 +10,7 @@ PNPM := pnpm
 	training-sample build-training-dataset train-skill-suggest dataset-refresh-audit boundary-evaluate \
 	boundary-benchmark install-role-model role-pilot-score role-pilot-evaluate role-corpus-preview \
 	onet-stage skill-test-sample skill-test-export candidate-discover candidate-triage candidate-promote \
+	vocab-harvest vocab-discover vocab-triage vocab-record vocab-measure explain-compare \
 	silver-label extractor-data extractor-train extractor-eval silver-chat-export silver-chat-import \
 	curriculum-analyze eligibility-train eligibility-audit extractor-bundle
 
@@ -124,7 +125,46 @@ candidate-promote:
 	cd backend && $(UV) run python -m skillgap.market.candidate_promotion \
 		--discovery-root "$(abspath data/processed/candidate_discovery)" \
 		--output-root "$(abspath data/processed/vocabulary_versions)" \
-		$(if $(DISCOVERY_ID),--discovery-id "$(DISCOVERY_ID)",)
+		$(foreach root,$(EXTRA_DISCOVERY_ROOTS),--discovery-root "$(abspath $(root))")
+
+# Open-vocabulary expansion: local GLiNER harvest, full-corpus counts, Groq triage, recording.
+# Evaluation samples are excluded at every stage; recorded Groq decisions are provisional.
+VOCAB_ROOT ?= data/processed/vocabulary_expansion
+VOCAB_EXCLUDE = --exclude-sample-dir "$(abspath $(SILVER_TEST_SAMPLE_DIR))" \
+	$(foreach dir,$(wildcard data/processed/skill_dev_samples/evaluations/*),--exclude-sample-dir "$(abspath $(dir))")
+VOCAB_ONET = --onet-discovery-root "$(abspath data/processed/candidate_discovery)"
+
+vocab-harvest:
+	cd backend && HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false $(UV) run --extra suggestions \
+		python -m skillgap.market.vocabulary_expansion harvest \
+		--corpus "$(abspath $(SILVER_CORPUS_DIR))" $(VOCAB_EXCLUDE) \
+		--output-root "$(abspath $(VOCAB_ROOT))" --count "$(or $(COUNT),5000)"
+
+vocab-discover:
+	@test -n "$(HARVEST)" || (echo "Set HARVEST=$(VOCAB_ROOT)/harvest/<id>" >&2; exit 2)
+	cd backend && $(UV) run python -m skillgap.market.vocabulary_expansion discover \
+		--corpus "$(abspath $(SILVER_CORPUS_DIR))" $(VOCAB_EXCLUDE) \
+		--harvest "$(abspath $(HARVEST))" --silver-root "$(abspath data/processed/silver_labels)" \
+		$(VOCAB_ONET) --output-root "$(abspath $(VOCAB_ROOT))" \
+		--min-postings "$(or $(MIN_POSTINGS),20)"
+
+vocab-triage:
+	cd backend && $(UV) run python -m skillgap.market.vocabulary_triage triage \
+		--discovery-root "$(abspath $(VOCAB_ROOT))/discovery" $(VOCAB_ONET) \
+		--output-root "$(abspath $(VOCAB_ROOT))/triage" \
+		$(if $(MAX_CANDIDATES),--max-candidates "$(MAX_CANDIDATES)",) \
+		$(if $(TOKEN_BUDGET),--token-budget "$(TOKEN_BUDGET)",) $(if $(SEND),--send,)
+
+vocab-record:
+	@test -n "$(TRIAGE)" || (echo "Set TRIAGE=$(VOCAB_ROOT)/triage/<plan-id>" >&2; exit 2)
+	cd backend && $(UV) run python -m skillgap.market.vocabulary_triage record \
+		--discovery-root "$(abspath $(VOCAB_ROOT))/discovery" $(VOCAB_ONET) \
+		--triage-dir "$(abspath $(TRIAGE))" $(if $(WRITE),--write,)
+
+vocab-measure:
+	cd backend && $(UV) run python -m skillgap.market.vocabulary_expansion measure \
+		--silver-root "$(abspath data/processed/silver_labels)" \
+		$(foreach file,$(TAXONOMIES),--taxonomy "$(abspath $(file))")
 
 SILVER_CORPUS_DIR ?= data/processed/global_corpora/1609fe83ad48a23bd13938cc096b7af6b919b4ceef21873d0643fdfe14cd7a15
 SILVER_TEST_SAMPLE_DIR ?= data/processed/skill_test_samples/evaluations/5e1003fe71add33dafb0411172828e76fd9816dcbafdd71c372f854b8d66ecdd
@@ -399,6 +439,13 @@ global-report:
 	$(UV) run --project backend python -m skillgap.market.cli report \
 		$(if $(BATCH_ID),--batch-id "$(BATCH_ID)",) \
 		$(if $(ROLE),--role "$(ROLE)",) $(if $(COUNTRY),--country "$(COUNTRY)",)
+
+# Compare explanation writers on the most common skills: pass rate and latency per writer.
+explain-compare:
+	@test -n "$(BATCH_ID)" || (echo "Set BATCH_ID=<completed batch>" >&2; exit 2)
+	cd backend && $(UV) run python -m skillgap.market.narrative --batch-id "$(BATCH_ID)" \
+		$(foreach writer,$(or $(WRITERS),template),--writer $(writer)) \
+		--skills "$(or $(SKILLS),20)" --output "$(abspath data/processed/explanation_writer_comparisons)"
 
 global-warm-reports:
 	$(UV) run --project backend python -m skillgap.market.cli warm-reports \

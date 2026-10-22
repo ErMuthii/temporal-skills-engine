@@ -6,10 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from skillgap.api.auth import require_user
+from skillgap.api.auth import UserId, require_user
 from skillgap.api.dependencies import DatabaseSession
-from skillgap.database.models import MarketBatch, MarketCorpus, MarketPosting
+from skillgap.core.config import settings
+from skillgap.database.models import MarketBatch, MarketCorpus, MarketPosting, UserPreference
 from skillgap.market.explanations import ExplanationError, explain_skill
+from skillgap.market.narrative import explain_with_writer
+from skillgap.market.report import build_report
 from skillgap.market.statistics import skill_evidence, trend_report
 
 router = APIRouter(
@@ -168,12 +171,20 @@ async def explanation(
     period: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None,
     role: Role | None = None,
     country: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+    writer: Literal["configured", "template"] = "configured",
 ) -> dict[str, Any]:
-    """Template sentences whose every number was re-checked against the trend report."""
+    """Checked template sentences, reworded by the configured writer when the rewrite passes.
+
+    `writer=template` always returns the deterministic wording.
+    """
     try:
         report = await trend_report(session, batch_id, role=role, country=country)
         await session.commit()
-        return explain_skill(report, skill_id, period)
+        template = explain_skill(report, skill_id, period)
+        return await explain_with_writer(
+            session, report, template,
+            "template" if writer == "template" else settings.explanation_writer,
+        )
     except SQLAlchemyError as error:
         raise database_error() from error
     except ValueError as error:
@@ -182,3 +193,29 @@ async def explanation(
         # Fail closed: an explanation that disagrees with the data is never shown.
         raise HTTPException(500, "The explanation did not match the data and was withheld") \
             from error
+
+
+@router.get("/batches/{batch_id}/report")
+async def report(
+    batch_id: str,
+    session: DatabaseSession,
+    user_id: UserId,
+    period: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None,
+    role: Role | None = None,
+    country: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+    kind: Literal[
+        "all", "language", "framework", "tool", "skill", "concept", "methodology",
+        "certification",
+    ] = "all",
+) -> dict[str, Any]:
+    """A printable report for the signed-in student: their marked skills against one month."""
+    try:
+        preference = await session.get(UserPreference, user_id)
+        return await build_report(
+            session, batch_id, known_ids=preference.known_skill_ids if preference else [],
+            role=role, country=country, period=period, kind=kind,
+        )
+    except SQLAlchemyError as error:
+        raise database_error() from error
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
