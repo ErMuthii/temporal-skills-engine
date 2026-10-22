@@ -162,6 +162,16 @@ class MarketBatch(Base):
     __table_args__ = (CheckConstraint("status IN ('partial', 'completed')"),)
 
 
+class SkillVocabulary(Base):
+    """The exact vocabulary document an extraction batch hashed, keyed by its version."""
+
+    __tablename__ = "skill_vocabularies"
+    taxonomy_version: Mapped[str] = mapped_column(String(40), primary_key=True)
+    taxonomy_sha256: Mapped[str] = mapped_column(String(64))
+    document: Mapped[dict[str, Any]] = mapped_column(JSON)
+    registered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class MarketTrendCache(Base):
     """Immutable-filter report for a completed extraction batch."""
 

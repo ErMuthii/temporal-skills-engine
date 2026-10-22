@@ -25,6 +25,7 @@ from skillgap.extraction import engine as extraction_engine
 from skillgap.extraction.engine import Method, ModelUnavailable, extract, model_snapshot
 from skillgap.ingestion.manifest import sha256_file
 from skillgap.market.corpus import digest_json, iter_corpus_records, validate_corpus
+from skillgap.market.vocabulary_store import register_vocabulary
 
 
 async def seed_taxonomy(session: AsyncSession) -> None:
@@ -42,6 +43,7 @@ async def seed_taxonomy(session: AsyncSession) -> None:
             session.add(Skill(taxonomy_version=TAXONOMY_VERSION, skill_id=term.id, **values))
         elif any(getattr(current, key) != value for key, value in values.items()):
             raise ValueError("Taxonomy changed without a new version")
+    await register_vocabulary(session, VOCABULARY)
 
 
 async def import_corpus(session: AsyncSession, path: Path) -> dict[str, Any]:

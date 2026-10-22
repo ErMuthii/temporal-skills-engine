@@ -181,6 +181,24 @@ function mockApi(
         };
       if (url.includes("/skills/react/evidence?"))
         return { ok: true, json: async () => ({ items: [] }) };
+      if (url.endsWith("/market/batches/batch-1/cv-skills"))
+        return {
+          ok: true,
+          json: async () => ({
+            batch_id: "batch-1",
+            taxonomy_version: "local-skills/v5-test",
+            sections_found: ["skills"],
+            method: "Exact names and listed aliases",
+            detections: [
+              { skill_id: "python", name: "Python", kind: "language", sections: ["skills"],
+                mention_count: 1, already_known: true, suggested: true,
+                mentions: [{ surface: "Python", section: "skills", excerpt: "Python and React" }] },
+              { skill_id: "react", name: "React", kind: "framework", sections: ["skills"],
+                mention_count: 1, already_known: false, suggested: true,
+                mentions: [{ surface: "React", section: "skills", excerpt: "Python and React" }] },
+            ],
+          }),
+        };
       throw new Error("Unexpected request: " + url);
     },
   );
@@ -312,6 +330,27 @@ test("the landing page leads with what changed and saves the focus as it is chos
     "href",
     "/my-skills",
   );
+});
+
+test("skills confirmed from a CV on the first page join the ones already marked", async () => {
+  const fetcher = mockApi({ role_family: null, known_skill_ids: ["python"] });
+  const view = renderPages();
+  const panel = await screen.findByRole("region", { name: "Find the skills your CV already names" });
+  const input = view.container.querySelector<HTMLInputElement>("#career-cv-file")!;
+  fireEvent.change(input, {
+    target: { files: [new File(["Skills: Python and React"], "cv.txt", { type: "text/plain" })] },
+  });
+  fireEvent.click(await within(panel).findByRole("button", { name: "Add 1 skill to my profile" }));
+  const put = await waitFor(() => {
+    const call = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(call).toBeDefined();
+    return call;
+  });
+  expect(JSON.parse(String(put?.[1]?.body))).toEqual({
+    role_family: null,
+    known_skill_ids: ["python", "react"],
+  });
+  expect(await within(panel).findByRole("status")).toHaveTextContent("Added 1 skill");
 });
 
 test("resetting asks first and only clears after confirmation", async () => {

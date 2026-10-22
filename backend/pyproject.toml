@@ -12,6 +12,8 @@ dependencies = [
     "psycopg[binary]>=3.2,<4",
     "pycountry==26.2.16",
     "pydantic-settings>=2.10,<3",
+    "pypdf>=6.21.1",
+    "python-docx>=1.2.0",
     "python-multipart>=0.0.20,<1",
     "sqlalchemy[asyncio]>=2.0,<3",
     "uvicorn[standard]>=0.35,<1",
@@ -33,6 +35,7 @@ extractor-training = [
     "gliner==0.2.24",
     "transformers>=4.51,<5",
 ]
+# CV upload needs these in the base install; the extra stays for existing commands.
 curriculum = [
     "pypdf>=6.21.1",
     "python-docx>=1.2.0",

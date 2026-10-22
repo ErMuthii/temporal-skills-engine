@@ -57,6 +57,7 @@ help:
 	@echo "  make global-extract  Resume batch extraction (METHOD=dictionary; optional LIMIT)"
 	@echo "  make global-report   Export trends (optional ROLE/COUNTRY/BATCH_ID)"
 	@echo "  make global-warm-reports Cache completed all-pathway and per-pathway trends"
+	@echo "  make vocab-register     Store a batch vocabulary snapshot for CV matching (TAXONOMY=...)"
 	@echo "  make openjob-plan    Prepare a pinned, bounded multi-period coverage audit"
 	@echo "  make openjob-fetch   Fetch checksum-verified files (PLAN required)"
 	@echo "  make openjob-audit   Measure paired text/date/lifecycle coverage (PLAN required)"
@@ -409,7 +410,7 @@ baseline-evaluate:
 	HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false $(UV) run --project backend --extra suggestions \
 		python -m skillgap.extraction.cli evaluate
 
-.PHONY: global-fetch global-audit global-freeze global-import global-import-sidecar global-extract global-report global-warm-reports
+.PHONY: global-fetch global-audit global-freeze global-import global-import-sidecar global-extract global-report global-warm-reports vocab-register
 global-fetch:
 	$(UV) run --project backend python -m skillgap.market.cli fetch
 
@@ -446,6 +447,12 @@ explain-compare:
 	cd backend && $(UV) run python -m skillgap.market.narrative --batch-id "$(BATCH_ID)" \
 		$(foreach writer,$(or $(WRITERS),template),--writer $(writer)) \
 		--skills "$(or $(SKILLS),20)" --output "$(abspath data/processed/explanation_writer_comparisons)"
+
+# Store a batch's exact vocabulary so CVs are matched with the same terms and case rules.
+vocab-register:
+	@test -n "$(TAXONOMY)" || (echo "Set TAXONOMY=/path/to/vocabulary_versions/<id>/taxonomy.json" >&2; exit 2)
+	$(UV) run --project backend python -m skillgap.market.cli register-vocabulary \
+		--taxonomy "$(abspath $(TAXONOMY))"
 
 global-warm-reports:
 	$(UV) run --project backend python -m skillgap.market.cli warm-reports \

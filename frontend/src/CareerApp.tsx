@@ -57,6 +57,7 @@ import {
   formatShare,
   formatShortMonth,
 } from "./careerFormat";
+import CvImport from "./CvImport";
 import SkillKindSwitcher from "./SkillKindSwitcher";
 import SkillRanking, { type RankedSkill } from "./SkillRanking";
 import SkillUniverse, {
@@ -516,6 +517,9 @@ export function CareerLayout() {
 // Source excerpts shown before "Show more"; the rest stay one click away.
 const EVIDENCE_PREVIEW = 3;
 
+// The account API accepts at most this many known skills.
+const MAX_KNOWN_SKILLS = 100;
+
 export function CareerDashboard({ page = "explore" }: { page?: CareerPage }) {
   const apiFetch = useApiFetch();
   const [preferences, setPreferences] = useState<Preferences | null>(null);
@@ -594,6 +598,18 @@ export function CareerDashboard({ page = "explore" }: { page?: CareerPage }) {
         save({ role_family: role, known_skill_ids: knownIds })
       }
       onResetSession={() => save({ role_family: null, known_skill_ids: [] })}
+      onAddSkills={async (skillIds) => {
+        // Confirmed CV skills join the ones marked by hand; nothing is removed.
+        const known = [...new Set([...preferences.known_skill_ids, ...skillIds])];
+        if (known.length > MAX_KNOWN_SKILLS) {
+          setProfileError(
+            `Your profile holds up to ${MAX_KNOWN_SKILLS} skills. Untick some, or remove ` +
+              "skills on My skills first.",
+          );
+          return false;
+        }
+        return save({ ...preferences, known_skill_ids: known });
+      }}
       onToggleSkill={(skillId) => {
         const known = new Set(preferences.known_skill_ids);
         if (known.has(skillId)) known.delete(skillId);
@@ -889,6 +905,7 @@ function MarketExplorer({
   profileError,
   onSaveSession,
   onResetSession,
+  onAddSkills,
   onToggleSkill,
   apiFetch,
 }: {
@@ -901,6 +918,7 @@ function MarketExplorer({
     knownIds: string[],
   ) => Promise<boolean>;
   onResetSession: () => Promise<boolean>;
+  onAddSkills: (skillIds: string[]) => Promise<boolean>;
   onToggleSkill: (skillId: string) => void;
   apiFetch: ApiFetch;
 }) {
@@ -1707,6 +1725,14 @@ function MarketExplorer({
               </p>
             )}
           </section>
+          {batch && (
+            <CvImport
+              apiFetch={apiFetch}
+              batchId={batch.batch_id}
+              saving={saving}
+              onAddSkills={onAddSkills}
+            />
+          )}
           {kindSwitcher}
           {batchLoading || reportLoading ? (
             <LoadingPage label="Loading what is changing" />

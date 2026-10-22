@@ -24,6 +24,7 @@ from skillgap.annotation.suggestions import alias_matches
 from skillgap.annotation.taxonomy import TechnologyTerm, TechnologyVocabulary
 from skillgap.core.config import settings
 from skillgap.market.corpus import digest_json
+from skillgap.preprocessing.documents import UnreadableDocument, document_text
 
 VERSION = "curriculum-gap/v1"
 PINNED_TAXONOMY_ID = "6a1c8b7ee55ff4b4d1dba3c42c00b40c12a1ebfff468d6ea2141a89fa92ba870"
@@ -63,21 +64,11 @@ def read_outline(path: Path) -> str:
     suffix = path.suffix.lower()
     if suffix in (".txt", ".md"):
         return path.read_text(encoding="utf-8", errors="replace")
-    if suffix == ".docx":
-        document = importlib.import_module("docx").Document(str(path))
-        parts = [paragraph.text for paragraph in document.paragraphs]
-        for table in document.tables:
-            parts += [cell.text for row in table.rows for cell in row.cells]
-        return "\n".join(parts)
-    if suffix == ".pdf":
-        reader = importlib.import_module("pypdf").PdfReader(str(path))
-        text = "\n".join((page.extract_text() or "") for page in reader.pages)
-        if len(text.strip()) < 50:
-            raise ValueError(
-                f"{path.name} has no selectable text (a scanned PDF?). Export it as text or "
-                "Word, or run it through OCR first."
-            )
-        return text
+    if suffix in (".docx", ".pdf"):
+        try:
+            return document_text(path.read_bytes())
+        except UnreadableDocument as error:
+            raise ValueError(f"{path.name}: {error}") from error
     raise ValueError(f"Unsupported file type: {path.name}")
 
 

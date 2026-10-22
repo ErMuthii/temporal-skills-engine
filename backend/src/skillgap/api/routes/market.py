@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -14,6 +14,9 @@ from skillgap.market.explanations import ExplanationError, explain_skill
 from skillgap.market.narrative import explain_with_writer
 from skillgap.market.report import build_report
 from skillgap.market.statistics import skill_evidence, trend_report
+from skillgap.market.vocabulary_store import VocabularyUnavailable
+from skillgap.preprocessing.documents import UnreadableDocument
+from skillgap.services.cv_skills import MAX_CV_BYTES, propose_cv_skills
 
 router = APIRouter(
     prefix="/market", tags=["market analytics"], dependencies=[Depends(require_user)]
@@ -193,6 +196,35 @@ async def explanation(
         # Fail closed: an explanation that disagrees with the data is never shown.
         raise HTTPException(500, "The explanation did not match the data and was withheld") \
             from error
+
+
+@router.post("/batches/{batch_id}/cv-skills")
+async def cv_skills(
+    batch_id: str, request: Request, response: Response, session: DatabaseSession,
+    user_id: UserId,
+) -> dict[str, Any]:
+    """Skills named in an uploaded CV, for the student to confirm. Nothing is stored.
+
+    The body is the raw file (PDF, Word .docx or UTF-8 text), read into memory with a size
+    cap. Multipart parsing is avoided because it spools large uploads to temporary files.
+    """
+    response.headers["Cache-Control"] = "private, no-store"
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > MAX_CV_BYTES:
+            raise HTTPException(413, "CVs are limited to 5 MB")
+    try:
+        return await propose_cv_skills(session, batch_id, user_id, bytes(data))
+    except SQLAlchemyError as error:
+        raise database_error() from error
+    except VocabularyUnavailable as error:
+        raise HTTPException(409, str(error)) from error
+    except UnreadableDocument as error:
+        raise HTTPException(415, str(error)) from error
+    except ValueError as error:
+        status = 404 if str(error) == "Extraction batch not found" else 422
+        raise HTTPException(status, str(error)) from error
 
 
 @router.get("/batches/{batch_id}/report")

@@ -31,6 +31,7 @@ def main() -> None:
             "extract",
             "report",
             "warm-reports",
+            "register-vocabulary",
             "openjob-plan",
             "openjob-fetch",
             "openjob-audit",
@@ -52,6 +53,7 @@ def main() -> None:
     parser.add_argument("--role")
     parser.add_argument("--country")
     parser.add_argument("--plan", type=Path)
+    parser.add_argument("--taxonomy", type=Path)
     parser.add_argument("--audit-date", type=date.fromisoformat, action="append")
     parser.add_argument("--max-download-bytes", type=int, default=1_200_000_000)
     parser.add_argument("--max-file-bytes", type=int, default=250_000_000)
@@ -185,6 +187,34 @@ def selected_corpus(root: Path) -> tuple[str, Path]:
     return corpus_id, pointer.parent / corpus_id
 
 
+async def register_vocabulary_file(session: Any, path: Path | None) -> dict[str, Any]:
+    """Store a taxonomy snapshot, refusing one that differs from what its batches hashed."""
+    from sqlalchemy import select
+
+    from skillgap.database.models import MarketBatch
+    from skillgap.market.vocabulary_store import (
+        read_vocabulary_file,
+        register_vocabulary,
+        vocabulary_digest,
+    )
+
+    if path is None:
+        raise ValueError("Supply --taxonomy with the snapshot's taxonomy.json")
+    vocabulary = read_vocabulary_file(path)
+    digest = vocabulary_digest(vocabulary)
+    batches = [
+        batch for batch in await session.scalars(select(MarketBatch))
+        if batch.config.get("taxonomy_version") == vocabulary.version
+    ]
+    if any(batch.config.get("taxonomy_sha256") != digest for batch in batches):
+        raise ValueError(
+            f"{path} is not the {vocabulary.version} vocabulary its batches were extracted with"
+        )
+    result = await register_vocabulary(session, vocabulary)
+    await session.commit()
+    return {**result, "matching_batches": [batch.batch_id for batch in batches]}
+
+
 async def database_command(args: argparse.Namespace) -> dict[str, Any]:
     from skillgap.database.session import SessionFactory, engine
     from skillgap.market.service import batch_extract, import_corpus
@@ -199,6 +229,8 @@ async def database_command(args: argparse.Namespace) -> dict[str, Any]:
             if args.command == "import-sidecar":
                 path = args.corpus or selected_corpus(args.data_root)[1]
                 return await import_cloud_sidecar(session, path)
+            if args.command == "register-vocabulary":
+                return await register_vocabulary_file(session, args.taxonomy)
             if args.command == "extract":
                 corpus_id = args.corpus_id or selected_corpus(args.data_root)[0]
                 result = await batch_extract(
