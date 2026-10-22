@@ -56,7 +56,7 @@ help:
 	@echo "  make global-import-sidecar Import a complete cloud dictionary sidecar"
 	@echo "  make global-extract  Resume batch extraction (METHOD=dictionary; optional LIMIT)"
 	@echo "  make global-report   Export trends (optional ROLE/COUNTRY/BATCH_ID)"
-	@echo "  make global-warm-reports Cache completed all-pathway and per-pathway trends"
+	@echo "  make global-warm-reports Cache trends and posting skill sets for a completed batch"
 	@echo "  make vocab-register     Store a batch vocabulary snapshot for CV matching (TAXONOMY=...)"
 	@echo "  make openjob-plan    Prepare a pinned, bounded multi-period coverage audit"
 	@echo "  make openjob-fetch   Fetch checksum-verified files (PLAN required)"

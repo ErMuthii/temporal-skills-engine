@@ -219,6 +219,7 @@ async def database_command(args: argparse.Namespace) -> dict[str, Any]:
     from skillgap.database.session import SessionFactory, engine
     from skillgap.market.service import batch_extract, import_corpus
     from skillgap.market.sidecar import import_cloud_sidecar
+    from skillgap.market.skill_sets import ensure_skill_sets
     from skillgap.market.statistics import trend_report, warm_pathway_reports
 
     try:
@@ -250,7 +251,9 @@ async def database_command(args: argparse.Namespace) -> dict[str, Any]:
                 roles = await warm_pathway_reports(session, args.batch_id)
                 await trend_report(session, args.batch_id)
                 await session.commit()
-                return {"batch_id": args.batch_id, "cached_pathways": roles, "all_skills": True}
+                skill_sets = await ensure_skill_sets(session, args.batch_id)
+                return {"batch_id": args.batch_id, "cached_pathways": roles, "all_skills": True,
+                        "posting_skill_sets": skill_sets}
             report = await trend_report(
                 session, args.batch_id, role=args.role, country=args.country
             )

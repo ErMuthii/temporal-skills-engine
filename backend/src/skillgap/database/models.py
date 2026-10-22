@@ -18,6 +18,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from skillgap.database.base import Base
@@ -170,6 +171,34 @@ class SkillVocabulary(Base):
     taxonomy_sha256: Mapped[str] = mapped_column(String(64))
     document: Mapped[dict[str, Any]] = mapped_column(JSON)
     registered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MarketPostingSkillSet(Base):
+    """A processed posting's distinct skill IDs in one completed batch (derived, rebuildable)."""
+
+    __tablename__ = "market_posting_skill_sets"
+    batch_id: Mapped[str] = mapped_column(
+        ForeignKey("market_extraction_batches.batch_id"), primary_key=True
+    )
+    posting_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    role_family: Mapped[str] = mapped_column(String(100))
+    country: Mapped[str | None] = mapped_column(String(100))
+    period: Mapped[date] = mapped_column(Date)
+    skill_ids: Mapped[list[str]] = mapped_column(ARRAY(String(100)))
+    __table_args__ = (
+        Index("ix_market_posting_skill_sets_batch_role", "batch_id", "role_family", "country"),
+    )
+
+
+class MarketSkillSetBuild(Base):
+    """Marks a batch whose skill sets are complete; written with them in one transaction."""
+
+    __tablename__ = "market_skill_set_builds"
+    batch_id: Mapped[str] = mapped_column(
+        ForeignKey("market_extraction_batches.batch_id"), primary_key=True
+    )
+    posting_count: Mapped[int] = mapped_column(Integer)
+    built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class MarketTrendCache(Base):

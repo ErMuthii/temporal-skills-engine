@@ -1,3 +1,4 @@
+import CareerGap from "./CareerGap";
 import CareerReport from "./CareerReport";
 import {
   createBrowserRouter,
@@ -122,6 +123,7 @@ const applicationRoutes = [
           { path: "landscape", element: <CareerDashboard page="landscape" /> },
           { path: "trends", element: <CareerDashboard page="trends" /> },
           { path: "my-skills", element: <CareerDashboard page="my-skills" /> },
+          { path: "gap", element: <CareerGap /> },
           { path: "report", element: <CareerReport /> },
           {
             path: "curriculum",

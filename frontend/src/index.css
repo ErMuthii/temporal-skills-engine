@@ -11,4 +11,5 @@
 @import "./styles/career.css";
 @import "./styles/report.css";
 @import "./styles/cv.css";
+@import "./styles/gap.css";
 @custom-variant dark (&:is(.dark *));

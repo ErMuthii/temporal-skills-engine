@@ -1,0 +1,222 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, expect, test, vi } from "vitest";
+import CareerGap, { type SkillsGap } from "../CareerGap";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const skill = (id: string, name: string, share: number, known: boolean) => ({
+  skill_id: id,
+  name,
+  kind: "tool" as const,
+  postings: share * 10,
+  share_pct: share,
+  known,
+  latest_change: id === "sql" ? { period: "2026-09", points: 1.5 } : null,
+});
+
+const gap: SkillsGap = {
+  gap_id: "g1",
+  filters: {
+    role: "data_ai",
+    role_label: "data and AI",
+    country: null,
+    kind: "all",
+  },
+  profile: {
+    state: "complete",
+    window: {
+      periods: ["2026-06", "2026-09"],
+      start: "2026-06",
+      end: "2026-09",
+    },
+    incomplete_periods: [],
+    total_postings: 1000,
+    without_tracked_skills_pct: 5,
+    minimum_sample: 30,
+    percentage_definition:
+      "100 × distinct postings naming the skill / all postings",
+  },
+  coverage: { covered: 1, top_n: 3, pct: 33.33, share_weighted_pct: 47.5 },
+  top_skills: [
+    skill("python", "Python", 65, true),
+    skill("sql", "SQL", 40, false),
+    skill("docker", "Docker", 32, false),
+  ],
+  gaps: [skill("sql", "SQL", 40, false), skill("docker", "Docker", 32, false)],
+  other_known: [
+    { ...skill("rust", "Rust", 0, true), share_pct: null, postings: 0 },
+  ],
+  posting_match: {
+    postings_with_tracked_skills: 900,
+    thresholds: [
+      { at_least_pct: 50, postings: 90, share_pct: 10 },
+      { at_least_pct: 70, postings: 18, share_pct: 2 },
+      { at_least_pct: 90, postings: 9, share_pct: 1 },
+    ],
+    examples: [
+      {
+        posting_key: "p1",
+        title: "Data Analyst",
+        company: "Example Ltd",
+        source_url: "https://jobs.example.org/1",
+        posted_at: "2026-09-02T00:00:00Z",
+        country: "Kenya",
+        named_skills: 4,
+        covered_pct: 75,
+        covered: ["Python", "SQL", "Git"],
+        missing: ["Tableau"],
+      },
+    ],
+    definition: "Share of each posting's named skills you marked.",
+    example_rule:
+      "Examples name at least 3 tracked skills. They are dated and may be closed.",
+  },
+  provenance: {
+    batch_id: "b1",
+    source_url: "https://example.org/dataset",
+    source_version: "v1",
+    taxonomy_version: "local-skills/v5",
+    extraction_method: "dictionary",
+  },
+  caveats: ["A mention is not a requirement."],
+  limitations: ["Sampled source."],
+};
+
+function mockApi(roleFamily: string | null, body: SkillsGap = gap) {
+  let preferences = {
+    role_family: roleFamily,
+    known_skill_ids: ["python", "rust"],
+  };
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/account/preferences")) {
+      if (init?.method === "PUT") preferences = JSON.parse(String(init.body));
+      return { ok: true, json: async () => preferences };
+    }
+    if (url.endsWith("/market/batches"))
+      return {
+        ok: true,
+        json: async () => ({
+          items: [{ batch_id: "b1", status: "completed" }],
+        }),
+      };
+    if (url.includes("/market/batches/b1/gap?"))
+      return { ok: true, json: async () => body };
+    throw new Error("Unexpected request: " + url);
+  });
+  vi.stubGlobal("fetch", fetcher);
+  return fetcher;
+}
+
+function renderGap(entry = "/gap") {
+  render(
+    <MemoryRouter initialEntries={[entry]}>
+      <Routes>
+        <Route path="/gap" element={<CareerGap />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+test("without a focus the student picks a target, which is saved and compared", async () => {
+  const fetcher = mockApi(null);
+  renderGap();
+  const picker = await screen.findByRole("group", {
+    name: "Which pathway are you aiming for?",
+  });
+  fireEvent.click(within(picker).getByRole("button", { name: "Data & AI" }));
+  await waitFor(() => {
+    const put = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({
+      role_family: "data_ai",
+      known_skill_ids: ["python", "rust"],
+    });
+  });
+  expect(
+    await screen.findByRole("heading", { name: "My gap: Data & AI" }),
+  ).toBeInTheDocument();
+  const gapUrl = String(
+    fetcher.mock.calls.find(([url]) => String(url).includes("/gap?"))?.[0],
+  );
+  expect(gapUrl).toContain("role=data_ai");
+  expect(gapUrl).toContain("kind=all");
+});
+
+test("coverage, ranked gaps, posting bands and dated examples come with their counts", async () => {
+  mockApi("data_ai");
+  renderGap();
+  expect(
+    await screen.findByRole("heading", { name: "My gap: Data & AI" }),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/Jun–Sep 2026 combined/)).toBeInTheDocument();
+  const coverage = screen.getByRole("region", { name: "Coverage" });
+  expect(coverage).toHaveTextContent(
+    "1 of 3 of the skills these postings name most often",
+  );
+  expect(coverage).toHaveTextContent("47.5% coverage, from 1,000 postings");
+  expect(coverage).toHaveTextContent("On your list: Python.");
+
+  const missing = screen.getByRole("region", { name: "Not yet on your list" });
+  const rows = within(missing).getAllByRole("listitem");
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toHaveTextContent("SQL");
+  expect(rows[0]).toHaveTextContent("In 40% of postings (400 of 1,000)");
+  expect(rows[0]).toHaveTextContent("up 1.5 points in Sep");
+  expect(
+    within(rows[0]).getByRole("link", { name: "Example postings" }),
+  ).toHaveAttribute("href", "/trends?skill=sql&role=data_ai");
+
+  const postings = screen.getByRole("region", {
+    name: "Postings you already mostly match",
+  });
+  expect(postings).toHaveTextContent(
+    "Of 900 postings that name at least one tracked skill",
+  );
+  expect(
+    within(postings).getByText("At least 70% covered").nextSibling,
+  ).toHaveTextContent("2% (18 postings)");
+  expect(postings).toHaveTextContent("Posted 2 Sept 2026; may be closed");
+  expect(postings).toHaveTextContent("Missing: Tableau");
+  expect(
+    within(postings).getByRole("link", { name: /Read the posting/ }),
+  ).toHaveAttribute("target", "_blank");
+  expect(
+    screen.getByRole("region", { name: "Your other skills" }),
+  ).toHaveTextContent("Rust not named in these postings");
+});
+
+test("a small location sample is withheld with a way back to all locations", async () => {
+  mockApi("data_ai", {
+    ...gap,
+    filters: { ...gap.filters, country: "Kenya" },
+    profile: {
+      ...gap.profile,
+      state: "insufficient_sample",
+      total_postings: 18,
+    },
+    coverage: null,
+    top_skills: [],
+    gaps: [],
+    posting_match: null,
+  });
+  renderGap("/gap?country=Kenya");
+  expect(
+    await screen.findByText("Too few postings to compare"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/number 18 across Jun–Sep 2026; at least 30 are needed/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Use all locations" }),
+  ).toBeInTheDocument();
+});

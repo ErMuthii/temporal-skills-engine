@@ -1,0 +1,158 @@
+/* "My gap": the student's skills against a pathway, pooled over the whole window. */
+.career-mygap {
+  display: grid;
+  gap: 1.25rem;
+}
+.career-mygap-coverage-card,
+.career-mygap-list-card,
+.career-mygap-postings {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+  padding: 1.25rem 1.4rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--card);
+  animation: career-fade-in var(--duration-base) var(--ease-out);
+}
+.career-mygap h2 {
+  margin: 0;
+  font-size: var(--type-heading);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.career-mygap h3 {
+  margin: 0.5rem 0 0;
+  font-size: var(--type-subheading);
+  font-weight: 600;
+}
+.career-mygap-coverage-card p,
+.career-mygap-list-card > p,
+.career-mygap-postings > p {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--type-body-lg);
+}
+.career-mygap .career-mygap-metric {
+  color: var(--foreground);
+}
+.career-mygap-metric strong {
+  font-family: var(--font-data);
+  font-size: var(--type-metric);
+  font-weight: 600;
+}
+.career-mygap-meter {
+  height: 10px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--data-low);
+}
+.career-mygap-meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width var(--duration-slow) var(--ease-out);
+}
+.career-mygap .career-mygap-have,
+.career-mygap .career-mygap-note {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--type-small);
+}
+.career-mygap-rows,
+.career-mygap-examples,
+.career-mygap-other {
+  display: grid;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.career-mygap-rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  gap: 0.35rem 1rem;
+  align-items: center;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--rule);
+}
+.career-mygap-rows li > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  align-items: center;
+}
+.career-mygap-share,
+.career-mygap-change {
+  color: var(--ink-secondary);
+  font-size: var(--type-small);
+}
+.career-mygap-share {
+  font-family: var(--font-data);
+}
+.career-mygap-rows a,
+.career-mygap-examples a {
+  color: var(--primary-ink);
+  font-size: var(--type-small);
+}
+.career-mygap-examples a svg {
+  display: inline;
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+}
+.career-mygap-bands {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0.25rem 0 0;
+}
+.career-mygap-bands div {
+  padding: 0.75rem;
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+}
+.career-mygap-bands dt {
+  color: var(--ink-secondary);
+  font-size: var(--type-small);
+}
+.career-mygap-bands dd {
+  margin: 0.2rem 0 0;
+  font-family: var(--font-data);
+  font-size: var(--type-heading);
+  font-weight: 600;
+}
+.career-mygap-bands dd span {
+  color: var(--muted-foreground);
+  font-family: var(--font-ui);
+  font-size: var(--type-small);
+  font-weight: 400;
+}
+.career-mygap-examples li {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+  font-size: var(--type-body);
+}
+.career-mygap-meta {
+  color: var(--muted-foreground);
+  font-size: var(--type-small);
+}
+.career-mygap-other li {
+  padding: 0.4rem 0;
+  border-top: 1px solid var(--rule);
+}
+.career-mygap-other span {
+  color: var(--ink-secondary);
+  font-size: var(--type-small);
+}
+@media (max-width: 760px) {
+  .career-mygap-rows li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .career-mygap-bands {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

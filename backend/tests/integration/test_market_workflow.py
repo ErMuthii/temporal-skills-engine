@@ -25,8 +25,11 @@ from skillgap.database.models import (
 from skillgap.database.session import get_session
 from skillgap.market.corpus import PostingRecord, digest_json
 from skillgap.market.eval_export import export_predictions
+from skillgap.market.gap import posting_match
 from skillgap.market.service import batch_extract, import_corpus
+from skillgap.market.skill_sets import ensure_skill_sets
 from skillgap.market.statistics import skill_evidence, trend_report, warm_pathway_reports
+from skillgap.market.vocabulary_store import batch_vocabulary
 
 
 @pytest_asyncio.fixture
@@ -146,6 +149,26 @@ async def test_import_resume_unique_statistics_evidence_and_filters(market_facto
         assert await warm_pathway_reports(
             session, completed["batch_id"], minimum_sample=2
         ) == ["software_engineering"]
+        # Extraction stores its exact vocabulary, so CVs are matched the same way.
+        vocabulary = await batch_vocabulary(session, completed["batch_id"])
+        assert vocabulary.version == report["extraction_config"]["taxonomy_version"]
+        # Skill sets cover every processed posting, including the one with no tracked skill.
+        assert await ensure_skill_sets(session, completed["batch_id"]) == 4
+        assert await ensure_skill_sets(session, completed["batch_id"]) == 4
+        python_id = next(row["skill_id"] for row in report["skills"] if row["name"] == "Python")
+        match = await posting_match(
+            session, completed["batch_id"], corpus_id, "software_engineering", None,
+            [python_id], {python_id: "Python"},
+        )
+        assert match["postings_with_tracked_skills"] == 3
+        assert [row["postings"] for row in match["thresholds"]] == [3, 3, 3]
+        assert match["examples"] == []  # each posting names fewer than three skills
+        scoped = await posting_match(
+            session, completed["batch_id"], corpus_id, "software_engineering", "Unknown",
+            [], {},
+        )
+        assert scoped["postings_with_tracked_skills"] == 2
+        assert [row["postings"] for row in scoped["thresholds"]] == [0, 0, 0]
         pathway_report = await trend_report(
             session, completed["batch_id"], role="software_engineering", minimum_sample=2
         )

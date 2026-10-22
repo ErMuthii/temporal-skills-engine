@@ -123,7 +123,7 @@ export const pathways = [
     detail: "Create applications for mobile devices.",
   },
 ] as const;
-type RoleFamily = (typeof pathways)[number]["id"];
+export type RoleFamily = (typeof pathways)[number]["id"];
 const pathwayIcons = {
   software_engineering: Code2,
   data_ai: BrainCircuit,
@@ -494,6 +494,7 @@ export function CareerLayout() {
           <NavLink to="/landscape">Skill landscape</NavLink>
           <NavLink to="/trends">Trends &amp; evidence</NavLink>
           <NavLink to="/my-skills">My skills</NavLink>
+          <NavLink to="/gap">My gap</NavLink>
           <NavLink to="/report">Report</NavLink>
           {isAdmin && (
             <NavLink to="/curriculum" className="career-nav-admin">

@@ -11,6 +11,7 @@ from skillgap.api.dependencies import DatabaseSession
 from skillgap.core.config import settings
 from skillgap.database.models import MarketBatch, MarketCorpus, MarketPosting, UserPreference
 from skillgap.market.explanations import ExplanationError, explain_skill
+from skillgap.market.gap import build_gap
 from skillgap.market.narrative import explain_with_writer
 from skillgap.market.report import build_report
 from skillgap.market.statistics import skill_evidence, trend_report
@@ -196,6 +197,31 @@ async def explanation(
         # Fail closed: an explanation that disagrees with the data is never shown.
         raise HTTPException(500, "The explanation did not match the data and was withheld") \
             from error
+
+
+@router.get("/batches/{batch_id}/gap")
+async def gap(
+    batch_id: str,
+    session: DatabaseSession,
+    user_id: UserId,
+    role: Role,
+    country: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+    kind: Literal[
+        "all", "language", "framework", "tool", "skill", "concept", "methodology",
+        "certification",
+    ] = "all",
+) -> dict[str, Any]:
+    """The signed-in student's marked skills against their target pathway, pooled over time."""
+    try:
+        preference = await session.get(UserPreference, user_id)
+        return await build_gap(
+            session, batch_id, role=role, country=country, kind=kind,
+            known_ids=preference.known_skill_ids if preference else [],
+        )
+    except SQLAlchemyError as error:
+        raise database_error() from error
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
 
 
 @router.post("/batches/{batch_id}/cv-skills")
