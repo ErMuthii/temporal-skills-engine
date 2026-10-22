@@ -70,6 +70,21 @@ export type SkillsGap = {
   top_skills: GapSkill[];
   gaps: GapSkill[];
   other_known: GapSkill[];
+  alongside: {
+    items: Array<{
+      skill_id: string;
+      name: string;
+      kind: SkillKind | null;
+      with_skill: string;
+      both_postings: number;
+      with_postings: number;
+      conditional_pct: number;
+      share_pct: number;
+      lift: number;
+    }>;
+    scope: string;
+    method: string;
+  } | null;
   posting_match: {
     postings_with_tracked_skills: number;
     thresholds: Array<{
@@ -468,6 +483,38 @@ export default function CareerGap() {
               <p>You have every one of them.</p>
             )}
           </section>
+
+          {gap.alongside && gap.alongside.items.length > 0 && (
+            <section
+              className="career-mygap-list-card"
+              aria-labelledby="career-mygap-alongside"
+            >
+              <h2 id="career-mygap-alongside">
+                Often named alongside your skills
+              </h2>
+              <p>
+                Skills that postings naming one of yours also tend to name, more
+                often than they appear overall.
+              </p>
+              <ol className="career-mygap-alongside">
+                {gap.alongside.items.map((item) => (
+                  <li key={item.skill_id}>
+                    <strong>{item.name}</strong>
+                    <span>
+                      In {formatShare(item.conditional_pct)} of postings that
+                      name {item.with_skill} (
+                      {item.both_postings.toLocaleString()} of{" "}
+                      {item.with_postings.toLocaleString()}), against{" "}
+                      {formatShare(item.share_pct)} overall.
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              <p className="career-mygap-note">
+                {gap.alongside.method} Counted across {gap.alongside.scope}.
+              </p>
+            </section>
+          )}
 
           {gap.posting_match && (
             <section

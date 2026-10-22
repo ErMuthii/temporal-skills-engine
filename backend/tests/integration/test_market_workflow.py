@@ -23,6 +23,7 @@ from skillgap.database.models import (
     MarketSkillEvidence,
 )
 from skillgap.database.session import get_session
+from skillgap.market.cooccurrence import ensure_pairs, load_pairs
 from skillgap.market.corpus import PostingRecord, digest_json
 from skillgap.market.eval_export import export_predictions
 from skillgap.market.gap import posting_match
@@ -155,6 +156,9 @@ async def test_import_resume_unique_statistics_evidence_and_filters(market_facto
         # Skill sets cover every processed posting, including the one with no tracked skill.
         assert await ensure_skill_sets(session, completed["batch_id"]) == 4
         assert await ensure_skill_sets(session, completed["batch_id"]) == 4
+        # Each synthetic posting names one tracked skill, so there are no pairs to count.
+        assert await ensure_pairs(session, completed["batch_id"]) == 0
+        assert await load_pairs(session, completed["batch_id"], "software_engineering") == {}
         python_id = next(row["skill_id"] for row in report["skills"] if row["name"] == "Python")
         match = await posting_match(
             session, completed["batch_id"], corpus_id, "software_engineering", None,

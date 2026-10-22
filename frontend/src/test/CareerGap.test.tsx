@@ -57,6 +57,23 @@ const gap: SkillsGap = {
   other_known: [
     { ...skill("rust", "Rust", 0, true), share_pct: null, postings: 0 },
   ],
+  alongside: {
+    items: [
+      {
+        skill_id: "kubernetes",
+        name: "Kubernetes",
+        kind: "tool",
+        with_skill: "Docker",
+        both_postings: 120,
+        with_postings: 200,
+        conditional_pct: 60,
+        share_pct: 15,
+        lift: 4,
+      },
+    ],
+    scope: "data and AI postings in every location, 2026-06 to 2026-09",
+    method: "Chosen over popularity by a held-out hit@5 check.",
+  },
   posting_match: {
     postings_with_tracked_skills: 900,
     thresholds: [

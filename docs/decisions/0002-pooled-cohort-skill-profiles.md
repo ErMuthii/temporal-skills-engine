@@ -272,8 +272,53 @@ role mapping and nearest role (D); then F.
 - `pypdf` and `python-docx` move from the optional `curriculum` extra to the base dependencies,
   because the Docker image installs no extras.
 
+- CV upload sits on the Explore page. Detected skills start ticked except those found only
+  under Interests, confirmed skills are added to (not replace) those marked by hand, and uploads
+  are capped at 5 MB and 20 pages.
+- The gap report is a new "My gap" page (`/gap`); the one-month printable report stays. The
+  saved focus pathway is the target, every skill type counts, and the location filter applies
+  with the 30-posting floor.
+- Each batch's exact vocabulary is stored (`skill_vocabularies`) and checked against the batch's
+  recorded hash before a CV is matched. Older snapshots are registered with
+  `make vocab-register`.
+- Per-posting skill sets (`market_posting_skill_sets`) and pathway pair counts
+  (`market_skill_pairs`, pairs in at least three postings) are derived once per completed batch
+  by `make global-warm-reports`, or on first use. Posting matching reads the skill sets
+  (about 0.5 s for the largest pathway) instead of 1.8M evidence rows.
+- Posting-match examples need at least three named skills, so a posting naming one skill the
+  student knows is not shown as a "100%" match.
+- The following were chosen from the recommended defaults while the project owner was away
+  (23 October 2026): co-occurrence is counted per pathway across all locations; learn-alongside
+  is shown on the gap page; the "investigate next" list on My skills is unchanged for now.
+
+## Results for component C (23 October 2026)
+
+`make cooccurrence-eval` on batch `5d10aaafc41e…` (v5-reviewed-2892fb67927d) hides one skill
+from each held-out posting (a fifth of postings, chosen by key; at least three skills) and asks
+whether it appears in the top five suggestions. Pairs and popularity are counted on the other
+four fifths only.
+
+| Pathway | Cases | Popular minus known | Max | Mean |
+| --- | --- | --- | --- | --- |
+| Software engineering | 2,000 | 20.2% | **36.3%** | 28.8% |
+| Data & AI | 2,000 | 30.8% | **46.0%** | 42.4% |
+| Infrastructure | 2,000 | 24.7% | **38.1%** | 35.7% |
+| Cybersecurity | 1,287 | 24.8% | **39.1%** | 31.9% |
+| Quality assurance | 1,276 | 24.9% | **47.7%** | 45.1% |
+| Mobile development | 304 | 48.4% | 66.5% | 67.1% |
+
+The maximum beats the popularity baseline in every pathway and the mean in five of six, so it is
+used, and each suggestion names the known skill behind it. The "any known skill" variant was not
+evaluated: it needs a posting-level scan per case, which was too slow for this check. hit@5 on
+hidden skills is a proxy for usefulness, not a measure of good advice.
+
+**Alternatives were dropped.** Cosine similarity of co-occurrence profiles (conditional shares,
+then positive PMI), restricted to skills that seldom appear together and then to the same kind,
+failed the manual check. AWS came out closest to Salesforce and OpenStack, PyTorch to Node.js,
+and SQL to machine learning. Postings list real alternatives together ("AWS, Azure or GCP"), so
+the "seldom together" test excludes exactly the pairs it should find. No alternatives are shown
+to students.
+
 ## Open questions
 
-- How should conditional shares from several known skills be combined into one ranking (C): the
-  maximum, the mean, or the share among postings naming any known skill? Settle this with the
-  hit@5 evaluation.
+- Should learn-alongside replace "popular minus known" on My skills, as the evaluation supports?

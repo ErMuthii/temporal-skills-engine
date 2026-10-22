@@ -32,6 +32,7 @@ def main() -> None:
             "report",
             "warm-reports",
             "register-vocabulary",
+            "cooccurrence-eval",
             "openjob-plan",
             "openjob-fetch",
             "openjob-audit",
@@ -215,8 +216,35 @@ async def register_vocabulary_file(session: Any, path: Path | None) -> dict[str,
     return {**result, "matching_batches": [batch.batch_id for batch in batches]}
 
 
+async def cooccurrence_evaluation(session: Any, batch_id: str, root: Path) -> dict[str, Any]:
+    """Held-out hit@5 of learn-alongside (max, mean) against popularity, per pathway."""
+    from sqlalchemy import select
+
+    from skillgap.database.models import MarketPostingSkillSet
+    from skillgap.market.cooccurrence import evaluate_alongside
+    from skillgap.market.skill_sets import ensure_skill_sets
+
+    await ensure_skill_sets(session, batch_id)
+    by_role: dict[str, dict[str, list[str]]] = {}
+    for key, role, skills in await session.execute(
+        select(MarketPostingSkillSet.posting_key, MarketPostingSkillSet.role_family,
+               MarketPostingSkillSet.skill_ids)
+        .where(MarketPostingSkillSet.batch_id == batch_id)
+    ):
+        by_role.setdefault(role, {})[key] = skills
+    result = {
+        "batch_id": batch_id,
+        "pathways": {role: evaluate_alongside(sets) for role, sets in sorted(by_role.items())},
+    }
+    output = root / "processed/cooccurrence_eval" / f"{batch_id}.json"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(result, indent=2) + "\n")
+    return {"report_file": str(output), **result}
+
+
 async def database_command(args: argparse.Namespace) -> dict[str, Any]:
     from skillgap.database.session import SessionFactory, engine
+    from skillgap.market.cooccurrence import ensure_pairs
     from skillgap.market.service import batch_extract, import_corpus
     from skillgap.market.sidecar import import_cloud_sidecar
     from skillgap.market.skill_sets import ensure_skill_sets
@@ -252,8 +280,11 @@ async def database_command(args: argparse.Namespace) -> dict[str, Any]:
                 await trend_report(session, args.batch_id)
                 await session.commit()
                 skill_sets = await ensure_skill_sets(session, args.batch_id)
+                pairs = await ensure_pairs(session, args.batch_id)
                 return {"batch_id": args.batch_id, "cached_pathways": roles, "all_skills": True,
-                        "posting_skill_sets": skill_sets}
+                        "posting_skill_sets": skill_sets, "skill_pairs": pairs}
+            if args.command == "cooccurrence-eval":
+                return await cooccurrence_evaluation(session, args.batch_id, args.data_root)
             report = await trend_report(
                 session, args.batch_id, role=args.role, country=args.country
             )

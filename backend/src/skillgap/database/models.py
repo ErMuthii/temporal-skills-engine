@@ -201,6 +201,32 @@ class MarketSkillSetBuild(Base):
     built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class MarketSkillPair(Base):
+    """Distinct postings in one pathway naming both skills (skill_a < skill_b), pooled."""
+
+    __tablename__ = "market_skill_pairs"
+    batch_id: Mapped[str] = mapped_column(
+        ForeignKey("market_extraction_batches.batch_id"), primary_key=True
+    )
+    role_family: Mapped[str] = mapped_column(String(100), primary_key=True)
+    skill_a: Mapped[str] = mapped_column(String(100), primary_key=True)
+    skill_b: Mapped[str] = mapped_column(String(100), primary_key=True)
+    postings: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (CheckConstraint("skill_a < skill_b", name="ck_market_skill_pairs_order"),)
+
+
+class MarketSkillPairBuild(Base):
+    """Marks a batch whose pair counts are complete for every pathway."""
+
+    __tablename__ = "market_skill_pair_builds"
+    batch_id: Mapped[str] = mapped_column(
+        ForeignKey("market_extraction_batches.batch_id"), primary_key=True
+    )
+    pair_count: Mapped[int] = mapped_column(Integer)
+    minimum_postings: Mapped[int] = mapped_column(Integer)
+    built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class MarketTrendCache(Base):
     """Immutable-filter report for a completed extraction batch."""
 

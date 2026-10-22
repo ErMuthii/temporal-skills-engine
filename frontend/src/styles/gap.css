@@ -156,3 +156,25 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.career-mygap-alongside {
+  display: grid;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.career-mygap-alongside li {
+  display: grid;
+  grid-template-columns: minmax(8rem, 0.6fr) minmax(0, 2fr);
+  gap: 0.25rem 1rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--rule);
+}
+.career-mygap-alongside span {
+  color: var(--ink-secondary);
+  font-size: var(--type-body);
+}
+@media (max-width: 760px) {
+  .career-mygap-alongside li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

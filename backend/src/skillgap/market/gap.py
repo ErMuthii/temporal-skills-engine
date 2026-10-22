@@ -1,4 +1,4 @@
-"""A student's skills against their target pathway's pooled profile (ADR 0002, B and E).
+"""A student's skills against their target pathway's pooled profile (ADR 0002, B, C and E).
 
 Coverage is overlap with the skills postings name most often. It does not measure
 readiness or competence. Posting-level matches are evidence of how employers describe the
@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from skillgap.database.models import MarketPosting, MarketPostingSkillSet
+from skillgap.market.cooccurrence import learn_alongside, load_pairs
 from skillgap.market.corpus import digest_json
 from skillgap.market.explanations import CAVEATS, ROLE_LABELS
 from skillgap.market.profiles import pooled_profile
@@ -174,6 +175,33 @@ async def posting_match(
     }
 
 
+async def related_skills(
+    session: AsyncSession, batch_id: str, role: str, known_ids: list[str]
+) -> dict[str, Any]:
+    """Learn-alongside suggestions (C), per pathway.
+
+    Pair counts cover all locations, so the pathway's all-location report supplies the
+    denominators even when the page is filtered to one country.
+    """
+    trend = await trend_report(session, batch_id, role=role)
+    await session.commit()
+    profile = pooled_profile(trend)
+    postings = {item["skill_id"]: item["postings"] for item in profile["skills"]}
+    skills = {item["skill_id"]: item for item in profile["skills"]}
+    pairs = await load_pairs(session, batch_id, role)
+    total = profile["total_postings"]
+    return {
+        "items": learn_alongside(known_ids, pairs, postings, total, skills),
+        "scope": f"{ROLE_LABELS[role]} postings in every location, over the same months",
+        "method": (
+            "For each skill you marked, the share of postings naming it that also name the "
+            "suggestion; kept only when that is above the suggestion's overall share. The "
+            "strongest of your skills is shown. Chosen over popularity by a held-out hit@5 "
+            "check; not a prerequisite order."
+        ),
+    }
+
+
 async def build_gap(
     session: AsyncSession,
     batch_id: str,
@@ -187,10 +215,12 @@ async def build_gap(
     await session.commit()
     body = assemble_gap(trend, known_ids, kind)
     match = None
+    alongside = None
     if body["coverage"] is not None and known_ids:
         names = {skill["skill_id"]: skill["name"] for skill in trend["skills"]}
         match = await posting_match(
             session, batch_id, trend["corpus_id"], role, country, known_ids, names)
+        alongside = await related_skills(session, batch_id, role, known_ids)
     inputs = {"version": GAP_VERSION, "batch_id": batch_id, "role": role, "country": country,
               "kind": kind, "known_skill_ids": sorted(known_ids)}
     return {
@@ -201,6 +231,7 @@ async def build_gap(
                     "kind": kind},
         **body,
         "posting_match": match,
+        "alongside": alongside,
         "provenance": {
             "batch_id": batch_id, "corpus_id": trend["corpus_id"],
             "source_url": trend["source_url"], "source_version": trend["source_version"],
