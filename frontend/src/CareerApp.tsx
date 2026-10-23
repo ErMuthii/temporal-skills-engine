@@ -496,8 +496,7 @@ export function CareerLayout() {
           <NavLink to="/landscape">Skill landscape</NavLink>
           <NavLink to="/trends">Trends &amp; evidence</NavLink>
           <NavLink to="/my-skills">My skills</NavLink>
-          <NavLink to="/gap">My gap</NavLink>
-          <NavLink to="/report">Report</NavLink>
+          <NavLink to="/gap">My gap report</NavLink>
           {isAdmin && (
             <NavLink to="/curriculum" className="career-nav-admin">
               Curriculum gap

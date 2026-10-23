@@ -164,7 +164,11 @@ const nearest = {
   ],
 };
 
-function mockApi(roleFamily: string | null, body: SkillsGap = gap) {
+function mockApi(
+  roleFamily: string | null,
+  body: SkillsGap = gap,
+  options: { pdfStatus?: number } = {},
+) {
   let preferences = {
     role_family: roleFamily,
     target_role: null as string | null,
@@ -182,6 +186,23 @@ function mockApi(roleFamily: string | null, body: SkillsGap = gap) {
           items: [{ batch_id: "b1", status: "completed" }],
         }),
       };
+    if (url.includes("/market/batches/b1/gap.pdf?"))
+      return options.pdfStatus
+        ? {
+            ok: false,
+            status: options.pdfStatus,
+            json: async () => ({ detail: "No measured coverage" }),
+          }
+        : {
+            ok: true,
+            status: 200,
+            headers: new Headers({
+              "Content-Disposition":
+                'attachment; filename="skills-gap-data-ai-g1.pdf"',
+            }),
+            blob: async () => new Blob(["%PDF-"], { type: "application/pdf" }),
+            json: async () => ({}),
+          };
     if (url.includes("/market/batches/b1/gap?"))
       return { ok: true, json: async () => body };
     if (url.endsWith("/market/batches/b1/roles"))
@@ -220,7 +241,7 @@ test("without a focus the student picks a target, which is saved and compared", 
     });
   });
   expect(
-    await screen.findByRole("heading", { name: "My gap: Data & AI" }),
+    await screen.findByRole("region", { name: "Data & AI" }),
   ).toBeInTheDocument();
   const gapUrl = String(
     fetcher.mock.calls.find(([url]) => String(url).includes("/gap?"))?.[0],
@@ -229,47 +250,88 @@ test("without a focus the student picks a target, which is saved and compared", 
   expect(gapUrl).toContain("kind=all");
 });
 
-test("coverage, ranked gaps, posting bands and dated examples come with their counts", async () => {
+test("the page previews the report and the PDF download is the main action", async () => {
   mockApi("data_ai");
   renderGap();
+  const preview = await screen.findByRole("region", { name: "Data & AI" });
   expect(
-    await screen.findByRole("heading", { name: "My gap: Data & AI" }),
+    screen.getByRole("heading", { level: 1, name: "My gap report" }),
   ).toBeInTheDocument();
   expect(screen.getByText(/Jun–Sep 2026 combined/)).toBeInTheDocument();
-  const coverage = screen.getByRole("region", { name: "Coverage" });
-  expect(coverage).toHaveTextContent(
+  expect(preview).toHaveTextContent(
     "1 of 3 of the skills these postings name most often",
   );
-  expect(coverage).toHaveTextContent("47.5% coverage, from 1,000 postings");
-  expect(coverage).toHaveTextContent("On your list: Python.");
-
-  const missing = screen.getByRole("region", { name: "Not yet on your list" });
-  const rows = within(missing).getAllByRole("listitem");
-  expect(rows).toHaveLength(2);
-  expect(rows[0]).toHaveTextContent("SQL");
-  expect(rows[0]).toHaveTextContent("In 40% of postings (400 of 1,000)");
-  expect(rows[0]).toHaveTextContent("up 1.5 points in Sep");
+  expect(preview).toHaveTextContent("47.5% coverage, from 1,000 postings.");
+  expect(preview).toHaveTextContent(
+    "You have at least half the named skills in 10% of these postings.",
+  );
+  const gaps = within(preview).getAllByRole("listitem").slice(0, 2);
+  expect(gaps[0]).toHaveTextContent("SQL40% of postings");
+  expect(within(gaps[0]).getByRole("link", { name: "SQL" })).toHaveAttribute(
+    "href",
+    "/trends?skill=sql&role=data_ai",
+  );
+  // The full lists live in the PDF, not on the page.
   expect(
-    within(rows[0]).getByRole("link", { name: "Example postings" }),
-  ).toHaveAttribute("href", "/trends?skill=sql&role=data_ai");
+    screen.queryByRole("region", { name: "Postings you already mostly match" }),
+  ).toBeNull();
+  const full = screen.getByRole("complementary", { name: "Full report" });
+  expect(full).toHaveTextContent(
+    "All 2 gaps, with each skill's latest monthly change",
+  );
+  expect(full).toHaveTextContent("1 skills often named alongside yours");
+  expect(full).toHaveTextContent("Example postings you already mostly match");
+  expect(
+    within(full).getByRole("button", { name: /Download full report/ }),
+  ).toBeEnabled();
+});
 
-  const postings = screen.getByRole("region", {
-    name: "Postings you already mostly match",
+test("downloading fetches the signed-in PDF and saves it under the server's file name", async () => {
+  const fetcher = mockApi("data_ai");
+  const created = vi.fn(() => "blob:report");
+  const revoked = vi.fn();
+  // jsdom has no object URLs; add them for this test only.
+  const objectUrls = URL as unknown as Record<string, unknown>;
+  Object.assign(objectUrls, {
+    createObjectURL: created,
+    revokeObjectURL: revoked,
   });
-  expect(postings).toHaveTextContent(
-    "Of 900 postings that name at least one tracked skill",
+  const clicks: string[] = [];
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(function (this: HTMLAnchorElement) {
+      clicks.push(`${this.download}|${this.href}`);
+    });
+  renderGap();
+  const button = await screen.findByRole("button", {
+    name: /Download full report/,
+  });
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(clicks).toEqual(["skills-gap-data-ai-g1.pdf|blob:report"]),
+  );
+  const pdfUrl = String(
+    fetcher.mock.calls.find(([url]) => String(url).includes("gap.pdf"))?.[0],
+  );
+  expect(pdfUrl).toContain("/market/batches/b1/gap.pdf?role=data_ai&kind=all");
+  expect(revoked).toHaveBeenCalledWith("blob:report");
+  click.mockRestore();
+  delete objectUrls.createObjectURL;
+  delete objectUrls.revokeObjectURL;
+});
+
+test("a failed download says why and the page stays usable", async () => {
+  mockApi("data_ai", gap, { pdfStatus: 404 });
+  renderGap();
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Download full report/ }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "No measured coverage",
   );
   expect(
-    within(postings).getByText("At least 70% covered").nextSibling,
-  ).toHaveTextContent("2% (18 postings)");
-  expect(postings).toHaveTextContent("Posted 2 Sept 2026; may be closed");
-  expect(postings).toHaveTextContent("Missing: Tableau");
-  expect(
-    within(postings).getByRole("link", { name: /Read the posting/ }),
-  ).toHaveAttribute("target", "_blank");
-  expect(
-    screen.getByRole("region", { name: "Your other skills" }),
-  ).toHaveTextContent("Rust not named in these postings");
+    screen.getByRole("button", { name: /Download full report/ }),
+  ).toBeEnabled();
 });
 
 test("a small location sample is withheld with a way back to all locations", async () => {

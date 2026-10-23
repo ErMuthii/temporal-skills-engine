@@ -1,5 +1,6 @@
 """Read-only analytics over public corpora; private email workspaces stay separate."""
 
+import re
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -12,9 +13,9 @@ from skillgap.core.config import settings
 from skillgap.database.models import MarketBatch, MarketCorpus, MarketPosting, UserPreference
 from skillgap.market.explanations import ExplanationError, explain_skill
 from skillgap.market.gap import build_gap
+from skillgap.market.gap_pdf import render_gap_pdf
 from skillgap.market.narrative import explain_with_writer
 from skillgap.market.nearest import nearest_targets
-from skillgap.market.report import build_report
 from skillgap.market.role_store import role_catalogue
 from skillgap.market.statistics import skill_evidence, trend_report
 from skillgap.market.vocabulary_store import VocabularyUnavailable
@@ -228,6 +229,45 @@ async def gap(
         raise HTTPException(404, str(error)) from error
 
 
+@router.get("/batches/{batch_id}/gap.pdf")
+async def gap_pdf(
+    batch_id: str,
+    session: DatabaseSession,
+    user_id: UserId,
+    role: Role,
+    country: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+    kind: Literal[
+        "all", "language", "framework", "tool", "skill", "concept", "methodology",
+        "certification",
+    ] = "all",
+    target_role: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+) -> Response:
+    """The full gap report as an A4 PDF, built from the same data as the page."""
+    try:
+        preference = await session.get(UserPreference, user_id)
+        known = preference.known_skill_ids if preference else []
+        report = await build_gap(
+            session, batch_id, role=role, country=country, kind=kind, known_ids=known,
+            target_role=target_role,
+        )
+        nearest_roles = await nearest_targets(session, batch_id, known)
+        document = render_gap_pdf(report, nearest_roles)
+    except SQLAlchemyError as error:
+        raise database_error() from error
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+    name = re.sub(r"[^a-z0-9]+", "-", (report["filters"].get("target_role") or role).lower())
+    return Response(
+        document,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition":
+                f'attachment; filename="skills-gap-{name}-{report["gap_id"]}.pdf"',
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
 @router.get("/batches/{batch_id}/roles")
 async def roles(batch_id: str, session: DatabaseSession) -> dict[str, Any]:
     """Specific roles under each pathway, with pooled postings and whether they have a profile."""
@@ -279,29 +319,3 @@ async def cv_skills(
     except ValueError as error:
         status = 404 if str(error) == "Extraction batch not found" else 422
         raise HTTPException(status, str(error)) from error
-
-
-@router.get("/batches/{batch_id}/report")
-async def report(
-    batch_id: str,
-    session: DatabaseSession,
-    user_id: UserId,
-    period: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None,
-    role: Role | None = None,
-    country: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
-    kind: Literal[
-        "all", "language", "framework", "tool", "skill", "concept", "methodology",
-        "certification",
-    ] = "all",
-) -> dict[str, Any]:
-    """A printable report for the signed-in student: their marked skills against one month."""
-    try:
-        preference = await session.get(UserPreference, user_id)
-        return await build_report(
-            session, batch_id, known_ids=preference.known_skill_ids if preference else [],
-            role=role, country=country, period=period, kind=kind,
-        )
-    except SQLAlchemyError as error:
-        raise database_error() from error
-    except ValueError as error:
-        raise HTTPException(404, str(error)) from error

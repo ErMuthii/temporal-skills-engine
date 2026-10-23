@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ExternalLink } from "lucide-react";
+import { Download } from "lucide-react";
 import { apiBaseUrl } from "./DashboardLayout";
 import { readApi, useApiFetch } from "./authApi";
 import { pathways, useSharedFilter, type RoleFamily } from "./CareerApp";
 import {
-  formatChange,
   formatMonthRange,
-  formatPostedDate,
   formatShare,
   formatShortMonth,
   postingsLabel,
@@ -15,7 +13,6 @@ import {
 import {
   isKindFilter,
   KIND_LABELS,
-  KIND_SINGULAR,
   type KindFilter,
   type SkillKind,
 } from "./skillKinds";
@@ -139,17 +136,8 @@ type NearestTarget = {
 };
 type Nearest = { targets: NearestTarget[]; method: string };
 
-function safeUrl(value: string | null): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:"
-      ? url.toString()
-      : null;
-  } catch {
-    return null;
-  }
-}
+// The page previews the report; the PDF carries every gap.
+const PREVIEW_GAPS = 5;
 
 function pathwayName(role: RoleFamily): string {
   return pathways.find((item) => item.id === role)?.name ?? role;
@@ -192,6 +180,8 @@ export default function CareerGap() {
   const [retry, setRetry] = useState(0);
   const [catalogue, setCatalogue] = useState<RoleCatalogue | null>(null);
   const [nearest, setNearest] = useState<Nearest | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const focus = pathways.some((item) => item.id === scope)
     ? (scope as RoleFamily)
     : null;
@@ -323,7 +313,7 @@ export default function CareerGap() {
     <section className="career-focus" aria-labelledby="career-mygap-target">
       <h2 id="career-mygap-target">
         {target
-          ? "Compare with another pathway"
+          ? "Change what you compare with"
           : "Which pathway are you aiming for?"}
       </h2>
       <div
@@ -457,7 +447,7 @@ export default function CareerGap() {
     return (
       <div className="career-page career-mygap">
         <header className="career-page-head">
-          <h1>My gap</h1>
+          <h1>My gap report</h1>
           <p>
             Choose the pathway you&rsquo;re aiming for. Your marked skills are
             compared with the skills its postings name most often.
@@ -485,37 +475,73 @@ export default function CareerGap() {
   const known = preferences?.known_skill_ids.length ?? 0;
   const place = gap.filters.country ? ` in ${gap.filters.country}` : "";
   const kindNote = kind === "all" ? "skills" : KIND_LABELS[kind].toLowerCase();
-  const measured = gap.profile.state === "complete" && gap.coverage;
-  const covered = gap.top_skills.filter((item) => item.known);
+  const halfBand = gap.posting_match?.thresholds.find(
+    (band) => band.at_least_pct === 50,
+  );
+  const includes = [
+    `All ${gap.gaps.length} gaps, with each skill's latest monthly change`,
+    gap.alongside?.items.length
+      ? `${gap.alongside.items.length} skills often named alongside yours`
+      : null,
+    gap.posting_match ? "Example postings you already mostly match" : null,
+    "The pathways and roles closest to your skills",
+    "Method, sources and limits",
+  ].filter((item): item is string => item !== null);
+
+  async function download() {
+    if (!batch || !target) return;
+    setDownloading(true);
+    setDownloadError(null);
+    const query = new URLSearchParams({ role: target, kind });
+    if (country) query.set("country", country);
+    if (targetRole) query.set("target_role", targetRole);
+    try {
+      const response = await apiFetch(
+        `${apiBaseUrl}/market/batches/${encodeURIComponent(batch.batch_id)}/gap.pdf?${query}`,
+      );
+      if (!response.ok) {
+        let detail = `The report could not be prepared (${response.status}).`;
+        try {
+          const body = (await response.json()) as { detail?: unknown };
+          if (typeof body.detail === "string") detail = body.detail;
+        } catch {
+          // Keep the status-based message.
+        }
+        throw new Error(detail);
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") ?? "";
+      const filename =
+        /filename="([^"]+)"/.exec(disposition)?.[1] ?? "skills-gap-report.pdf";
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setDownloadError(
+        cause instanceof Error
+          ? cause.message
+          : "The report could not be prepared.",
+      );
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   return (
     <div className="career-page career-mygap">
       <header className="career-page-head">
-        <h1>My gap: {name}</h1>
+        <h1>My gap report</h1>
         <p>
           {roleLabel
             ? `Your marked skills against the ${kindNote} ${roleLabel.toLowerCase()} postings (part of ${gap.filters.role_label}) name most often, in every location, ${windowLabel(gap)} combined.`
             : `Your marked skills against the ${kindNote} ${gap.filters.role_label} postings${place} name most often, ${windowLabel(gap)} combined.`}
         </p>
-        {measured && (
-          <dl className="career-fact-strip">
-            <div>
-              <dt>Postings combined</dt>
-              <dd>{gap.profile.total_postings.toLocaleString()}</dd>
-            </div>
-            <div>
-              <dt>Months</dt>
-              <dd>{windowLabel(gap)}</dd>
-            </div>
-            <div>
-              <dt>Your marked skills</dt>
-              <dd>{known.toLocaleString()}</dd>
-            </div>
-          </dl>
-        )}
       </header>
-      {targetPicker}
-      {closest}
       {kind !== "all" && (
         <p className="career-mygap-note">
           Showing {KIND_LABELS[kind].toLowerCase()} only.{" "}
@@ -561,12 +587,13 @@ export default function CareerGap() {
           </AlertDescription>
         </Alert>
       ) : (
-        <>
-          <section
-            className="career-mygap-coverage-card"
-            aria-labelledby="career-mygap-coverage"
-          >
-            <h2 id="career-mygap-coverage">Coverage</h2>
+        <section
+          className="career-mygap-preview"
+          aria-labelledby="career-mygap-preview-title"
+        >
+          <div className="career-mygap-preview-main">
+            <span className="career-eyebrow">Report preview</span>
+            <h2 id="career-mygap-preview-title">{name}</h2>
             <p className="career-mygap-metric">
               <strong>
                 {gap.coverage.covered} of {gap.coverage.top_n}
@@ -586,6 +613,8 @@ export default function CareerGap() {
               Weighted by how often each is named, that is{" "}
               {formatShare(gap.coverage.share_weighted_pct ?? 0)} coverage, from{" "}
               {postingsLabel(gap.profile.total_postings)}.
+              {halfBand &&
+                ` You have at least half the named skills in ${formatShare(halfBand.share_pct ?? 0)} of these postings.`}
               {known === 0 && (
                 <>
                   {" "}
@@ -595,190 +624,63 @@ export default function CareerGap() {
                 </>
               )}
             </p>
-            {covered.length > 0 && (
-              <p className="career-mygap-have">
-                On your list: {covered.map((item) => item.name).join(", ")}.
-              </p>
+            {gap.gaps.length > 0 && (
+              <>
+                <h3>Biggest gaps</h3>
+                <ol className="career-mygap-top">
+                  {gap.gaps.slice(0, PREVIEW_GAPS).map((item) => (
+                    <li key={item.skill_id}>
+                      <Link
+                        to={
+                          "/trends?" +
+                          new URLSearchParams({
+                            skill: item.skill_id,
+                            role: target,
+                          }).toString()
+                        }
+                      >
+                        {item.name}
+                      </Link>
+                      <span>
+                        {formatShare(item.share_pct ?? 0)} of postings
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </>
             )}
-          </section>
-
-          <section
-            className="career-mygap-list-card"
-            aria-labelledby="career-mygap-missing"
-          >
-            <h2 id="career-mygap-missing">Not yet on your list</h2>
-            <p>
-              Ranked by the share of {gap.filters.role_label} postings that name
-              them.
+          </div>
+          <aside className="career-mygap-download" aria-label="Full report">
+            <h3>The full report also includes</h3>
+            <ul>
+              {includes.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+            <Button
+              size="lg"
+              disabled={downloading}
+              onClick={() => void download()}
+            >
+              <Download data-icon="inline-start" />
+              {downloading
+                ? "Preparing your PDF…"
+                : "Download full report (PDF)"}
+            </Button>
+            <p className="career-mygap-note">
+              A4 PDF, built from the same data as this page. It includes the
+              skills you marked and nothing else about you.
             </p>
-            {gap.gaps.length ? (
-              <ol className="career-mygap-rows">
-                {gap.gaps.map((item) => (
-                  <li key={item.skill_id}>
-                    <div>
-                      <strong>{item.name}</strong>
-                      {item.kind && (
-                        <span className="career-cv-kind">
-                          {KIND_SINGULAR[item.kind]}
-                        </span>
-                      )}
-                    </div>
-                    <span className="career-mygap-share">
-                      In {formatShare(item.share_pct ?? 0)} of postings (
-                      {item.postings.toLocaleString()} of{" "}
-                      {gap.profile.total_postings.toLocaleString()})
-                    </span>
-                    {/* Always present so every row keeps the same columns. */}
-                    <span className="career-mygap-change">
-                      {item.latest_change &&
-                        `${formatChange(item.latest_change.points)} in ${formatShortMonth(item.latest_change.period)}`}
-                    </span>
-                    <Link
-                      to={
-                        "/trends?" +
-                        new URLSearchParams({
-                          skill: item.skill_id,
-                          role: target,
-                        }).toString()
-                      }
-                    >
-                      Example postings
-                    </Link>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p>You have every one of them.</p>
+            {downloadError && (
+              <p className="career-mygap-error" role="alert">
+                {downloadError}
+              </p>
             )}
-          </section>
-
-          {gap.alongside && gap.alongside.items.length > 0 && (
-            <section
-              className="career-mygap-list-card"
-              aria-labelledby="career-mygap-alongside"
-            >
-              <h2 id="career-mygap-alongside">
-                Often named alongside your skills
-              </h2>
-              <p>
-                Skills that postings naming one of yours also tend to name, more
-                often than they appear overall.
-              </p>
-              <ol className="career-mygap-alongside">
-                {gap.alongside.items.map((item) => (
-                  <li key={item.skill_id}>
-                    <strong>{item.name}</strong>
-                    <span>
-                      In {formatShare(item.conditional_pct)} of postings that
-                      name {item.with_skill} (
-                      {item.both_postings.toLocaleString()} of{" "}
-                      {item.with_postings.toLocaleString()}), against{" "}
-                      {formatShare(item.share_pct)} overall.
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              <p className="career-mygap-note">
-                {gap.alongside.method} Counted across {gap.alongside.scope}.
-              </p>
-            </section>
-          )}
-
-          {gap.posting_match && (
-            <section
-              className="career-mygap-postings"
-              aria-labelledby="career-mygap-match"
-            >
-              <h2 id="career-mygap-match">Postings you already mostly match</h2>
-              <p>
-                Of{" "}
-                {postingsLabel(gap.posting_match.postings_with_tracked_skills)}{" "}
-                that name at least one tracked skill, how many name skills that
-                are mostly on your list.
-              </p>
-              <dl className="career-mygap-bands">
-                {gap.posting_match.thresholds.map((band) => (
-                  <div key={band.at_least_pct}>
-                    <dt>At least {band.at_least_pct}% covered</dt>
-                    <dd>
-                      {formatShare(band.share_pct ?? 0)}{" "}
-                      <span>({postingsLabel(band.postings)})</span>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-              {gap.posting_match.examples.length > 0 && (
-                <>
-                  <h3>Examples</h3>
-                  <p className="career-mygap-note">
-                    {gap.posting_match.example_rule}
-                  </p>
-                  <ul className="career-mygap-examples">
-                    {gap.posting_match.examples.map((example) => {
-                      const url = safeUrl(example.source_url);
-                      return (
-                        <li key={example.posting_key}>
-                          <strong>{example.title}</strong>
-                          <span className="career-mygap-meta">
-                            {example.company} · Posted{" "}
-                            {formatPostedDate(example.posted_at)}; may be closed
-                          </span>
-                          <span>
-                            You cover {formatShare(example.covered_pct)} of its{" "}
-                            {example.named_skills} named skills.
-                          </span>
-                          <span>
-                            Covered: {example.covered.join(", ") || "none"}
-                          </span>
-                          <span>
-                            Missing: {example.missing.join(", ") || "none"}
-                          </span>
-                          {url && (
-                            <a
-                              href={url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              Read the posting{" "}
-                              <ExternalLink aria-hidden="true" />
-                              <span className="sr-only">
-                                {" "}
-                                (opens in a new tab)
-                              </span>
-                            </a>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </>
-              )}
-            </section>
-          )}
-
-          {gap.other_known.length > 0 && (
-            <section
-              className="career-mygap-list-card"
-              aria-labelledby="career-mygap-other"
-            >
-              <h2 id="career-mygap-other">Your other skills</h2>
-              <p>Marked by you, but not among the most named here.</p>
-              <ul className="career-mygap-other">
-                {gap.other_known.map((item) => (
-                  <li key={item.skill_id}>
-                    <strong>{item.name}</strong>{" "}
-                    <span>
-                      {item.share_pct === null
-                        ? "not named in these postings"
-                        : `in ${formatShare(item.share_pct)} of postings`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </>
+          </aside>
+        </section>
       )}
+      {targetPicker}
+      {closest}
       <footer className="career-method-note">
         <div>
           <strong>About this comparison</strong>

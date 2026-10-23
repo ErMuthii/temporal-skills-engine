@@ -287,6 +287,12 @@ role mapping and nearest role (D); then F.
   (about 0.5 s for the largest pathway) instead of 1.8M evidence rows.
 - Posting-match examples need at least three named skills, so a posting naming one skill the
   student knows is not shown as a "100%" match.
+- My gap and the one-month printable report are one page, "My gap report" (`/gap`; `/report`
+  redirects). The page is a preview (coverage, the top five gaps, the closest pathways and roles)
+  with the PDF download as its main action. The PDF is rendered on the server with ReportLab from
+  the same data, so the same inputs give the same document, with its provenance and limits.
+  The one-month report and its endpoint were removed, so students never see two different
+  "learn next" lists.
 - The following were chosen from the recommended defaults while the project owner was away
   (23 October 2026): co-occurrence is counted per pathway across all locations; learn-alongside
   is shown on the gap page; the "investigate next" list on My skills is unchanged for now.

@@ -1,9 +1,9 @@
 import CareerGap from "./CareerGap";
-import CareerReport from "./CareerReport";
 import {
   createBrowserRouter,
   createMemoryRouter,
   Link,
+  Navigate,
   RouterProvider,
 } from "react-router-dom";
 import DashboardLayout, { apiBaseUrl } from "./DashboardLayout";
@@ -124,7 +124,8 @@ const applicationRoutes = [
           { path: "trends", element: <CareerDashboard page="trends" /> },
           { path: "my-skills", element: <CareerDashboard page="my-skills" /> },
           { path: "gap", element: <CareerGap /> },
-          { path: "report", element: <CareerReport /> },
+          // The one-month report became part of the gap report.
+          { path: "report", element: <Navigate to="/gap" replace /> },
           {
             path: "curriculum",
             element: <AdminGate />,

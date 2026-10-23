@@ -1,19 +1,20 @@
-/* "My gap": the student's skills against a pathway, pooled over the whole window. */
+/* "My gap report": a preview of the downloadable report, pooled over the whole window. */
 .career-mygap {
   display: grid;
   gap: 1.25rem;
 }
-.career-mygap-coverage-card,
-.career-mygap-list-card,
-.career-mygap-postings {
-  display: grid;
-  gap: 0.6rem;
+.career-mygap-preview,
+.career-mygap-list-card {
   min-width: 0;
-  padding: 1.25rem 1.4rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--card);
   animation: career-fade-in var(--duration-base) var(--ease-out);
+}
+.career-mygap-list-card {
+  display: grid;
+  gap: 0.6rem;
+  padding: 1.25rem 1.4rem;
 }
 .career-mygap h2 {
   margin: 0;
@@ -26,9 +27,35 @@
   font-size: var(--type-subheading);
   font-weight: 600;
 }
-.career-mygap-coverage-card p,
-.career-mygap-list-card > p,
-.career-mygap-postings > p {
+.career-mygap-list-card > p {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--type-body-lg);
+}
+.career-mygap .career-mygap-note {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--type-small);
+}
+
+/* Preview: what the report says, with the download as the one primary action. */
+.career-mygap-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 1fr);
+  overflow: hidden;
+}
+.career-mygap-preview-main {
+  display: grid;
+  gap: 0.6rem;
+  align-content: start;
+  padding: 1.4rem 1.5rem;
+}
+.career-mygap-preview-main h2 {
+  font-family: var(--font-display);
+  font-size: var(--type-title);
+  font-weight: 600;
+}
+.career-mygap-preview-main > p {
   margin: 0;
   color: var(--ink-secondary);
   font-size: var(--type-body-lg);
@@ -54,130 +81,70 @@
   background: var(--primary);
   transition: width var(--duration-slow) var(--ease-out);
 }
-.career-mygap .career-mygap-have,
-.career-mygap .career-mygap-note {
-  margin: 0;
-  color: var(--muted-foreground);
-  font-size: var(--type-small);
-}
-.career-mygap-rows,
-.career-mygap-examples,
-.career-mygap-other {
+.career-mygap-top {
   display: grid;
-  margin: 0.25rem 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
+  counter-reset: gap;
 }
-.career-mygap-rows li {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) auto;
-  gap: 0.35rem 1rem;
-  align-items: center;
-  padding: 0.6rem 0;
-  border-top: 1px solid var(--rule);
-}
-.career-mygap-rows li > div {
+.career-mygap-top li {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.5rem;
-  align-items: center;
-}
-.career-mygap-share,
-.career-mygap-change {
-  color: var(--ink-secondary);
-  font-size: var(--type-small);
-}
-.career-mygap-share {
-  font-family: var(--font-data);
-}
-.career-mygap-rows a,
-.career-mygap-examples a {
-  color: var(--primary-ink);
-  font-size: var(--type-small);
-}
-.career-mygap-examples a svg {
-  display: inline;
-  width: 14px;
-  height: 14px;
-  vertical-align: -2px;
-}
-.career-mygap-bands {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.75rem;
-  margin: 0.25rem 0 0;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--rule);
+  counter-increment: gap;
 }
-.career-mygap-bands div {
-  padding: 0.75rem;
-  border-radius: var(--radius);
+.career-mygap-top li::before {
+  content: counter(gap);
+  min-width: 1.2rem;
+  color: var(--muted-foreground);
+  font-family: var(--font-data);
+  font-size: var(--type-small);
+}
+.career-mygap-top a {
+  flex: 1;
+  color: var(--primary-ink);
+  font-weight: 500;
+}
+.career-mygap-top span {
+  color: var(--ink-secondary);
+  font-family: var(--font-data);
+  font-size: var(--type-small);
+}
+.career-mygap-download {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+  padding: 1.4rem 1.5rem;
+  border-left: 1px solid var(--border);
   background: var(--surface-sunken);
 }
-.career-mygap-bands dt {
-  color: var(--ink-secondary);
-  font-size: var(--type-small);
-}
-.career-mygap-bands dd {
-  margin: 0.2rem 0 0;
-  font-family: var(--font-data);
-  font-size: var(--type-heading);
-  font-weight: 600;
-}
-.career-mygap-bands dd span {
-  color: var(--muted-foreground);
-  font-family: var(--font-ui);
-  font-size: var(--type-small);
-  font-weight: 400;
-}
-.career-mygap-examples li {
-  display: grid;
-  gap: 0.2rem;
-  padding: 0.75rem 0;
-  border-top: 1px solid var(--rule);
-  overflow-wrap: anywhere;
+.career-mygap-download h3 {
+  margin: 0;
   font-size: var(--type-body);
 }
-.career-mygap-meta {
-  color: var(--muted-foreground);
-  font-size: var(--type-small);
-}
-.career-mygap-other li {
-  padding: 0.4rem 0;
-  border-top: 1px solid var(--rule);
-}
-.career-mygap-other span {
-  color: var(--ink-secondary);
-  font-size: var(--type-small);
-}
-@media (max-width: 760px) {
-  .career-mygap-rows li {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .career-mygap-bands {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.career-mygap-alongside {
+.career-mygap-download ul {
   display: grid;
-  margin: 0.25rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-.career-mygap-alongside li {
-  display: grid;
-  grid-template-columns: minmax(8rem, 0.6fr) minmax(0, 2fr);
-  gap: 0.25rem 1rem;
-  padding: 0.6rem 0;
-  border-top: 1px solid var(--rule);
-}
-.career-mygap-alongside span {
+  gap: 0.35rem;
+  margin: 0;
+  padding-left: 1.1rem;
   color: var(--ink-secondary);
   font-size: var(--type-body);
+  list-style: disc;
 }
-@media (max-width: 760px) {
-  .career-mygap-alongside li {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.career-mygap-download button {
+  width: 100%;
 }
+.career-mygap .career-mygap-error {
+  margin: 0;
+  color: var(--destructive);
+  font-size: var(--type-small);
+}
+
+/* Target choice and the closest pathways and roles. */
 .career-mygap h3#career-mygap-role {
   margin: 0.4rem 0 0;
   color: var(--ink-secondary);
@@ -217,4 +184,17 @@
 }
 .career-mygap-current {
   color: var(--success);
+}
+
+@media (max-width: 760px) {
+  .career-mygap-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .career-mygap-download {
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+  .career-mygap-download button {
+    min-height: 44px;
+  }
 }
