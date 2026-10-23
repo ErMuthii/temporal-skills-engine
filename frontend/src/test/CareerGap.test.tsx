@@ -269,7 +269,7 @@ test("the page previews the report and the PDF download is the main action", asy
   expect(gaps[0]).toHaveTextContent("SQL40% of postings");
   expect(within(gaps[0]).getByRole("link", { name: "SQL" })).toHaveAttribute(
     "href",
-    "/trends?skill=sql&role=data_ai",
+    "/skills?skill=sql&role=data_ai",
   );
   // The full lists live in the PDF, not on the page.
   expect(

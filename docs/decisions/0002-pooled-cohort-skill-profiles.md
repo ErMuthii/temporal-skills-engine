@@ -293,6 +293,13 @@ role mapping and nearest role (D); then F.
   the same data, so the same inputs give the same document, with its provenance and limits.
   The one-month report and its endpoint were removed, so students never see two different
   "learn next" lists.
+- Skill landscape and Trends & evidence are one **Skills** page (`/skills`; the old paths
+  redirect with their query). It ranks skills pooled over every month by default, with each
+  skill's monthly share as a sparkline and its latest monthly change as context; choosing a month
+  shows that month alone. One detail panel holds the pooled headline, the monthly chart, the
+  checked summary for the latest complete month and recent source excerpts. The bubble overview
+  stays as an optional view. Student navigation is now Explore, Skills, My skills and My gap
+  report.
 - The following were chosen from the recommended defaults while the project owner was away
   (23 October 2026): co-occurrence is counted per pathway across all locations; learn-alongside
   is shown on the gap page; the "investigate next" list on My skills is unchanged for now.

@@ -57,6 +57,7 @@ import {
   formatShare,
   formatShortMonth,
 } from "./careerFormat";
+import { latestCompletePeriod, pooledSkills } from "./careerPooled";
 import CvImport from "./CvImport";
 import SkillKindSwitcher from "./SkillKindSwitcher";
 import SkillRanking, { type RankedSkill } from "./SkillRanking";
@@ -138,7 +139,7 @@ type Preferences = {
   target_role?: string | null;
   known_skill_ids: string[];
 };
-export type CareerPage = "explore" | "landscape" | "trends" | "my-skills";
+export type CareerPage = "explore" | "skills" | "my-skills";
 type Batch = { batch_id: string; corpus_id: string; status: string };
 type Facets = {
   countries: Array<{
@@ -184,6 +185,14 @@ type TrendReport = {
   skills: SkillTrend[];
   percentage_definition: string;
   limitations: string[];
+};
+// One skill's figures in the view on screen: pooled over every month, or one month.
+type SkillMetric = {
+  share: number | null;
+  postings: number;
+  total: number;
+  change: number | null;
+  changePeriod: string | null;
 };
 type Explanation = {
   skill_id: string;
@@ -240,25 +249,6 @@ function ExcerptText({ item }: { item: Evidence }) {
       {excerpt.slice(to)}
       {after}
     </>
-  );
-}
-
-/** A written change with a direction arrow; the arrow is decoration, the words carry it. */
-function ChangeText({
-  value,
-  versusPrior = false,
-}: {
-  value: number | null;
-  versusPrior?: boolean;
-}) {
-  const direction = deltaDirection(value);
-  return (
-    <span className="career-change" data-direction={direction}>
-      {(direction === "up" || direction === "down") && (
-        <span aria-hidden="true">{direction === "up" ? "▲ " : "▼ "}</span>
-      )}
-      {versusPrior ? formatChangeVersusPrior(value) : formatChange(value)}
-    </span>
   );
 }
 
@@ -417,7 +407,7 @@ export function useSharedFilter(key: string, initial: string, queryValue: string
   const [local, setLocal] = useState(queryValue ?? initial);
   const update = shared?.update;
   useEffect(() => {
-    // A link such as /trends?role=... wins once, then the shared value takes over.
+    // A link such as /skills?role=... wins once, then the shared value takes over.
     if (update && queryValue !== null) update(key, () => queryValue);
   }, []);
   const set = useCallback(
@@ -493,8 +483,7 @@ export function CareerLayout() {
           <NavLink to="/" end>
             Explore
           </NavLink>
-          <NavLink to="/landscape">Skill landscape</NavLink>
-          <NavLink to="/trends">Trends &amp; evidence</NavLink>
+          <NavLink to="/skills">Skills</NavLink>
           <NavLink to="/my-skills">My skills</NavLink>
           <NavLink to="/gap">My gap report</NavLink>
           {isAdmin && (
@@ -655,7 +644,7 @@ function WhatsChanging({
   const index = report.periods.findIndex((item) => item.period === period);
   const previous = index > 0 ? report.periods[index - 1] : null;
   const link = (id: string) =>
-    "/trends?" +
+    "/skills?" +
     new URLSearchParams({
       skill: id,
       period,
@@ -950,6 +939,13 @@ function MarketExplorer({
     "",
     requested.get("period"),
   );
+  // The Skills page combines every month unless a link or the student picks one.
+  const [windowValue, setWindowValue] = useSharedFilter(
+    "window",
+    "all",
+    requested.get("period") ? "month" : null,
+  );
+  const pooledView = page === "skills" && windowValue !== "month";
   const queryKind = requested.get("kind");
   const [kindValue, setKindValue] = useSharedFilter(
     "kind",
@@ -978,7 +974,6 @@ function MarketExplorer({
   const [batchLoading, setBatchLoading] = useState(true);
   const [reportLoading, setReportLoading] = useState(false);
   const [marketRetry, setMarketRetry] = useState(0);
-  const detailHeadingRef = useRef<HTMLHeadingElement>(null);
   const selectionHeadingRef = useRef<HTMLHeadingElement>(null);
   const activeRole = scope === "all" ? null : scope;
 
@@ -1087,6 +1082,42 @@ function MarketExplorer({
   }, [apiFetch, batch, page, activeRole]);
 
   const chosenPeriod = report?.periods.find((item) => item.period === period);
+  const pooled = useMemo(() => (report ? pooledSkills(report) : null), [report]);
+  const windowLabel =
+    pooled?.start && pooled.end
+      ? formatMonthRange(pooled.start, pooled.end)
+      : "all months";
+  // Summaries are written per month, so the pooled view uses the latest complete one.
+  const summaryPeriod = pooledView
+    ? ((report ? latestCompletePeriod(report.periods) : null) ?? period)
+    : period;
+  const metricFor = useCallback(
+    (skill: SkillTrend): SkillMetric | null => {
+      if (pooledView) {
+        const value = pooled?.skills.get(skill.skill_id);
+        return value && pooled
+          ? {
+              share: value.share,
+              postings: value.postings,
+              total: pooled.total,
+              change: value.latestChange?.points ?? null,
+              changePeriod: value.latestChange?.period ?? null,
+            }
+          : null;
+      }
+      const row = skill.periods.find((item) => item.period === period);
+      return row && row.postings_mentioning_skill > 0
+        ? {
+            share: row.share_pct,
+            postings: row.postings_mentioning_skill,
+            total: row.total_postings,
+            change: row.change_percentage_points,
+            changePeriod: period,
+          }
+        : null;
+    },
+    [pooledView, pooled, period],
+  );
   // Reports from taxonomies without kinds offer no switcher and always show every skill.
   const kindsAvailable = hasKinds(report?.skills ?? []);
   const kind: KindFilter =
@@ -1098,35 +1129,24 @@ function MarketExplorer({
   const visibleSkills = useMemo(
     () =>
       [...kindSkills]
+        .filter((skill) => metricFor(skill) !== null)
         .sort((a, b) => {
-          const aRow = a.periods.find((item) => item.period === period);
-          const bRow = b.periods.find((item) => item.period === period);
+          const aMetric = metricFor(a)!;
+          const bMetric = metricFor(b)!;
           return (
-            (bRow?.share_pct ?? -1) - (aRow?.share_pct ?? -1) ||
-            (bRow?.postings_mentioning_skill ?? 0) -
-              (aRow?.postings_mentioning_skill ?? 0)
+            (bMetric.share ?? -1) - (aMetric.share ?? -1) ||
+            bMetric.postings - aMetric.postings
           );
-        })
-        .filter((skill) =>
-          skill.periods.some(
-            (item) =>
-              item.period === period && item.postings_mentioning_skill > 0,
-          ),
-        ),
-    [kindSkills, period],
+        }),
+    [kindSkills, metricFor],
   );
-  // Counts follow the month on screen, so a type with nothing to show is left out.
+  // Counts follow the view on screen, so a type with nothing to show is left out.
   const kindCounts = useMemo(
     () =>
       countByKind(
-        (report?.skills ?? []).filter((skill) =>
-          skill.periods.some(
-            (item) =>
-              item.period === period && item.postings_mentioning_skill > 0,
-          ),
-        ),
+        (report?.skills ?? []).filter((skill) => metricFor(skill) !== null),
       ),
-    [report, period],
+    [report, metricFor],
   );
   function changeKind(next: KindFilter) {
     setKindValue(next);
@@ -1140,10 +1160,10 @@ function MarketExplorer({
     (skill) => skill.skill_id === skillId,
   );
   const activeSkill = selectedSkill ?? visibleSkills[0];
-  // The trends page always shows a skill, so its summary and excerpts load for it too.
-  const focusId = page === "trends" ? (activeSkill?.skill_id ?? null) : skillId;
+  // The Skills page always shows a skill, so its summary and excerpts load for it too.
+  const focusId = page === "skills" ? (activeSkill?.skill_id ?? null) : skillId;
   useEffect(() => {
-    if (!batch || !focusId || !period) {
+    if (!batch || !focusId || (!pooledView && !period)) {
       setEvidence(null);
       return;
     }
@@ -1151,7 +1171,8 @@ function MarketExplorer({
     setEvidence(null);
     setEvidenceError(null);
     setEvidenceLimit(EVIDENCE_PREVIEW);
-    const query = new URLSearchParams({ period });
+    // Pooled: the most recent postings from any month; otherwise the chosen month only.
+    const query = new URLSearchParams(pooledView ? {} : { period });
     if (activeRole) query.set("role", activeRole);
     if (country) query.set("country", country);
     void readApi<{ items: Evidence[] }>(
@@ -1167,17 +1188,17 @@ function MarketExplorer({
     return () => {
       active = false;
     };
-  }, [apiFetch, batch, country, period, activeRole, focusId]);
+  }, [apiFetch, batch, country, period, activeRole, focusId, pooledView]);
 
   useEffect(() => {
-    if (!batch || !focusId || !period) {
+    if (!batch || !focusId || !summaryPeriod) {
       setExplanation(null);
       return;
     }
     let active = true;
     setExplanation(null);
     setExplanationError(null);
-    const query = new URLSearchParams({ period });
+    const query = new URLSearchParams({ period: summaryPeriod });
     if (activeRole) query.set("role", activeRole);
     if (country) query.set("country", country);
     void readApi<Explanation>(
@@ -1193,7 +1214,7 @@ function MarketExplorer({
     return () => {
       active = false;
     };
-  }, [apiFetch, batch, country, period, activeRole, focusId]);
+  }, [apiFetch, batch, country, summaryPeriod, activeRole, focusId]);
   const visibleMatches = useMemo(
     () =>
       visibleSkills.filter((skill) =>
@@ -1203,23 +1224,8 @@ function MarketExplorer({
       ),
     [visibleSkills, search],
   );
-  const displayedSkills =
-    showAll || search.trim() ? visibleMatches : visibleMatches.slice(0, 10);
   useEffect(() => {
-    if (!selectedSkill || page !== "trends") return;
-    const frame = requestAnimationFrame(() => {
-      detailHeadingRef.current?.focus({ preventScroll: true });
-      detailHeadingRef.current?.scrollIntoView?.({
-        block: "start",
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "instant"
-          : "smooth",
-      });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [selectedSkill?.skill_id, page]);
-  useEffect(() => {
-    if (!selectedSkill || page !== "landscape") return;
+    if (!selectedSkill || page !== "skills") return;
     const frame = requestAnimationFrame(() => {
       const heading = selectionHeadingRef.current;
       heading?.focus({ preventScroll: true });
@@ -1307,12 +1313,21 @@ function MarketExplorer({
           <label htmlFor="career-period">Period</label>
           <NativeSelect
             id="career-period"
-            value={period}
+            value={pooledView ? "all" : period}
             onChange={(event) => {
-              setPeriod(event.target.value);
+              if (event.target.value === "all") setWindowValue("all");
+              else {
+                setPeriod(event.target.value);
+                setWindowValue("month");
+              }
               setSkillId(null);
             }}
           >
+            {page === "skills" && (
+              <NativeSelectOption value="all">
+                All months combined
+              </NativeSelectOption>
+            )}
             {report.periods
               .filter((item) => item.total_postings > 0)
               .map((item) => (
@@ -1335,28 +1350,32 @@ function MarketExplorer({
   const skillRows: UniverseSkill[] = useMemo(
     () =>
       visibleMatches.flatMap((skill) => {
-        const row = skill.periods.find((item) => item.period === period);
-        return row?.share_pct === null || row?.share_pct === undefined
+        const metric = metricFor(skill);
+        return metric === null || metric.share === null
           ? []
           : [
               {
                 id: skill.skill_id,
                 name: skill.name,
-                share: row.share_pct,
-                postings: row.postings_mentioning_skill,
-                total: row.total_postings,
-                change: row.change_percentage_points,
+                share: metric.share,
+                postings: metric.postings,
+                total: metric.total,
+                change: metric.change,
               },
             ];
       }),
-    [visibleMatches, period],
+    [visibleMatches, metricFor],
   );
   const BUBBLE_LIMIT = 24;
   const periodIndex = report?.periods.findIndex((item) => item.period === period) ?? -1;
-  const historyPeriods =
-    report && periodIndex >= 0
-      ? report.periods.slice(Math.max(0, periodIndex - 5), periodIndex + 1)
-      : [];
+  // Pooled: every month with postings; one month: up to six months ending there.
+  const historyPeriods = !report
+    ? []
+    : pooledView
+      ? report.periods.filter((item) => item.total_postings > 0)
+      : periodIndex >= 0
+        ? report.periods.slice(Math.max(0, periodIndex - 5), periodIndex + 1)
+        : [];
   const rankedSkills: RankedSkill[] = skillRows.map((row) => {
     const skill = visibleMatches.find((item) => item.skill_id === row.id);
     return {
@@ -1470,7 +1489,11 @@ function MarketExplorer({
   );
   const explanationBlock = focusId ? (
     <section className="career-explanation" aria-label="Plain-language summary">
-      <h3>The short version</h3>
+      <h3>
+        {pooledView && summaryPeriod
+          ? `In short, for ${formatMonth(summaryPeriod)}`
+          : "The short version"}
+      </h3>
       {explanationError ? (
         <p className="career-explanation-note">
           A written summary is unavailable right now. The numbers on this page
@@ -1507,101 +1530,85 @@ function MarketExplorer({
       )}
     </section>
   ) : null;
-  const selectionPanel =
-    skillId && selectedSkill ? (
-      <section
-        key={selectedSkill.skill_id}
-        className="career-selection-panel"
-        aria-live="polite"
-      >
-        <div className="career-section-heading">
-          <div>
-            <span className="career-eyebrow">
-              Selected{" "}
-              {selectedSkill.kind
-                ? KIND_SINGULAR[selectedSkill.kind].toLowerCase()
-                : "skill"}
-            </span>
-            <h2 ref={selectionHeadingRef} tabIndex={-1}>
-              {selectedSkill.name}
-            </h2>
-          </div>
-          <Button
-            variant="ghost"
-            onClick={() => setSkillId(null)}
+  const activeMetric = activeSkill ? metricFor(activeSkill) : null;
+  const skillDetail = activeSkill ? (
+    <section
+      key={activeSkill.skill_id}
+      className="career-selection-panel career-skill-detail"
+      aria-labelledby="career-skill-detail-title"
+      aria-live="polite"
+    >
+      <div className="career-section-heading">
+        <div>
+          <span className="career-eyebrow">
+            {activeSkill.kind ? KIND_SINGULAR[activeSkill.kind] : "Skill"}
+          </span>
+          <h2
+            id="career-skill-detail-title"
+            ref={selectionHeadingRef}
+            tabIndex={-1}
           >
-            Close
-          </Button>
+            {activeSkill.name}
+          </h2>
         </div>
-        {explanationError && (
-          <p>
-            {formatShare(
-              selectedSkill.periods.find(
-                (item) => item.period === period,
-              )?.share_pct ?? 0,
-            )}{" "}
-            of postings mention this skill (
-            <ChangeText
-              versusPrior
-              value={
-                selectedSkill.periods.find((item) => item.period === period)
-                  ?.change_percentage_points ?? null
-              }
-            />
-            ).
-          </p>
-        )}
-        <div className="career-selection-actions">
-          <Button
-            render={
-              <Link
-                to={
-                  "/trends?" +
-                  new URLSearchParams({
-                    skill: skillId,
-                    period,
-                    ...(scope === "all" ? {} : { role: scope }),
-                    ...(country ? { country } : {}),
-                    ...(kind === "all" ? {} : { kind }),
-                  }).toString()
-                }
-              />
-            }
-            nativeButton={false}
-          >
-            Open full trend and evidence{" "}
-            <ArrowRight data-icon="inline-end" />
-          </Button>
-        </div>
-        {explanationBlock}
-        <h3>Source excerpts</h3>
-        {evidenceList}
-      </section>
-    ) : null;
+      </div>
+      {activeMetric && activeMetric.share !== null && (
+        <p className="career-skill-headline">
+          <strong>{formatShare(activeMetric.share)}</strong> of{" "}
+          {pooledView ? `${windowLabel}` : formatMonth(period)} postings name
+          it ({activeMetric.postings.toLocaleString()} of{" "}
+          {activeMetric.total.toLocaleString()}).
+          {activeMetric.change !== null &&
+            activeMetric.changePeriod &&
+            ` In ${formatMonth(activeMetric.changePeriod)} it was ${formatChangeVersusPrior(activeMetric.change)}.`}
+        </p>
+      )}
+      <h3>Month by month</h3>
+      <SkillTrendChart
+        skill={activeSkill}
+        selectedPeriod={pooledView ? "" : period}
+        onSelectPeriod={(next) => {
+          setPeriod(next);
+          setWindowValue("month");
+        }}
+      />
+      {explanationBlock}
+      <h3>
+        {pooledView
+          ? "Recent postings that name it"
+          : `Postings from ${formatMonth(period)}`}
+      </h3>
+      {evidenceList}
+    </section>
+  ) : null;
   const pageTitle =
     page === "explore"
       ? "What are employers asking for right now?"
-      : page === "landscape"
-        ? "Skill landscape"
-        : page === "trends"
-          ? "Trends & evidence"
-          : "My skills";
+      : page === "skills"
+        ? "Skills"
+        : "My skills";
   const pageIntro =
     page === "explore"
       ? "Which technical skills job postings name, and how that is changing month to month."
-      : page === "landscape"
-        ? "Every skill in the chosen month, ranked by how many postings name it."
-        : page === "trends"
-          ? "How often a skill appears each month, with real postings behind the numbers."
-          : "Mark what you already know to see what is common but still unfamiliar.";
+      : page === "skills"
+        ? "Every skill these postings name, ranked across all months combined. Pick one for its monthly pattern and real postings."
+        : "Mark what you already know to see what is common but still unfamiliar.";
   const activePeriods = report?.periods.filter((item) => item.total_postings > 0) ?? [];
   const facts =
-    report && chosenPeriod && chosenPeriod.total_postings > 0
+    report &&
+    (pooledView
+      ? pooled && pooled.total > 0
+      : chosenPeriod && chosenPeriod.total_postings > 0)
       ? [
-          {
-            label: `Postings in ${formatShortMonth(period)} ${period.slice(0, 4)}`,
-            value: chosenPeriod.total_postings.toLocaleString(),
-          },
+          pooledView
+            ? {
+                label: "Postings combined",
+                value: (pooled?.total ?? 0).toLocaleString(),
+              }
+            : {
+                label: `Postings in ${formatShortMonth(period)} ${period.slice(0, 4)}`,
+                value: (chosenPeriod?.total_postings ?? 0).toLocaleString(),
+              },
           {
             label:
               kind === "all" ? "Skills observed" : `${KIND_LABELS[kind]} observed`,
@@ -1618,6 +1625,17 @@ function MarketExplorer({
           },
         ]
       : null;
+  const viewEmpty = pooledView
+    ? !pooled || pooled.total === 0
+    : !chosenPeriod || chosenPeriod.total_postings === 0;
+  const viewPartial = pooledView
+    ? pooled?.state === "partial"
+    : chosenPeriod?.state !== "complete";
+  const viewSmall = pooledView
+    ? pooled?.state === "insufficient_sample"
+    : chosenPeriod
+      ? !chosenPeriod.sample_sufficient
+      : false;
   const filterBar = (
     <section
       className="career-filter-bar"
@@ -1637,7 +1655,13 @@ function MarketExplorer({
               <span aria-hidden="true"> · </span>
             </>
           )}
-          <strong>{period ? formatMonth(period) : "Latest month"}</strong>
+          <strong>
+            {pooledView
+              ? `${windowLabel} combined`
+              : period
+                ? formatMonth(period)
+                : "Latest month"}
+          </strong>
         </p>
         <div className="career-filter-actions">
           <Button
@@ -1789,7 +1813,7 @@ function MarketExplorer({
           <div className="career-start-action">
             <Button
               size="lg"
-              render={<Link to="/landscape" />}
+              render={<Link to="/skills" />}
               nativeButton={false}
               role="link"
             >
@@ -1798,11 +1822,11 @@ function MarketExplorer({
             <Button
               variant="outline"
               size="lg"
-              render={<Link to="/trends" />}
+              render={<Link to="/gap" />}
               nativeButton={false}
               role="link"
             >
-              Compare months
+              See my gap report
             </Button>
           </div>
           <p className="career-start-hint">
@@ -1876,8 +1900,12 @@ function MarketExplorer({
           <>
             {filterBar}
             {kindSwitcher}
-            <p className="career-points-note">{POINTS_NOTE}</p>
-            {!chosenPeriod || chosenPeriod.total_postings === 0 ? (
+            <p className="career-points-note">
+              {pooledView
+                ? "Shares combine every month. The small line beside each skill is its share month by month."
+                : POINTS_NOTE}
+            </p>
+            {viewEmpty ? (
               <Empty className="career-empty">
                 <EmptyHeader>
                   <EmptyTitle>No postings for these filters</EmptyTitle>
@@ -1888,31 +1916,33 @@ function MarketExplorer({
               </Empty>
             ) : (
               <>
-                {chosenPeriod.state !== "complete" && (
+                {viewPartial && (
                   <Alert>
                     <AlertTitle>Analysis in progress</AlertTitle>
                     <AlertDescription>
                       Percentages are withheld until extraction finishes for
-                      this period. Counts are preliminary.
+                      {pooledView ? " every month" : " this period"}. Counts are
+                      preliminary.
                     </AlertDescription>
                   </Alert>
                 )}
-                {!chosenPeriod.sample_sufficient && (
+                {viewSmall && (
                   <Alert>
                     <AlertTitle>Small sample</AlertTitle>
                     <AlertDescription>
-                      Fewer than 30 postings: month-to-month comparisons are not
-                      reported.
+                      {pooledView
+                        ? "Fewer than 30 postings across these months: shares are not reported."
+                        : "Fewer than 30 postings: month-to-month comparisons are not reported."}
                     </AlertDescription>
                   </Alert>
                 )}
-                {page === "landscape" && (
+                {page === "skills" && (
                   <>
                     <div className="career-landscape-bar">
                       <div
                         className="career-view-toggle"
                         role="group"
-                        aria-label="Landscape view"
+                        aria-label="Skills view"
                       >
                         <button
                           type="button"
@@ -1931,14 +1961,17 @@ function MarketExplorer({
                       </div>
                       <FieldGroup>
                         <Field>
-                          <FieldLabel htmlFor="career-landscape-search">
+                          <FieldLabel htmlFor="career-skills-search">
                             Find a skill
                           </FieldLabel>
                           <Input
-                            id="career-landscape-search"
+                            id="career-skills-search"
                             type="search"
                             value={search}
-                            onChange={(event) => setSearch(event.target.value)}
+                            onChange={(event) => {
+                              setSearch(event.target.value);
+                              setShowAll(false);
+                            }}
                             placeholder="Search all skills"
                           />
                         </Field>
@@ -1956,9 +1989,10 @@ function MarketExplorer({
                                 Every skill, ranked
                               </h2>
                               <p>
-                                Share of {formatMonth(period)} postings that name
-                                each skill. Select one for its summary and
-                                postings.
+                                {pooledView
+                                  ? `Share of ${windowLabel} postings that name each skill.`
+                                  : `Share of ${formatMonth(period)} postings that name each skill.`}{" "}
+                                Select one for its pattern and postings.
                               </p>
                             </div>
                           </div>
@@ -1971,8 +2005,14 @@ function MarketExplorer({
                                     : rankedSkills.slice(0, 16)
                                 }
                                 maxShare={maxShare}
-                                selectedId={skillId}
+                                selectedId={activeSkill?.skill_id ?? null}
                                 onSelect={setSkillId}
+                                changeLabel={pooledView ? "Latest month" : "Change"}
+                                historyLabel={
+                                  pooledView
+                                    ? `${historyPeriods.length} months`
+                                    : "6 months"
+                                }
                               />
                               {!search.trim() && rankedSkills.length > 16 && (
                                 <Button
@@ -1995,287 +2035,97 @@ function MarketExplorer({
                             </p>
                           )}
                         </section>
-                        {selectionPanel ?? (
-                          <aside className="career-selection-placeholder">
-                            <p>
-                              Select a skill to see a plain-language summary and
-                              real postings that mention it.
-                            </p>
-                          </aside>
-                        )}
+                        {skillDetail}
                       </div>
                     ) : (
                       <div className="career-bubble-view" key="bubbles">
-                      <details className="career-chart-options">
-                        <summary>Chart options</summary>
-                      <div className="career-visual-controls">
-                        <div>
-                          <label htmlFor="career-size-by">Size by</label>
-                          <NativeSelect
-                            id="career-size-by"
-                            value={sizeBy}
-                            onChange={(event) =>
-                              setSizeBy(event.target.value as BubbleSize)
-                            }
-                          >
-                            <NativeSelectOption value="share">
-                              Posting share
-                            </NativeSelectOption>
-                            <NativeSelectOption value="change">
-                              Size of monthly change
-                            </NativeSelectOption>
-                          </NativeSelect>
-                        </div>
-                        <div>
-                          <label htmlFor="career-color-by">Colour by</label>
-                          <NativeSelect
-                            id="career-color-by"
-                            value={colorBy}
-                            onChange={(event) =>
-                              setColorBy(event.target.value as BubbleColor)
-                            }
-                          >
-                            <NativeSelectOption value="change">
-                              Change direction
-                            </NativeSelectOption>
-                            <NativeSelectOption value="share">
-                              Posting share
-                            </NativeSelectOption>
-                          </NativeSelect>
-                        </div>
-                      </div>
-                      </details>
-                      <section
-                        className="career-universe-section"
-                        aria-label="Interactive skill landscape"
-                      >
-                        <SkillUniverse
-                          skills={chartSkills}
-                          selectedId={skillId}
-                          onSelect={setSkillId}
-                          sizeBy={sizeBy}
-                          colorBy={colorBy}
-                        />
-                        <div className="career-universe-legend">
-                          {colorBy === "change" ? (
-                            <>
-                              <span data-tone="rising">Higher</span>
-                              <span data-tone="falling">Lower</span>
-                              <span data-tone="steady">Unchanged</span>
-                              <span data-tone="unknown">No comparison</span>
-                            </>
-                          ) : (
-                            <>
-                              <span data-tone="high">30% or more</span>
-                              <span data-tone="medium">10–29.9%</span>
-                              <span data-tone="low">Below 10%</span>
-                            </>
-                          )}
-                        </div>
-                        <p className="career-method-mini">
-                          Showing {chartSkills.length} of {skillRows.length}{" "}
-                          skills. Bubble position means nothing; area follows the
-                          chosen measure. Drag, zoom or use the arrow keys.{" "}
-                          {skillRows.length > BUBBLE_LIMIT && !search.trim() && (
-                            <button
-                              type="button"
-                              className="career-link-button"
-                              onClick={() => setShowAllBubbles((value) => !value)}
-                            >
-                              {showAllBubbles
-                                ? `Show only the ${BUBBLE_LIMIT} most common`
-                                : `Show all ${skillRows.length}`}
-                            </button>
-                          )}
-                        </p>
-                      </section>
-                      {selectionPanel}
-                      <section
-                        className="career-exact-index"
-                        aria-labelledby="career-exact-title"
-                      >
-                        <div className="career-section-heading">
-                          <div>
-                            <h2 id="career-exact-title">
-                              Every skill, exact values
-                            </h2>
-                            <p>
-                              Bubble sizes are an overview; use this list for
-                              precise comparison and keyboard access.
-                            </p>
-                          </div>
-                        </div>
-                        {skillRows.length ? (
-                          <>
-                            <ol>
-                              {(showAll || search.trim()
-                                ? skillRows
-                                : skillRows.slice(0, 16)
-                              ).map((skill) => (
-                                <li key={skill.id}>
-                                  <button
-                                    type="button"
-                                    onClick={() => setSkillId(skill.id)}
-                                  >
-                                    <span>{skill.name}</span>
-                                    <strong>{formatShare(skill.share)}</strong>
-                                    <small>
-                                      {skill.postings.toLocaleString()} of{" "}
-                                      {skill.total.toLocaleString()} postings ·{" "}
-                                      <ChangeText value={skill.change} />
-                                    </small>
-                                  </button>
-                                </li>
-                              ))}
-                            </ol>
-                            {!search.trim() && skillRows.length > 16 && (
-                              <Button
-                                variant="ghost"
-                                onClick={() => setShowAll((value) => !value)}
+                        <details className="career-chart-options">
+                          <summary>Chart options</summary>
+                          <div className="career-visual-controls">
+                            <div>
+                              <label htmlFor="career-size-by">Size by</label>
+                              <NativeSelect
+                                id="career-size-by"
+                                value={sizeBy}
+                                onChange={(event) =>
+                                  setSizeBy(event.target.value as BubbleSize)
+                                }
                               >
-                                {showAll
-                                  ? "Show top 16"
-                                  : "Show all " +
-                                    skillRows.length +
-                                    " skills"}{" "}
-                                <ChevronDown aria-hidden="true" />
-                              </Button>
+                                <NativeSelectOption value="share">
+                                  Posting share
+                                </NativeSelectOption>
+                                <NativeSelectOption value="change">
+                                  Size of latest monthly change
+                                </NativeSelectOption>
+                              </NativeSelect>
+                            </div>
+                            <div>
+                              <label htmlFor="career-color-by">Colour by</label>
+                              <NativeSelect
+                                id="career-color-by"
+                                value={colorBy}
+                                onChange={(event) =>
+                                  setColorBy(event.target.value as BubbleColor)
+                                }
+                              >
+                                <NativeSelectOption value="change">
+                                  Latest change direction
+                                </NativeSelectOption>
+                                <NativeSelectOption value="share">
+                                  Posting share
+                                </NativeSelectOption>
+                              </NativeSelect>
+                            </div>
+                          </div>
+                        </details>
+                        <section
+                          className="career-universe-section"
+                          aria-label="Interactive skill landscape"
+                        >
+                          <SkillUniverse
+                            skills={chartSkills}
+                            selectedId={activeSkill?.skill_id ?? null}
+                            onSelect={setSkillId}
+                            sizeBy={sizeBy}
+                            colorBy={colorBy}
+                          />
+                          <div className="career-universe-legend">
+                            {colorBy === "change" ? (
+                              <>
+                                <span data-tone="rising">Higher</span>
+                                <span data-tone="falling">Lower</span>
+                                <span data-tone="steady">Unchanged</span>
+                                <span data-tone="unknown">No comparison</span>
+                              </>
+                            ) : (
+                              <>
+                                <span data-tone="high">30% or more</span>
+                                <span data-tone="medium">10–29.9%</span>
+                                <span data-tone="low">Below 10%</span>
+                              </>
                             )}
-                          </>
-                        ) : (
-                          <p>
-                            No matching measurable skills. Try a broader search.
+                          </div>
+                          <p className="career-method-mini">
+                            Showing {chartSkills.length} of {skillRows.length}{" "}
+                            skills. Bubble position means nothing; area follows
+                            the chosen measure, and colour the latest monthly
+                            change. Drag, zoom or use the arrow keys.{" "}
+                            {skillRows.length > BUBBLE_LIMIT && !search.trim() && (
+                              <button
+                                type="button"
+                                className="career-link-button"
+                                onClick={() => setShowAllBubbles((value) => !value)}
+                              >
+                                {showAllBubbles
+                                  ? `Show only the ${BUBBLE_LIMIT} most common`
+                                  : `Show all ${skillRows.length}`}
+                              </button>
+                            )}
                           </p>
-                        )}
-                      </section>
+                        </section>
+                        {skillDetail}
                       </div>
                     )}
-                  </>
-                )}
-                {page === "trends" && (
-                  <>
-                    <div className="career-trends-search">
-                      <FieldGroup>
-                        <Field>
-                          <FieldLabel htmlFor="career-trend-search">
-                            Find a skill
-                          </FieldLabel>
-                          <Input
-                            id="career-trend-search"
-                            type="search"
-                            value={search}
-                            onChange={(event) => {
-                              setSearch(event.target.value);
-                              setShowAll(false);
-                            }}
-                            placeholder="Search observed skills"
-                          />
-                        </Field>
-                      </FieldGroup>
-                      <span>{visibleMatches.length} matches</span>
-                    </div>
-                    <div className="career-trends-layout">
-                      <section
-                        className="career-trends-list"
-                        aria-labelledby="career-trends-list-title"
-                      >
-                        <h2 id="career-trends-list-title">Observed skills</h2>
-                        {visibleMatches.length ? (
-                          <ol>
-                            {displayedSkills.map((skill) => {
-                              const row = skill.periods.find(
-                                (item) => item.period === period,
-                              )!;
-                              return (
-                                <li key={skill.skill_id}>
-                                  <button
-                                    type="button"
-                                    data-selected={
-                                      activeSkill?.skill_id === skill.skill_id
-                                    }
-                                    onClick={() => setSkillId(skill.skill_id)}
-                                  >
-                                    <strong>{skill.name}</strong>
-                                    <span>
-                                      {row.share_pct === null
-                                        ? "Pending"
-                                        : formatShare(row.share_pct)}
-                                    </span>
-                                    <small>
-                                      {row.postings_mentioning_skill.toLocaleString()}{" "}
-                                      of {row.total_postings.toLocaleString()}{" "}
-                                      postings ·{" "}
-                                      <ChangeText
-                                        value={row.change_percentage_points}
-                                      />
-                                    </small>
-                                  </button>
-                                </li>
-                              );
-                            })}
-                          </ol>
-                        ) : (
-                          <p>No matching skills.</p>
-                        )}
-                        {!search.trim() && visibleMatches.length > 10 && (
-                          <Button
-                            variant="ghost"
-                            onClick={() => setShowAll((value) => !value)}
-                          >
-                            {showAll
-                              ? "Show top 10"
-                              : "Show all " + visibleMatches.length}
-                            <ChevronDown aria-hidden="true" />
-                          </Button>
-                        )}
-                      </section>
-                      <div className="career-trends-detail">
-                        {activeSkill ? (
-                          <>
-                            <section className="career-trend-section">
-                              <div className="career-section-heading">
-                                <div>
-                                  <span className="career-eyebrow">
-                                    Monthly pattern
-                                  </span>
-                                  <h2 ref={detailHeadingRef} tabIndex={-1}>
-                                    {activeSkill.name}
-                                  </h2>
-                                  <p>
-                                    Share of eligible postings that mention the
-                                    skill.
-                                  </p>
-                                </div>
-                              </div>
-                              <SkillTrendChart
-                                skill={activeSkill}
-                                selectedPeriod={period}
-                                onSelectPeriod={setPeriod}
-                              />
-                            </section>
-                            {focusId && (
-                              <section className="career-trend-section">
-                                {explanationBlock}
-                              </section>
-                            )}
-                            <section className="career-evidence">
-                              <div className="career-section-heading">
-                                <div>
-                                  <h2>Source evidence</h2>
-                                  <p>
-                                    Real posting excerpts from{" "}
-                                    {formatMonth(period)}, one per posting.
-                                  </p>
-                                </div>
-                              </div>
-                              {evidenceList}
-                            </section>
-                          </>
-                        ) : (
-                          <p>No skill trend is available for this period.</p>
-                        )}
-                      </div>
-                    </div>
                   </>
                 )}
                 {page === "my-skills" && (
@@ -2387,7 +2237,7 @@ function MarketExplorer({
                                 </span>
                                 <Link
                                   to={
-                                    "/trends?" +
+                                    "/skills?" +
                                     new URLSearchParams({
                                       skill: skill.skill_id,
                                       period,

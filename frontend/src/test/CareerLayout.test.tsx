@@ -24,8 +24,8 @@ function renderLayout() {
     <MemoryRouter initialEntries={["/"]}>
       <Routes>
         <Route element={<CareerLayout />}>
-          <Route index element={<Link to="/trends">Open trends</Link>} />
-          <Route path="trends" element={<p>Trends page</p>} />
+          <Route index element={<Link to="/skills">Open skills</Link>} />
+          <Route path="skills" element={<p>Skills page</p>} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -59,8 +59,8 @@ test("the menu button controls the links, and the account menu never hides insid
 test("choosing a destination closes the menu", () => {
   renderLayout();
   fireEvent.click(screen.getByRole("button", { name: "Menu" }));
-  fireEvent.click(screen.getByRole("link", { name: "Trends & evidence" }));
-  expect(screen.getByText("Trends page")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("link", { name: "Skills" }));
+  expect(screen.getByText("Skills page")).toBeInTheDocument();
   expect(screen.getByRole("navigation", { name: "Student navigation" })).toHaveAttribute(
     "data-open",
     "false",

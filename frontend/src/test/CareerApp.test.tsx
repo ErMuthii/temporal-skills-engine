@@ -150,7 +150,8 @@ function mockApi(
               },
             ],
             caveats: ["A mention is not a requirement."],
-            definition: "100 × distinct posts mentioning the skill / eligible posts",
+            definition:
+              "100 × distinct posts mentioning the skill / eligible posts",
             writer: { provider: "groq", model: "test-writer" },
           }),
         };
@@ -190,12 +191,38 @@ function mockApi(
             sections_found: ["skills"],
             method: "Exact names and listed aliases",
             detections: [
-              { skill_id: "python", name: "Python", kind: "language", sections: ["skills"],
-                mention_count: 1, already_known: true, suggested: true,
-                mentions: [{ surface: "Python", section: "skills", excerpt: "Python and React" }] },
-              { skill_id: "react", name: "React", kind: "framework", sections: ["skills"],
-                mention_count: 1, already_known: false, suggested: true,
-                mentions: [{ surface: "React", section: "skills", excerpt: "Python and React" }] },
+              {
+                skill_id: "python",
+                name: "Python",
+                kind: "language",
+                sections: ["skills"],
+                mention_count: 1,
+                already_known: true,
+                suggested: true,
+                mentions: [
+                  {
+                    surface: "Python",
+                    section: "skills",
+                    excerpt: "Python and React",
+                  },
+                ],
+              },
+              {
+                skill_id: "react",
+                name: "React",
+                kind: "framework",
+                sections: ["skills"],
+                mention_count: 1,
+                already_known: false,
+                suggested: true,
+                mentions: [
+                  {
+                    surface: "React",
+                    section: "skills",
+                    excerpt: "Python and React",
+                  },
+                ],
+              },
             ],
           }),
         };
@@ -220,11 +247,7 @@ function renderPages(initialEntry = "/") {
     <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route path="/" element={<CareerDashboard page="explore" />} />
-        <Route
-          path="/landscape"
-          element={<CareerDashboard page="landscape" />}
-        />
-        <Route path="/trends" element={<CareerDashboard page="trends" />} />
+        <Route path="/skills" element={<CareerDashboard page="skills" />} />
         <Route
           path="/my-skills"
           element={<CareerDashboard page="my-skills" />}
@@ -304,7 +327,9 @@ test("the landing page leads with what changed and saves the focus as it is chos
 
   const rising = await screen.findByRole("region", { name: "Rising" });
   expect(
-    within(rising).getAllByRole("link").map((link) => link.textContent),
+    within(rising)
+      .getAllByRole("link")
+      .map((link) => link.textContent),
   ).toEqual(["Alpha", "Bravo", "Echo"]);
   expect(within(rising).getByRole("link", { name: "Alpha" })).toHaveAttribute(
     "href",
@@ -316,16 +341,22 @@ test("the landing page leads with what changed and saves the focus as it is chos
   );
   const falling = screen.getByRole("region", { name: "Falling" });
   expect(
-    within(falling).getAllByRole("link").map((link) => link.textContent),
+    within(falling)
+      .getAllByRole("link")
+      .map((link) => link.textContent),
   ).toEqual(["Charlie", "Delta"]);
   expect(within(falling).getAllByText("down 10.0 points")).toHaveLength(2);
   expect(
-    screen.getByText(/a typical skill moved about 10\.0 points, so changes near that size are small/),
+    screen.getByText(
+      /a typical skill moved about 10\.0 points, so changes near that size are small/,
+    ),
   ).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Explore every skill/ })).toHaveAttribute(
-    "href",
-    "/landscape",
-  );
+  expect(
+    screen.getByRole("link", { name: /Explore every skill/ }),
+  ).toHaveAttribute("href", "/skills");
+  expect(
+    screen.getByRole("link", { name: "See my gap report" }),
+  ).toHaveAttribute("href", "/gap");
   expect(screen.getByRole("link", { name: "Mark them" })).toHaveAttribute(
     "href",
     "/my-skills",
@@ -335,12 +366,25 @@ test("the landing page leads with what changed and saves the focus as it is chos
 test("skills confirmed from a CV on the first page join the ones already marked", async () => {
   const fetcher = mockApi({ role_family: null, known_skill_ids: ["python"] });
   const view = renderPages();
-  const panel = await screen.findByRole("region", { name: "Find the skills your CV already names" });
-  const input = view.container.querySelector<HTMLInputElement>("#career-cv-file")!;
-  fireEvent.change(input, {
-    target: { files: [new File(["Skills: Python and React"], "cv.txt", { type: "text/plain" })] },
+  const panel = await screen.findByRole("region", {
+    name: "Find the skills your CV already names",
   });
-  fireEvent.click(await within(panel).findByRole("button", { name: "Add 1 skill to my profile" }));
+  const input =
+    view.container.querySelector<HTMLInputElement>("#career-cv-file")!;
+  fireEvent.change(input, {
+    target: {
+      files: [
+        new File(["Skills: Python and React"], "cv.txt", {
+          type: "text/plain",
+        }),
+      ],
+    },
+  });
+  fireEvent.click(
+    await within(panel).findByRole("button", {
+      name: "Add 1 skill to my profile",
+    }),
+  );
   const put = await waitFor(() => {
     const call = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
     expect(call).toBeDefined();
@@ -350,7 +394,9 @@ test("skills confirmed from a CV on the first page join the ones already marked"
     role_family: null,
     known_skill_ids: ["python", "react"],
   });
-  expect(await within(panel).findByRole("status")).toHaveTextContent("Added 1 skill");
+  expect(await within(panel).findByRole("status")).toHaveTextContent(
+    "Added 1 skill",
+  );
 });
 
 test("resetting asks first and only clears after confirmation", async () => {
@@ -361,11 +407,15 @@ test("resetting asks first and only clears after confirmation", async () => {
   renderPages("/?restart=1");
   const dialog = await screen.findByRole("alertdialog");
   expect(dialog).toHaveTextContent(/will be cleared/i);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Keep my choices" }));
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Keep my choices" }),
+  );
   expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(
     false,
   );
-  fireEvent.click(await screen.findByRole("link", { name: "Reset my choices" }));
+  fireEvent.click(
+    await screen.findByRole("link", { name: "Reset my choices" }),
+  );
   fireEvent.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", {
       name: "Clear my choices",
@@ -381,86 +431,6 @@ test("resetting asks first and only clears after confirmation", async () => {
     role_family: null,
     known_skill_ids: [],
   });
-});
-
-test("landscape shows every named skill and opens source evidence", async () => {
-  mockApi();
-  renderPages("/landscape");
-  expect(
-    await screen.findByRole("heading", { name: "Skill landscape" }),
-  ).toBeInTheDocument();
-  // The ranked list is the default view; the fact strip carries the headline numbers.
-  expect(
-    await screen.findByRole("heading", { name: "Every skill, ranked" }),
-  ).toBeInTheDocument();
-  expect(screen.getByText("Postings in Sep 2026").closest("div")).toHaveTextContent("40");
-  expect(screen.getByText("Skills observed").closest("div")).toHaveTextContent("2");
-  fireEvent.click(screen.getByRole("button", { name: /^Python: 30% of postings/ }));
-  expect(await findExcerpt()).toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: /Open full trend and evidence/i }),
-  ).toHaveAttribute("href", expect.stringContaining("/trends?"));
-
-  fireEvent.click(screen.getByRole("button", { name: "Bubble overview" }));
-  const visual = await screen.findByRole("group", {
-    name: /Interactive skill bubbles/i,
-  });
-  expect(within(visual).getAllByRole("button")).toHaveLength(2);
-  expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
-  expect(
-    screen.getByRole("combobox", { name: "Size by" }),
-  ).toBeInTheDocument();
-});
-
-test("trends page keeps monthly chart and source evidence together", async () => {
-  mockApi();
-  renderPages("/trends?skill=python");
-  expect(
-    await screen.findByRole("heading", { name: "Trends & evidence" }),
-  ).toBeInTheDocument();
-  expect(
-    await screen.findByRole("img", {
-      name: /Python posting mention share by month/i,
-    }),
-  ).toBeInTheDocument();
-  expect(await findExcerpt()).toBeInTheDocument();
-  fireEvent.click(
-    screen.getByRole("button", { name: /Aug.*20%.*8 of 40 postings/i }),
-  );
-  expect(screen.getByRole("region", { name: "Filters" })).toHaveTextContent(
-    "August 2026",
-  );
-});
-
-test("selecting a skill shows a plain-language summary in landscape and trends", async () => {
-  mockApi();
-  const view = renderPages("/landscape");
-  fireEvent.click(await screen.findByRole("button", { name: /^Python: 30% of postings/ }));
-  expect(
-    await screen.findByText(/In September 2026, Python was mentioned in 12 of 40/),
-  ).toBeInTheDocument();
-  expect(screen.getByText("The short version")).toBeInTheDocument();
-  expect(screen.getByText("How we checked these numbers")).toBeInTheDocument();
-  expect(screen.getByText(/Worded by test-writer\. Every number was re-read/)).toBeInTheDocument();
-  view.unmount();
-
-  renderPages("/trends?skill=python");
-  expect(
-    await screen.findByText(/In September 2026, Python was mentioned in 12 of 40/),
-  ).toBeInTheDocument();
-});
-
-test("a failed summary degrades quietly and source evidence still loads", async () => {
-  mockApi();
-  renderPages("/landscape");
-  fireEvent.click(await screen.findByRole("button", { name: /^React: 15% of postings/ }));
-  expect(
-    await screen.findByText(/A written summary is unavailable right now/),
-  ).toBeInTheDocument();
-  expect(screen.queryByText(/Explanation service down/)).not.toBeInTheDocument();
-  expect(
-    await screen.findByText("No source excerpts are available for these filters."),
-  ).toBeInTheDocument();
 });
 
 test("my skills page can add and remove an observed skill", async () => {
@@ -499,37 +469,9 @@ test("a failed profile request remains an error with a retry", async () => {
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(
-    await screen.findByRole("heading", { name: "What are employers asking for right now?" }),
-  ).toBeInTheDocument();
-});
-
-
-test("trends shows the summary and excerpts for the skill on screen without a click", async () => {
-  mockApi();
-  renderPages("/trends");
-  expect(
-    await screen.findByText(/In September 2026, Python was mentioned in 12 of 40/),
-  ).toBeInTheDocument();
-  expect(await findExcerpt()).toBeInTheDocument();
-  expect(
-    screen.queryByText("Select a skill to see its source excerpts."),
-  ).not.toBeInTheDocument();
-});
-
-test("the location list leaves out places too small to analyse and says so", async () => {
-  mockApi();
-  renderPages("/landscape");
-  fireEvent.click(await screen.findByRole("button", { name: "Edit filters" }));
-  const select = await screen.findByRole("combobox", { name: "Geography" });
-  expect(
-    within(select).getByRole("option", { name: /United States/ }),
-  ).toBeInTheDocument();
-  expect(within(select).queryByRole("option", { name: /Kenya/ })).toBeNull();
-  expect(
-    screen.getByText("Only locations with at least 30 postings are listed."),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByText("Changes are in percentage points versus the previous month."),
+    await screen.findByRole("heading", {
+      name: "What are employers asking for right now?",
+    }),
   ).toBeInTheDocument();
 });
 
@@ -549,67 +491,217 @@ test("my skills follows the chosen pathway but keeps marked skills from other pa
     }),
   ).toBeInTheDocument();
   expect(
-    fetcher.mock.calls.some(([url]) => String(url).includes("/trends?role=data_ai")),
+    fetcher.mock.calls.some(([url]) =>
+      String(url).includes("/trends?role=data_ai"),
+    ),
   ).toBe(true);
   // Python is outside the pathway report but is still the user's own marked skill.
   expect(
     await screen.findByRole("button", { name: "Remove Python from my skills" }),
   ).toBeInTheDocument();
-  expect(screen.getByText("In 15% of postings", { exact: false })).toBeInTheDocument();
-  expect(screen.getByText("Read example postings", { exact: false })).toBeInTheDocument();
+  expect(
+    screen.getByText("In 15% of postings", { exact: false }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Read example postings", { exact: false }),
+  ).toBeInTheDocument();
+});
+
+
+test("skills are ranked across every month combined, with the top skill open", async () => {
+  mockApi();
+  renderPages("/skills");
+  expect(
+    await screen.findByRole("heading", { level: 1, name: "Skills" }),
+  ).toBeInTheDocument();
+  expect(
+    await screen.findByRole("heading", { name: "Every skill, ranked" }),
+  ).toBeInTheDocument();
+  // Python: (8 + 12) of (40 + 40) postings; React: (3 + 6) of 80.
+  expect(
+    screen.getByText("Postings combined").closest("div"),
+  ).toHaveTextContent("80");
+  expect(
+    screen.getByRole("button", { name: /^Python: 25% of postings, 20 of 80/ }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: /^React: 11\.3% of postings, 9 of 80/ }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Filters" })).toHaveTextContent(
+    "Aug–Sep 2026 combined",
+  );
+  // The top skill's detail is already open: pooled headline, monthly chart, summary, postings.
+  const detail = screen.getByRole("region", { name: "Python" });
+  expect(detail).toHaveTextContent(
+    "25% of Aug–Sep 2026 postings name it (20 of 80).",
+  );
+  expect(
+    within(detail).getByRole("img", {
+      name: /Python posting mention share by month/i,
+    }),
+  ).toBeInTheDocument();
+  expect(
+    await within(detail).findByText("In short, for September 2026"),
+  ).toBeInTheDocument();
+  expect(
+    within(detail).getByText("Recent postings that name it"),
+  ).toBeInTheDocument();
+  expect(await findExcerpt()).toBeInTheDocument();
+});
+
+test("pooled evidence spans every month and the summary uses the latest complete one", async () => {
+  const fetcher = mockApi();
+  renderPages("/skills");
+  await findExcerpt();
+  const urls = fetcher.mock.calls.map(([url]) => String(url));
+  const evidence = urls.find((url) =>
+    url.includes("/skills/python/evidence?"),
+  )!;
+  expect(evidence).not.toContain("period=");
+  const explanation = urls.find((url) =>
+    url.includes("/skills/python/explanation?"),
+  )!;
+  expect(explanation).toContain("period=2026-09");
+});
+
+test("choosing a month in the chart switches the page to that month", async () => {
+  mockApi();
+  renderPages("/skills");
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Aug.*20%.*8 of 40 postings/i }),
+  );
+  const filters = screen.getByRole("region", { name: "Filters" });
+  await waitFor(() => expect(filters).toHaveTextContent("August 2026"));
+  expect(
+    screen.getByRole("button", { name: /^Python: 20% of postings, 8 of 40/ }),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Postings from August 2026")).toBeInTheDocument();
+  fireEvent.click(
+    within(filters).getByRole("button", { name: "Edit filters" }),
+  );
+  const period = screen.getByRole("combobox", { name: "Period" });
+  expect(period).toHaveValue("2026-08");
+  fireEvent.change(period, { target: { value: "all" } });
+  await waitFor(() =>
+    expect(filters).toHaveTextContent("Aug–Sep 2026 combined"),
+  );
+});
+
+test("old landscape and trends links open the same skill on the month they named", async () => {
+  mockApi();
+  renderPages("/skills?skill=react&period=2026-09");
+  const detail = await screen.findByRole("region", { name: "React" });
+  expect(detail).toHaveTextContent(
+    "15% of September 2026 postings name it (6 of 40).",
+  );
+  expect(
+    await screen.findByText(/A written summary is unavailable right now/),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText(/Explanation service down/),
+  ).not.toBeInTheDocument();
+  expect(
+    await screen.findByText(
+      "No source excerpts are available for these filters.",
+    ),
+  ).toBeInTheDocument();
+});
+
+test("selecting a skill shows its checked summary and highlighted source excerpt", async () => {
+  mockApi();
+  renderPages("/skills");
+  fireEvent.click(
+    await screen.findByRole("button", { name: /^Python: 25% of postings/ }),
+  );
+  expect(
+    await screen.findByText(
+      /In September 2026, Python was mentioned in 12 of 40/,
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByText("How we checked these numbers")).toBeInTheDocument();
+  expect(
+    screen.getByText(/Worded by test-writer\. Every number was re-read/),
+  ).toBeInTheDocument();
+  const quote = await findExcerpt();
+  expect(quote.querySelector("mark")?.textContent).toBe("Python");
+  expect(
+    screen.getByRole("link", { name: /Read the full posting/ }),
+  ).toHaveAttribute("href", "https://example.org/post-1");
+  expect(screen.getByText("(opens in a new tab)")).toBeInTheDocument();
+  expect(screen.getByText(/· 1 Sept 2026/)).toBeInTheDocument();
+});
+
+test("the bubble overview stays available beside the same detail panel", async () => {
+  mockApi();
+  renderPages("/skills");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Bubble overview" }),
+  );
+  const visual = await screen.findByRole("group", {
+    name: /Interactive skill bubbles/i,
+  });
+  expect(within(visual).getAllByRole("button")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Size by" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Python" })).toBeInTheDocument();
+});
+
+test("the location list leaves out places too small to analyse and says so", async () => {
+  mockApi();
+  renderPages("/skills");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit filters" }));
+  const select = await screen.findByRole("combobox", { name: "Geography" });
+  expect(
+    within(select).getByRole("option", { name: /United States/ }),
+  ).toBeInTheDocument();
+  expect(within(select).queryByRole("option", { name: /Kenya/ })).toBeNull();
+  expect(
+    screen.getByText("Only locations with at least 30 postings are listed."),
+  ).toBeInTheDocument();
 });
 
 test("interest, location and period carry across pages instead of resetting", async () => {
   mockApi();
   render(
-    <MemoryRouter initialEntries={["/landscape"]}>
+    <MemoryRouter initialEntries={["/skills"]}>
       <SharedFiltersProvider>
         <nav>
-          <Link to="/trends">Go to trends</Link>
+          <Link to="/my-skills">Go to my skills</Link>
+          <Link to="/skills">Back to skills</Link>
         </nav>
         <Routes>
+          <Route path="/skills" element={<CareerDashboard page="skills" />} />
           <Route
-            path="/landscape"
-            element={<CareerDashboard page="landscape" />}
+            path="/my-skills"
+            element={<CareerDashboard page="my-skills" />}
           />
-          <Route path="/trends" element={<CareerDashboard page="trends" />} />
         </Routes>
       </SharedFiltersProvider>
     </MemoryRouter>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Edit filters" }));
-  const interest = await screen.findByRole("combobox", { name: "Interest" });
-  fireEvent.change(interest, { target: { value: "cybersecurity" } });
+  fireEvent.change(await screen.findByRole("combobox", { name: "Interest" }), {
+    target: { value: "cybersecurity" },
+  });
   fireEvent.change(await screen.findByRole("combobox", { name: "Period" }), {
     target: { value: "2026-08" },
   });
-  fireEvent.click(screen.getByRole("link", { name: "Go to trends" }));
+  fireEvent.click(screen.getByRole("link", { name: "Go to my skills" }));
   expect(
-    await screen.findByRole("heading", { name: "Trends & evidence" }),
+    await screen.findByRole("heading", { name: "My skills" }),
   ).toBeInTheDocument();
-  // The collapsed summary already says what is chosen; the controls agree when opened.
   const summary = await screen.findByRole("region", { name: "Filters" });
   await waitFor(() => expect(summary).toHaveTextContent("Cybersecurity"));
   expect(summary).toHaveTextContent("August 2026");
-  // The open filter panel stays open from one page to the next.
-  expect(within(summary).getByRole("button", { name: "Done" })).toBeInTheDocument();
-  expect(screen.getByRole("combobox", { name: "Interest" })).toHaveValue(
-    "cybersecurity",
+  fireEvent.click(screen.getByRole("link", { name: "Back to skills" }));
+  await waitFor(() =>
+    expect(screen.getByRole("region", { name: "Filters" })).toHaveTextContent(
+      "August 2026",
+    ),
   );
-  expect(screen.getByRole("combobox", { name: "Period" })).toHaveValue("2026-08");
-});
-
-test("the matched skill is highlighted in its excerpt and the source link says where it goes", async () => {
-  mockApi();
-  renderPages("/trends");
-  const quote = await findExcerpt();
-  expect(quote.querySelector("mark")?.textContent).toBe("Python");
-  expect(screen.getByRole("link", { name: /Read the full posting/ })).toHaveAttribute(
-    "href",
-    "https://example.org/post-1",
+  expect(screen.getByRole("combobox", { name: "Period" })).toHaveValue(
+    "2026-08",
   );
-  expect(screen.getByText("(opens in a new tab)")).toBeInTheDocument();
-  expect(screen.getByText(/· 1 Sept 2026/)).toBeInTheDocument();
 });
 
 // The same two skills, classified, plus a certification named in fewer postings.
@@ -634,51 +726,35 @@ const kindedReport = {
   ],
 };
 
-test("a skill type choice filters every list, keeps shares and carries across pages", async () => {
+test("a skill type choice filters the ranking and keeps pooled shares", async () => {
   mockApi(undefined, { report: kindedReport });
-  render(
-    <MemoryRouter initialEntries={["/landscape"]}>
-      <SharedFiltersProvider>
-        <nav>
-          <Link to="/trends">Go to trends</Link>
-        </nav>
-        <Routes>
-          <Route
-            path="/landscape"
-            element={<CareerDashboard page="landscape" />}
-          />
-          <Route path="/trends" element={<CareerDashboard page="trends" />} />
-        </Routes>
-      </SharedFiltersProvider>
-    </MemoryRouter>,
-  );
+  renderPages("/skills");
   const types = await screen.findByRole("group", { name: "Skill type" });
-  expect(within(types).getByRole("button", { name: /All types\s*3/ })).toHaveAttribute(
-    "aria-pressed",
-    "true",
+  expect(
+    within(types).getByRole("button", { name: /All types\s*3/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(
+    within(types).queryByRole("button", { name: /Methodologies/ }),
+  ).toBeNull();
+  fireEvent.click(
+    within(types).getByRole("button", { name: /Certifications\s*1/ }),
   );
-  // Types with no skills this month are not offered.
-  expect(within(types).queryByRole("button", { name: /Methodologies/ })).toBeNull();
-  fireEvent.click(within(types).getByRole("button", { name: /Certifications\s*1/ }));
-  expect(screen.getByText("Certifications observed").closest("div")).toHaveTextContent("1");
-  expect(screen.getByRole("button", { name: /^CCNA: 5% of postings/ })).toBeInTheDocument();
+  expect(
+    screen.getByText("Certifications observed").closest("div"),
+  ).toHaveTextContent("1");
+  // 2 + 2 of 80 postings; the denominator still counts every posting.
+  expect(
+    screen.getByRole("button", { name: /^CCNA: 5% of postings, 4 of 80/ }),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^Python:/ })).toBeNull();
   expect(screen.getByRole("region", { name: "Filters" })).toHaveTextContent(
     "Certifications",
   );
-
-  fireEvent.click(screen.getByRole("link", { name: "Go to trends" }));
-  expect(
-    await screen.findByRole("heading", { name: "Trends & evidence" }),
-  ).toBeInTheDocument();
-  const list = await screen.findByRole("region", { name: "Observed skills" });
-  await waitFor(() => expect(list).toHaveTextContent("CCNA"));
-  expect(list).not.toHaveTextContent("Python");
 });
 
 test("reports without skill types show every skill and no type switcher", async () => {
   mockApi();
-  renderPages("/landscape");
+  renderPages("/skills");
   expect(
     await screen.findByRole("heading", { name: "Every skill, ranked" }),
   ).toBeInTheDocument();

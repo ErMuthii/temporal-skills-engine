@@ -5,6 +5,7 @@ import {
   Link,
   Navigate,
   RouterProvider,
+  useLocation,
 } from "react-router-dom";
 import DashboardLayout, { apiBaseUrl } from "./DashboardLayout";
 import Overview from "./Overview";
@@ -109,6 +110,12 @@ const routes = [
   },
 ];
 
+// Old links keep their skill, period and filters.
+function RedirectToSkills() {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: "/skills", search }} replace />;
+}
+
 const applicationRoutes = [
   { path: "/sign-in/*", element: <SignInScreen mode="sign-in" /> },
   { path: "/sign-up/*", element: <SignInScreen mode="sign-up" /> },
@@ -120,8 +127,10 @@ const applicationRoutes = [
         element: <CareerLayout />,
         children: [
           { index: true, element: <CareerDashboard page="explore" /> },
-          { path: "landscape", element: <CareerDashboard page="landscape" /> },
-          { path: "trends", element: <CareerDashboard page="trends" /> },
+          { path: "skills", element: <CareerDashboard page="skills" /> },
+          // Skill landscape and Trends & evidence became one Skills page.
+          { path: "landscape", element: <RedirectToSkills /> },
+          { path: "trends", element: <RedirectToSkills /> },
           { path: "my-skills", element: <CareerDashboard page="my-skills" /> },
           { path: "gap", element: <CareerGap /> },
           // The one-month report became part of the gap report.

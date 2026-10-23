@@ -48,17 +48,22 @@ function Sparkline({ values }: { values: Array<number | null> }) {
   );
 }
 
-/** Every skill for the month, longest bar first, with exact values beside each bar. */
+/** Every skill in the view, longest bar first, with exact values beside each bar. */
 export default function SkillRanking({
   skills,
   maxShare,
   selectedId,
   onSelect,
+  changeLabel = "Change",
+  historyLabel = "6 months",
 }: {
   skills: RankedSkill[];
   maxShare: number;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** Column names; the pooled view shows the latest month's change and every month. */
+  changeLabel?: string;
+  historyLabel?: string;
 }) {
   return (
     <div className="skill-ranking">
@@ -66,8 +71,8 @@ export default function SkillRanking({
         <span />
         <span>Skill</span>
         <span>Share of postings</span>
-        <span>Change</span>
-        <span>6 months</span>
+        <span>{changeLabel}</span>
+        <span>{historyLabel}</span>
       </div>
       <ol>
         {skills.map((skill, index) => (

@@ -632,7 +632,7 @@ export default function CareerGap() {
                     <li key={item.skill_id}>
                       <Link
                         to={
-                          "/trends?" +
+                          "/skills?" +
                           new URLSearchParams({
                             skill: item.skill_id,
                             role: target,

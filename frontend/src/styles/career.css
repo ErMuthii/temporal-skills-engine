@@ -415,13 +415,9 @@ body:has(.career-auth-screen) {
 }
 
 /* Panels share one surface: white, one border, one radius, no shadow. */
-.career-trend-section,
-.career-evidence,
 .career-whats-changing,
 .career-gap-coverage,
 .career-selection-panel,
-.career-exact-index,
-.career-trends-list,
 .career-my-skills-card,
 .career-next-skills,
 .career-method-note {
@@ -431,8 +427,6 @@ body:has(.career-auth-screen) {
   background: var(--card);
 }
 .career-selection-panel,
-.career-exact-index,
-.career-trends-list,
 .career-my-skills-card,
 .career-next-skills {
   padding: 1.25rem;
@@ -825,27 +819,12 @@ body:has(.career-auth-screen) {
   color: var(--muted-foreground);
 }
 /* Beside the list, the selection stays in view while the list scrolls. */
-.career-landscape-layout .career-selection-panel,
-.career-selection-placeholder {
+.career-landscape-layout .career-selection-panel {
   position: sticky;
   top: 4.5rem;
   max-height: calc(100vh - 5.5rem);
   overflow-y: auto;
   overscroll-behavior: contain;
-}
-.career-selection-placeholder {
-  display: grid;
-  place-items: center;
-  min-height: 12rem;
-  padding: 1.5rem;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-panel);
-  color: var(--muted-foreground);
-  text-align: center;
-}
-.career-selection-placeholder p {
-  max-width: 30ch;
-  margin: 0;
 }
 .career-selection-panel {
   animation: career-fade-in var(--duration-base) var(--ease-out);
@@ -1189,8 +1168,19 @@ body:has(.career-auth-screen) {
 .career-selection-panel h3 {
   margin: 1.5rem 0 0.4rem;
 }
-.career-selection-actions {
-  margin: 1rem 0;
+/* Skills detail: the pooled headline, then the monthly chart as context. */
+.career-skill-headline {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--type-body-lg);
+}
+.career-skill-headline strong {
+  color: var(--foreground);
+  font-family: var(--font-data);
+  font-size: var(--type-heading);
+}
+.career-skill-detail .career-trend-chart {
+  padding: 0;
 }
 .career-explanation {
   display: grid;
@@ -1231,108 +1221,8 @@ body:has(.career-auth-screen) {
 }
 
 /* Ranked tiles: the exact index on the landscape page and the skill list on trends. */
-.career-exact-index .career-section-heading {
-  padding: 0 0 1rem;
-}
-.career-exact-index ol,
-.career-trends-list ol {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.career-exact-index button,
-.career-trends-list li button {
-  display: grid;
-  gap: 0.15rem;
-  width: 100%;
-  height: 100%;
-  padding: 0.65rem 0.8rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-sunken);
-  color: var(--foreground);
-  text-align: left;
-  cursor: pointer;
-}
-.career-exact-index button:hover,
-.career-trends-list li button:hover,
-.career-trends-list li button[data-selected="true"] {
-  border-color: var(--border-accent);
-  background: var(--accent);
-}
-.career-exact-index button:focus-visible,
-.career-trends-list button:focus-visible {
-  outline: 3px solid var(--primary);
-  outline-offset: 2px;
-}
-.career-exact-index button strong {
-  color: var(--primary-ink);
-  font-size: var(--type-subheading);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.career-trends-list li button > span {
-  font-family: var(--font-data);
-  font-size: var(--type-small);
-  font-variant-numeric: tabular-nums;
-}
-.career-exact-index button small,
-.career-trends-list button small {
-  color: var(--muted-foreground);
-  font-size: var(--type-small);
-}
 
-/* ---- Trends ------------------------------------------------------------------------- */
-.career-trends-search {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 1rem;
-}
-.career-trends-search [data-slot="field-group"] {
-  width: min(460px, 100%);
-}
-.career-trends-search > span {
-  color: var(--muted-foreground);
-  font-family: var(--font-data);
-  font-size: var(--type-micro);
-  letter-spacing: var(--tracking-micro);
-  white-space: nowrap;
-}
-.career-trends-layout {
-  display: grid;
-  grid-template-columns: minmax(260px, 0.3fr) minmax(0, 0.7fr);
-  align-items: start;
-  gap: 1rem;
-}
-.career-trends-list h2 {
-  margin: 0 0 0.9rem;
-}
-/* The skill list stays beside the detail while the chart and evidence scroll past. */
-.career-trends-list {
-  position: sticky;
-  top: 4.5rem;
-}
-.career-trends-list ol {
-  grid-template-columns: 1fr;
-  max-height: calc(100vh - 13rem);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.career-trends-list li button {
-  grid-template-columns: 1fr auto;
-}
-.career-trends-list li button small {
-  grid-column: 1 / -1;
-}
-.career-trends-detail {
-  display: grid;
-  gap: 1rem;
-  min-width: 0;
-}
+/* ---- Skill detail: monthly chart -------------------------------------------------- */
 .career-trend-chart {
   margin: 0;
   padding: 0 1.25rem 1.25rem;
@@ -1425,17 +1315,7 @@ body:has(.career-auth-screen) {
   color: var(--muted-foreground);
 }
 
-/* Source evidence: on the trends page and inside the landscape selection panel. */
-.career-evidence .career-section-heading {
-  border-bottom: 1px solid var(--border);
-}
-.career-evidence .career-source-list,
-.career-evidence .career-source-skeleton {
-  padding: 0 1.25rem 1.25rem;
-}
-.career-evidence .career-source-more {
-  margin: 0 0 1rem 1rem;
-}
+/* Source evidence inside the Skills detail panel. */
 .career-source-skeleton {
   display: grid;
 }
@@ -1748,24 +1628,15 @@ body:has(.career-auth-screen) {
   .career-auth-widget {
     padding: 2rem 1rem 3rem;
   }
-  .career-trends-layout,
   .career-my-skills-layout,
   .career-mover-grid,
   .career-gap-columns,
   .career-landscape-layout {
     grid-template-columns: 1fr;
   }
-  .career-trends-list,
-  .career-landscape-layout .career-selection-panel,
-  .career-selection-placeholder {
+  .career-landscape-layout .career-selection-panel {
     position: static;
     max-height: none;
-  }
-  .career-trends-list ol {
-    max-height: 22rem;
-  }
-  .career-selection-placeholder {
-    display: none;
   }
   .career-whats-changing {
     padding: 1.1rem;
