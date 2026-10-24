@@ -1,33 +1,43 @@
 # Temporal Skills Engine
 
-A final-year Computer Science prototype for exploring **explicit technical-skill mentions in dated job postings**. The current student-facing analysis uses a bounded international OpenJobData cohort. The Kenyan university job-alert workflow is a separate, private development track.
+A final-year Computer Science prototype for **evidence-backed skill-gap analysis**: which technical skills a bounded set of dated tech job postings name, and how a student's own skills compare. The student-facing analysis uses an international OpenJobData cohort pooled over June–September 2026; month-to-month change is shown as secondary context. The Kenyan university job-alert workflow is a separate, private development track.
 
-The system reports what appears in the selected postings. It does not measure all vacancies, verified employer requirements, hires, or a person's competence.
+The system reports what appears in the selected postings. It does not measure all vacancies, verified employer requirements, hires, readiness, or a person's competence.
 
-## Current status (19 October 2026)
+## Current status (24 October 2026)
 
 | Area | Status |
 | --- | --- |
 | Public source | Pinned OpenJobData revision; 438 of 438 source files verified |
 | Frozen analysis cohort | 109,814 deduplicated observed postings dated June–September 2026 |
-| Skill extraction | Completed dictionary and alias batch using the v4 vocabulary of 218 tracked terms |
-| Application | Clerk sign-in, FastAPI, PostgreSQL, React student explorer, and a private admin workbench |
-| Evidence | Monthly posting counts and percentages, pathway and country filters, exact source phrases, and source links where available |
-| Evaluation | Functional and integrity tests exist; the disjoint 200-posting skill test set awaits exhaustive independent labels |
+| Skill extraction | Dictionary and alias batch over every posting with the reviewed v5 vocabulary (`local-skills/v5-reviewed-2892fb67927d`, 426 terms, each with a skill kind) |
+| Student application | Clerk sign-in; Explore, Skills, My skills and My gap report pages; CV upload with confirmation; a downloadable PDF gap report |
+| Specific roles | 31 roles under the six pathways, assigned from titles by rules and pinned JobBERT-v2 (`title-roles/v1-4b904103ea48`); not yet checked against a reviewed sample |
+| Evaluation | Functional, integrity and PostgreSQL integration tests; held-out checks for learn-alongside (hit@5) and pathway similarity (macro-F1); the disjoint 200-posting skill test set and a role sample still await independent labels |
 | Deployment | Local development prototype; no public production deployment |
 
-The v4 batch processed every posting in the four-month cohort; 11,559 postings had no tracked skill match and remain in the denominators. A skill's monthly percentage is **distinct eligible postings mentioning it ÷ all eligible postings in that month and filter × 100**. Repeated mentions within one posting count once. Comparisons are withheld for incomplete periods or when either adjacent period has fewer than 30 eligible postings.
+A skill's **pooled share** is **distinct eligible postings naming it across every complete month ÷ all eligible postings in those months and filters × 100**. A posting counts once however often it names a skill, and the 7,783 postings (7.1%) with no tracked skill stay in the denominators. Shares are withheld unless extraction finished for every month and the filter has at least 30 postings. Monthly shares and adjacent-month changes use the same rules per month, and comparisons are withheld when either month is incomplete or under 30 postings.
 
-These are provisional, source-specific observations. Role eligibility, geography, vocabulary coverage, and extraction accuracy still need independent evaluation. The earlier Kenya-focused proposal and its personalised learning-roadmap objective are **not** claims about the current student-facing prototype. The explorer's “investigate next” list ranks observed skills a user has not marked as known; it is not a validated career-fit model.
+These are provisional, source-specific observations. Role eligibility and labels, geography, vocabulary coverage, and extraction accuracy still need independent evaluation. Coverage in the gap report is overlap with the skills postings name most often, not readiness; the "closest pathways and roles" ranking says which postings a student's skills resemble, not which career fits them. The scope change from monthly trends to pooled profiles and gap analysis, with its evaluation results and open questions, is recorded in [ADR 0002](docs/decisions/0002-pooled-cohort-skill-profiles.md). See also the [frozen corpus audit](docs/global-corpus-audit.md), the [v5 skill kinds review](docs/skill-kinds-v5-review.md) and the [product boundaries](PRODUCT.md).
 
-See the [frozen corpus audit](docs/global-corpus-audit.md), [v4 vocabulary and evaluation record](docs/skill-scope-and-onet-staging.md), and [product boundaries](PRODUCT.md). A proposed scope change, from monthly trends to pooled-cohort skill profiles and gap analysis, is recorded in [ADR 0002](docs/decisions/0002-pooled-cohort-skill-profiles.md); nothing it describes is implemented yet.
+## What students see
+
+- **Explore** starts from the student's own skills: upload a CV (PDF, Word or text) and confirm the skills it names, choose the pathway they are aiming for, and see the skills those postings name most often across every month combined, with their own marked. Last month's risers and fallers follow as context.
+- **Skills** ranks every skill by pooled share, with a monthly sparkline beside each. One detail panel shows the pooled figure, the monthly chart, a checked plain-language summary and real source excerpts. A bubble overview is optional, and choosing a month shows that month alone.
+- **My skills** manages the list of skills a student has marked.
+- **My gap report** compares those skills with the 30 most named in the target pathway or role, ranks the closest pathways and roles, and offers the full report as an A4 PDF: every gap, skills often named alongside the student's, postings they already mostly match (dated, may be closed), and the method, limits and provenance.
+
+A CV is read in memory for one request and never stored; only the skills a student confirms are saved.
 
 ## Architecture
 
 ```text
 OpenJobData files -> verified posting lifecycles -> PostgreSQL
-                  -> versioned skill extraction -> monthly aggregates
-                  -> FastAPI -> signed-in React explorer
+                  -> versioned skill extraction -> monthly aggregates and pooled profiles
+                  -> posting skill sets, skill pairs, role profiles (derived per batch)
+                  -> FastAPI (incl. CV matching and the PDF report) -> signed-in React explorer
+
+Posting titles -> title rules + pinned JobBERT-v2 -> versioned specific roles
 
 Private Kenyan email -> local review and annotation workbench
 ```
@@ -90,10 +100,13 @@ The exact 109,814-posting result cannot be recreated from GitHub alone. The repo
 make global-import CORPUS=/absolute/path/to/frozen-corpus
 SKILL_TAXONOMY_FILE=/absolute/path/to/v4-taxonomy.json make global-extract METHOD=dictionary CORPUS_ID=<corpus-id>
 make global-report BATCH_ID=<completed-batch-id>
+make roles-assign CORPUS_ID=<corpus-id>
 make global-warm-reports BATCH_ID=<completed-batch-id>
 ```
 
-The importer validates the corpus hashes and rejects changed records. Extraction creates a separate versioned batch; record the returned batch ID and verify that all four monthly processed counts equal their eligible-posting counts. The warm-up caches the all-pathway and six pathway reports in PostgreSQL so choosing a pathway does not repeatedly scan the evidence table. Country-specific reports are cached after their first request. Full extraction can take substantial time.
+The importer validates the corpus hashes and rejects changed records. Extraction creates a separate versioned batch and stores the exact vocabulary it used; record the returned batch ID and verify that all four monthly processed counts equal their eligible-posting counts. A batch extracted before that store existed needs `make vocab-register TAXONOMY=/absolute/path/to/taxonomy.json` once before CVs can be matched against it. `make roles-assign` assigns specific roles from titles (pinned JobBERT-v2 is downloaded to the ignored model folder on first use; `RULES_ONLY=1` skips it). The warm-up caches the all-pathway and six pathway reports and derives the per-posting skill sets, pathway skill pairs and role profiles, so pages do not repeatedly scan the evidence table. Country-specific reports are cached after their first request. Full extraction can take substantial time.
+
+The held-out checks recorded in ADR 0002 are reproduced with `make cooccurrence-eval BATCH_ID=<batch>` and `make nearest-eval BATCH_ID=<batch>`; their outputs stay in ignored `data/processed`.
 
 **To rebuild the source independently:** follow the [Colab and Drive workflow](docs/colab-setup.md), [source/consolidation audit](docs/global-corpus-audit.md), and [vocabulary curation record](docs/skill-scope-and-onet-staging.md). Use the pinned 438-file inventory and verify every checkpoint before consolidating a complete corpus. Recreating the *exact v4* result also requires the reviewed taxonomy snapshot or its decision record. `make global-fetch` and `make global-freeze` describe an earlier Kaggle/Hacker News prototype; they do not reproduce this OpenJobData cohort.
 
@@ -106,7 +119,7 @@ make compose-check
 make help
 ```
 
-Backend tests use synthetic fixtures. PostgreSQL integration tests require `TEST_DATABASE_URL` pointing to a disposable PostgreSQL database; without it, those tests are skipped. The tests create and remove isolated UUID-named schemas. Frontend tests and lint use the locked pnpm dependencies.
+Backend tests use synthetic fixtures, including synthetic CVs. PostgreSQL integration tests require `TEST_DATABASE_URL`; without it, those tests are skipped. The tests create and remove isolated UUID-named schemas. Frontend tests and lint use the locked pnpm dependencies.
 
 The private Kenyan email ingestion, boundary review, skill annotation, and development extraction workflows are documented in the [training review guide](docs/training-review.md), [data privacy guide](data/README.md), and [local extraction section](docs/global-workflow.md). Raw mailboxes, CVs, personal identifiers, private labels, database dumps, `.env`, and generated model artifacts must stay out of Git.
 
@@ -121,4 +134,4 @@ The private Kenyan email ingestion, boundary review, skill annotation, and devel
 
 ## Remaining work
 
-Independently label and evaluate the reserved skill and role-eligibility samples; resolve known title-rule and vocabulary errors in new versions; test usability with students; complete the final Chapter 5 evidence; and prepare production authentication, account-deletion handling, security review, and deployment. GLiNER and JobBERT experiments are development pilots, not the completed global dictionary batch.
+Independently label and evaluate the reserved skill and role-eligibility samples and a 300-title role sample; evaluate CV extraction on a labelled synthetic CV set; resolve known title-rule and vocabulary errors in new versions; decide the open questions in ADR 0002 (logistic regression for the nearest ranking, learn-alongside on My skills, CV titles through JobBERT); test usability with students; complete the final Chapter 5 evidence; and prepare production authentication, account-deletion handling, security review, and deployment. GLiNER is a development pilot, not the extraction behind the published figures.

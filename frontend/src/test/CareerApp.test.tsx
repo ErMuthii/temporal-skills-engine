@@ -296,16 +296,50 @@ const moversReport = {
   })),
 };
 
-test("the landing page leads with what changed and saves the focus as it is chosen", async () => {
+test("the landing page starts from your skills and leads with every month combined", async () => {
   const fetcher = mockApi(undefined, { roleReport: moversReport });
   renderPages();
   expect(
     await screen.findByRole("heading", {
-      name: "What are employers asking for right now?",
+      level: 1,
+      name: "Start with the skills you have",
     }),
   ).toBeInTheDocument();
-  // No setup form: there is no skill search and no step to complete first.
-  expect(screen.queryByRole("searchbox", { name: "Search skills" })).toBeNull();
+  expect(
+    await screen.findByText(
+      /see which skills Aug–Sep 2026 tech postings name most often/,
+    ),
+  ).toBeInTheDocument();
+  // CV first, then the pathway, then the pooled list; no setup form blocks the page.
+  const cv = await screen.findByRole("region", {
+    name: "Find the skills your CV already names",
+  });
+  const target = screen.getByRole("region", {
+    name: "Which pathway are you aiming for?",
+  });
+  const top = await screen.findByRole("region", {
+    name: "Most named in digital tech postings",
+  });
+  expect(
+    cv.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    target.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(top).toHaveTextContent("Aug–Sep 2026 combined, from 80 postings.");
+  expect(
+    within(top)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual(["Python25% of postings", "React11.3% of postings"]);
+  expect(within(top).getByRole("link", { name: "Python" })).toHaveAttribute(
+    "href",
+    "/skills?skill=python",
+  );
+  expect(
+    screen.getByText("Postings combined").closest("div"),
+  ).toHaveTextContent("80");
+  // Month-on-month movement is secondary, and says so when it cannot compare.
   expect(
     await screen.findByText(/not enough data yet to compare skills/),
   ).toBeInTheDocument();
@@ -325,6 +359,14 @@ test("the landing page leads with what changed and saves the focus as it is chos
     "true",
   );
 
+  expect(
+    await screen.findByRole("region", {
+      name: "Most named in Data & AI postings",
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: "Movement in September 2026" }),
+  ).toBeInTheDocument();
   const rising = await screen.findByRole("region", { name: "Rising" });
   expect(
     within(rising)
@@ -355,11 +397,24 @@ test("the landing page leads with what changed and saves the focus as it is chos
     screen.getByRole("link", { name: /Explore every skill/ }),
   ).toHaveAttribute("href", "/skills");
   expect(
-    screen.getByRole("link", { name: "See my gap report" }),
+    screen.getByRole("link", { name: /See my gap report/ }),
   ).toHaveAttribute("href", "/gap");
-  expect(screen.getByRole("link", { name: "Mark them" })).toHaveAttribute(
-    "href",
-    "/my-skills",
+  expect(
+    screen.getByRole("link", { name: "Mark them on My skills" }),
+  ).toHaveAttribute("href", "/my-skills");
+});
+
+test("skills already on your list are marked in the most named list", async () => {
+  mockApi({ role_family: "data_ai", known_skill_ids: ["python"] });
+  renderPages();
+  const top = await screen.findByRole("region", {
+    name: "Most named in Data & AI postings",
+  });
+  const [python, react] = within(top).getAllByRole("listitem");
+  expect(python).toHaveTextContent("On your list");
+  expect(react).not.toHaveTextContent("On your list");
+  expect(top).toHaveTextContent(
+    "1 of these 2 are on your list. Your gap report compares you with the 30 most named.",
   );
 });
 
@@ -470,7 +525,7 @@ test("a failed profile request remains an error with a retry", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(
     await screen.findByRole("heading", {
-      name: "What are employers asking for right now?",
+      name: "Start with the skills you have",
     }),
   ).toBeInTheDocument();
 });
@@ -506,7 +561,6 @@ test("my skills follows the chosen pathway but keeps marked skills from other pa
     screen.getByText("Read example postings", { exact: false }),
   ).toBeInTheDocument();
 });
-
 
 test("skills are ranked across every month combined, with the top skill open", async () => {
   mockApi();

@@ -505,6 +505,9 @@ export function CareerLayout() {
   );
 }
 
+// Skills listed on Explore before "Explore every skill".
+const TOP_NAMED = 10;
+
 // Source excerpts shown before "Show more"; the rest stay one click away.
 const EVIDENCE_PREVIEW = 3;
 
@@ -705,10 +708,10 @@ function WhatsChanging({
     <section className="career-whats-changing" aria-labelledby="career-changing-title">
       <div className="career-section-heading">
         <div>
-          <h2 id="career-changing-title">What changed in {formatMonth(period)}</h2>
+          <h2 id="career-changing-title">Movement in {formatMonth(period)}</h2>
           <p>
             {previous
-              ? `Compared with ${formatMonth(previous.period)}, across ${scopeName} postings.${kindNote} ${POINTS_NOTE}`
+              ? `Compared with ${formatMonth(previous.period)}, across ${scopeName} postings.${kindNote} ${POINTS_NOTE} This is context: the list above combines every month.`
               : `Across ${scopeName} postings.${kindNote}`}
           </p>
         </div>
@@ -722,15 +725,8 @@ function WhatsChanging({
         ) : (
           <p className="career-mover-note">
             There is not enough data yet to compare skills with the previous
-            month, so only the most common skills are shown.
+            month.
           </p>
-        )}
-        {column(
-          "Most common",
-          movers.common,
-          kind === "all"
-            ? "No skills in this view."
-            : `No ${KIND_LABELS[kind].toLowerCase()} in this view.`,
         )}
       </div>
       {canCompare && movers.typicalMove !== null && (
@@ -945,7 +941,9 @@ function MarketExplorer({
     "all",
     requested.get("period") ? "month" : null,
   );
-  const pooledView = page === "skills" && windowValue !== "month";
+  // Explore always leads with every month combined; Skills does unless a month is chosen.
+  const pooledView =
+    page === "explore" || (page === "skills" && windowValue !== "month");
   const queryKind = requested.get("kind");
   const [kindValue, setKindValue] = useSharedFilter(
     "kind",
@@ -1583,13 +1581,13 @@ function MarketExplorer({
   ) : null;
   const pageTitle =
     page === "explore"
-      ? "What are employers asking for right now?"
+      ? "Start with the skills you have"
       : page === "skills"
         ? "Skills"
         : "My skills";
   const pageIntro =
     page === "explore"
-      ? "Which technical skills job postings name, and how that is changing month to month."
+      ? `Add your skills from a CV, choose the pathway you're aiming for, and see which skills ${windowLabel} tech postings name most often.`
       : page === "skills"
         ? "Every skill these postings name, ranked across all months combined. Pick one for its monthly pattern and real postings."
         : "Mark what you already know to see what is common but still unfamiliar.";
@@ -1625,6 +1623,88 @@ function MarketExplorer({
           },
         ]
       : null;
+  const topSkills = visibleSkills.slice(0, TOP_NAMED);
+  const topMax = Math.max(0, ...topSkills.map((skill) => metricFor(skill)?.share ?? 0));
+  const knownInTop = topSkills.filter((skill) =>
+    preferences.known_skill_ids.includes(skill.skill_id),
+  ).length;
+  const topNamed = (
+    <section className="career-top-named" aria-labelledby="career-top-named-title">
+      <div className="career-section-heading">
+        <div>
+          <h2 id="career-top-named-title">
+            Most named in {scope === "all" ? "digital tech" : scopeName} postings
+          </h2>
+          <p>
+            {windowLabel} combined, from{" "}
+            {(pooled?.total ?? 0).toLocaleString()} postings
+            {country ? ` in ${country}` : ""}.
+            {kind === "all" ? "" : ` Showing ${KIND_LABELS[kind].toLowerCase()} only.`}
+          </p>
+        </div>
+      </div>
+      <ol>
+        {topSkills.map((skill) => {
+          const metric = metricFor(skill)!;
+          const known = preferences.known_skill_ids.includes(skill.skill_id);
+          return (
+            <li key={skill.skill_id} data-known={known}>
+              <Link
+                to={
+                  "/skills?" +
+                  new URLSearchParams({
+                    skill: skill.skill_id,
+                    ...(scope === "all" ? {} : { role: scope }),
+                  }).toString()
+                }
+              >
+                {skill.name}
+              </Link>
+              {known && <span className="career-top-known">On your list</span>}
+              <span className="career-top-bar" aria-hidden="true">
+                <span
+                  style={{
+                    width: `${topMax ? ((metric.share ?? 0) / topMax) * 100 : 0}%`,
+                  }}
+                />
+              </span>
+              <span className="career-top-share">
+                {formatShare(metric.share ?? 0)}
+                <span className="sr-only"> of postings</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {preferences.known_skill_ids.length > 0 && (
+        <p className="career-top-summary">
+          {knownInTop} of these {topSkills.length} are on your list.
+          {scope === "all"
+            ? " Choose a pathway above to compare yourself with it."
+            : " Your gap report compares you with the 30 most named."}
+        </p>
+      )}
+      <div className="career-start-action">
+        <Button
+          size="lg"
+          render={<Link to="/gap" />}
+          nativeButton={false}
+          role="link"
+        >
+          See my gap report <ArrowRight data-icon="inline-end" />
+        </Button>
+        <Button
+          variant="outline"
+          size="lg"
+          render={<Link to="/skills" />}
+          nativeButton={false}
+          role="link"
+        >
+          Explore every skill
+        </Button>
+      </div>
+    </section>
+  );
   const viewEmpty = pooledView
     ? !pooled || pooled.total === 0
     : !chosenPeriod || chosenPeriod.total_postings === 0;
@@ -1711,12 +1791,20 @@ function MarketExplorer({
       )}
       {page === "explore" && (
         <>
+          {batch && (
+            <CvImport
+              apiFetch={apiFetch}
+              batchId={batch.batch_id}
+              saving={saving}
+              onAddSkills={onAddSkills}
+            />
+          )}
           <section className="career-focus" aria-labelledby="career-focus-title">
-            <h2 id="career-focus-title">Focus on</h2>
+            <h2 id="career-focus-title">Which pathway are you aiming for?</h2>
             <div
               className="career-focus-chips"
               role="group"
-              aria-label="Choose an area to focus on"
+              aria-labelledby="career-focus-title"
             >
               {[
                 { id: "all" as const, name: "All digital tech", Icon: Database },
@@ -1746,22 +1834,16 @@ function MarketExplorer({
             </div>
             {hasSession && (
               <p className="career-focus-note">
-                Saved to your profile.{" "}
+                Saved to your profile.
+                {preferences.role_family &&
+                  " Your gap report compares you with this pathway."}{" "}
                 <Link to="/?restart=1">Reset my choices</Link>
               </p>
             )}
           </section>
-          {batch && (
-            <CvImport
-              apiFetch={apiFetch}
-              batchId={batch.batch_id}
-              saving={saving}
-              onAddSkills={onAddSkills}
-            />
-          )}
           {kindSwitcher}
           {batchLoading || reportLoading ? (
-            <LoadingPage label="Loading what is changing" />
+            <LoadingPage label="Loading skills" />
           ) : error ? (
             <Alert variant="destructive">
               <AlertTitle>Market analysis unavailable</AlertTitle>
@@ -1782,7 +1864,7 @@ function MarketExplorer({
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
-          ) : !chosenPeriod || chosenPeriod.total_postings === 0 ? (
+          ) : viewEmpty ? (
             <Empty className="career-empty">
               <EmptyHeader>
                 <EmptyTitle>No postings for this focus</EmptyTitle>
@@ -1791,47 +1873,36 @@ function MarketExplorer({
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
-          ) : chosenPeriod.state !== "complete" ? (
+          ) : viewPartial || viewSmall ? (
             <Alert>
-              <AlertTitle>Analysis in progress</AlertTitle>
+              <AlertTitle>
+                {viewPartial ? "Analysis in progress" : "Small sample"}
+              </AlertTitle>
               <AlertDescription>
-                Percentages are withheld until extraction finishes for this
-                month.
+                {viewPartial
+                  ? "Percentages are withheld until extraction finishes for every month."
+                  : "Fewer than 30 postings across these months: shares are not reported."}
               </AlertDescription>
             </Alert>
           ) : (
-            <WhatsChanging
-              report={report}
-              skills={kindSkills}
-              kind={kind}
-              period={period}
-              scope={scope}
-              scopeName={scopeName}
-              country={country}
-            />
+            <>
+              {topNamed}
+              {chosenPeriod?.state === "complete" && (
+                <WhatsChanging
+                  report={report}
+                  skills={kindSkills}
+                  kind={kind}
+                  period={period}
+                  scope={scope}
+                  scopeName={scopeName}
+                  country={country}
+                />
+              )}
+            </>
           )}
-          <div className="career-start-action">
-            <Button
-              size="lg"
-              render={<Link to="/skills" />}
-              nativeButton={false}
-              role="link"
-            >
-              Explore every skill <ArrowRight data-icon="inline-end" />
-            </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              render={<Link to="/gap" />}
-              nativeButton={false}
-              role="link"
-            >
-              See my gap report
-            </Button>
-          </div>
           <p className="career-start-hint">
-            Already know some skills? <Link to="/my-skills">Mark them</Link> to
-            see what is still unfamiliar.
+            Prefer to add skills by hand?{" "}
+            <Link to="/my-skills">Mark them on My skills</Link>.
           </p>
           <AlertDialog
             open={requested.get("restart") === "1"}

@@ -8,16 +8,18 @@ web
 
 ## Users
 
-Students, job seekers, and tech enthusiasts explore evidence-backed skill trends
-after sign-in. The capstone developer also reviews private university job-alert
+Students, job seekers, and tech enthusiasts compare their own skills with what
+tech job postings name, after sign-in. The capstone developer also reviews private university job-alert
 emails, prepares training data, and demonstrates extraction to assessors.
 
 ## Product Purpose
 
-Temporal Skills Engine supports evidence-based temporal skill-gap analysis,
-starting with a global technical-job corpus. Kenyan job alerts remain a separate
-private development track and a possible later regional extension. The student
-explorer and the administrator's development workbench are distinct surfaces.
+Temporal Skills Engine supports evidence-based skill-gap analysis on a global
+technical-job corpus: which skills a pooled cohort of dated postings names, how a
+student's skills compare, and which pathways and roles they most resemble.
+Month-to-month change is secondary context (ADR 0002). Kenyan job alerts remain a
+separate private development track and a possible later regional extension. The
+student explorer and the administrator's development workbench are distinct surfaces.
 
 ## Operating Context
 
@@ -30,13 +32,19 @@ skill annotation; development and training queues have separate labels.
 
 Existing workflows: email review, skill annotation, skill curation, extraction
 with dictionary/pretrained GLiNER/hybrid methods, and saved extraction history.
-The signed-in student flow begins with open skill exploration; the six tech
-career pathways are optional corpus filters, not an onboarding requirement.
-It displays posting-level skill prevalence, period comparisons, and source
-evidence when a processed market batch exists. Users can declare observed skills
-they know, but the current "investigate next" list is not a career-fit model.
-It must show an honest prepared/empty state until data is ready. Fine-tuning,
-CV analysis, and production deployment are not implemented.
+The signed-in student flow starts on Explore with the student's own skills: an
+optional CV upload whose detected skills are confirmed one by one (the file is
+read in memory and never stored), an optional target pathway, and the skills
+postings name most often pooled over every complete month. Skills ranks every
+skill by pooled share with a monthly chart, checked summary and source evidence
+for the one selected. My gap report compares marked skills with a target
+pathway or one of 31 specific roles, ranks the closest pathways and roles, and
+downloads as a PDF. The six pathways and the roles are filters and targets, not
+an onboarding requirement. Role labels and the closest-role ranking come from
+titles and are not career-fit models; coverage is not readiness; the My skills
+"worth a look" list is still a popularity ranking. It must show an honest
+prepared/empty state until data is ready. Fine-tuning and production deployment
+are not implemented.
 The holdout must remain hidden from routine review. Source evidence, character
 offsets, timestamps, and saved labels must survive frontend changes unchanged.
 
@@ -58,8 +66,9 @@ dark workbench.
 - Clearly distinguish automatic predictions from verified human annotations.
 - Show live evidence and unavailable states; never fabricate progress.
 - Protect unsaved work and maintain development/training separation.
-- Keep student trend claims tied to source coverage, dates, and postings; never
-  describe a skill mention as proof of a hiring requirement.
+- Keep student claims tied to the source, the months combined, and posting
+  counts; never describe a skill mention as proof of a hiring requirement, or
+  coverage as readiness.
 
 ## Accessibility & Inclusion
 
