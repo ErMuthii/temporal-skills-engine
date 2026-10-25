@@ -28,6 +28,7 @@ type GapSkill = {
   share_pct: number | null;
   known: boolean;
   latest_change?: { period: string; points: number } | null;
+  via_related?: Array<{ skill_id: string; name: string }>;
 };
 type PostingExample = {
   posting_key: string;
@@ -65,6 +66,8 @@ export type SkillsGap = {
     top_n: number;
     pct: number | null;
     share_weighted_pct: number | null;
+    via_related?: number;
+    with_related_share_weighted_pct?: number | null;
   } | null;
   top_skills: GapSkill[];
   gaps: GapSkill[];
@@ -615,6 +618,16 @@ export default function CareerGap() {
               {postingsLabel(gap.profile.total_postings)}.
               {halfBand &&
                 ` You have at least half the named skills in ${formatShare(halfBand.share_pct ?? 0)} of these postings.`}
+              {(gap.coverage.via_related ?? 0) > 0 && (
+                <>
+                  {" "}
+                  Counting {gap.coverage.via_related} broader{" "}
+                  {gap.coverage.via_related === 1 ? "skill" : "skills"} that a skill you
+                  marked belongs to, it would be{" "}
+                  {formatShare(gap.coverage.with_related_share_weighted_pct ?? 0)}; those stay
+                  in your gaps.
+                </>
+              )}
               {known === 0 && (
                 <>
                   {" "}
@@ -644,6 +657,12 @@ export default function CareerGap() {
                       <span>
                         {formatShare(item.share_pct ?? 0)} of postings
                       </span>
+                      {item.via_related && item.via_related.length > 0 && (
+                        <span className="career-mygap-related">
+                          Related: you marked{" "}
+                          {item.via_related.map((row) => row.name).join(", ")}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ol>

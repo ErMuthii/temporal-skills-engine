@@ -21,8 +21,9 @@ from skillgap.market.role_store import role_trend
 from skillgap.market.roles import MIN_ROLE_POSTINGS, ROLE_BY_ID
 from skillgap.market.skill_sets import ensure_skill_sets
 from skillgap.market.statistics import trend_report
+from skillgap.taxonomy.wikidata_store import broader_map
 
-GAP_VERSION = "skills-gap/v1"
+GAP_VERSION = "skills-gap/v2"
 TOP_N = 30
 MIN_SKILL_POSTINGS = 30
 COVERAGE_THRESHOLDS = (50, 70, 90)
@@ -40,24 +41,45 @@ def latest_change(skill: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def assemble_gap(
-    trend: dict[str, Any], known_ids: list[str], kind: str, *, top_n: int = TOP_N
+    trend: dict[str, Any],
+    known_ids: list[str],
+    kind: str,
+    *,
+    top_n: int = TOP_N,
+    narrower_of: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
-    """Coverage and gaps from the pooled profile; no I/O, so it is easy to verify."""
+    """Coverage and gaps from the pooled profile; no I/O, so it is easy to verify.
+
+    `narrower_of` maps a broad skill to narrower skills (ADR 0003). A missing broad skill that
+    a known narrower skill points to is marked `via_related` but stays a gap: related coverage
+    is reported beside direct coverage, never merged into it.
+    """
     profile = pooled_profile(trend)
     known = set(known_ids)
+    narrower_of = narrower_of or {}
     changes = {skill["skill_id"]: latest_change(skill) for skill in trend["skills"]}
+    names = {skill["skill_id"]: skill["name"] for skill in trend["skills"]}
     rows = [
-        {**item, "known": item["skill_id"] in known, "latest_change": changes.get(item["skill_id"])}
+        {
+            **item,
+            "known": item["skill_id"] in known,
+            "latest_change": changes.get(item["skill_id"]),
+            "via_related": [] if item["skill_id"] in known else [
+                {"skill_id": skill_id, "name": names.get(skill_id, skill_id)}
+                for skill_id in narrower_of.get(item["skill_id"], [])
+                if skill_id in known
+            ],
+        }
         for item in profile["skills"]
         if (kind == "all" or item["kind"] == kind) and item["postings"] >= MIN_SKILL_POSTINGS
     ]
     measured = profile["state"] == "complete"
     top = rows[:top_n] if measured else []
     covered = [item for item in top if item["known"]]
+    related = [item for item in top if item["via_related"]]
     top_share = sum(item["share_pct"] for item in top)
     by_id = {item["skill_id"]: item for item in profile["skills"]}
     in_top = {item["skill_id"] for item in top}
-    names = {skill["skill_id"]: skill["name"] for skill in trend["skills"]}
     other_known = [
         {**by_id[skill_id], "known": True} if skill_id in by_id
         else {"skill_id": skill_id, "name": names.get(skill_id, skill_id), "kind": None,
@@ -73,6 +95,14 @@ def assemble_gap(
             "pct": round(100 * len(covered) / len(top), 2) if top else None,
             "share_weighted_pct": (
                 round(100 * sum(item["share_pct"] for item in covered) / top_share, 2)
+                if top_share else None
+            ),
+            "via_related": len(related),
+            "with_related_pct": (
+                round(100 * (len(covered) + len(related)) / len(top), 2) if top else None
+            ),
+            "with_related_share_weighted_pct": (
+                round(100 * sum(item["share_pct"] for item in covered + related) / top_share, 2)
                 if top_share else None
             ),
         } if measured else None,
@@ -233,7 +263,11 @@ async def build_gap(
     else:
         trend = await trend_report(session, batch_id, role=role, country=country)
         await session.commit()
-    body = assemble_gap(trend, known_ids, kind)
+    taxonomy_version = trend["extraction_config"].get("taxonomy_version")
+    relations, narrower_of = (
+        await broader_map(session, taxonomy_version) if taxonomy_version else (None, {})
+    )
+    body = assemble_gap(trend, known_ids, kind, narrower_of=narrower_of)
     if specific and body["profile"]["total_postings"] < MIN_ROLE_POSTINGS:
         raise ValueError(f"{specific.name} has fewer than {MIN_ROLE_POSTINGS} postings")
     match = None
@@ -261,14 +295,18 @@ async def build_gap(
         "provenance": {
             "batch_id": batch_id, "corpus_id": trend["corpus_id"],
             "source_url": trend["source_url"], "source_version": trend["source_version"],
-            "taxonomy_version": trend["extraction_config"].get("taxonomy_version"),
+            "taxonomy_version": taxonomy_version,
             "extraction_method": trend["extraction_config"].get("method"),
+            "relations": relations,
             "data_start": trend["data_start"], "data_end_exclusive": trend["data_end_exclusive"],
         },
         "caveats": [
             *CAVEATS,
             "Coverage compares your marked skills with the skills these postings name most "
             "often; it does not measure readiness or competence.",
+            *(["A gap marked as related is a broader skill that a skill you marked belongs to, "
+               "according to Wikidata; it still counts as a gap in the main coverage figure."]
+              if relations else []),
             *(["Roles come from job titles automatically and have not yet been checked "
                "against a reviewed sample; role views include every location."]
               if specific else []),

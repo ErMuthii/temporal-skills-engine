@@ -173,6 +173,78 @@ class SkillVocabulary(Base):
     registered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class SkillRelationBuild(Base):
+    """One versioned Wikidata link set for a taxonomy version, with its pinned sources."""
+
+    __tablename__ = "skill_relation_builds"
+    relation_version: Mapped[str] = mapped_column(String(64), primary_key=True)
+    taxonomy_version: Mapped[str] = mapped_column(String(40))
+    snapshot_id: Mapped[str] = mapped_column(String(64))
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    classes_sha256: Mapped[str] = mapped_column(String(64))
+    overrides_sha256: Mapped[str] = mapped_column(String(64))
+    linker_version: Mapped[str] = mapped_column(String(40))
+    counts: Mapped[dict[str, Any]] = mapped_column(JSON)
+    built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        Index("ix_skill_relation_builds_taxonomy", "taxonomy_version", "built_at"),
+    )
+
+
+class SkillEntity(Base):
+    """A skill's Wikidata link outcome in one link set, linked or not."""
+
+    __tablename__ = "skill_entities"
+    relation_version: Mapped[str] = mapped_column(
+        String(64), ForeignKey("skill_relation_builds.relation_version"), primary_key=True
+    )
+    skill_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    taxonomy_version: Mapped[str] = mapped_column(String(40))
+    qid: Mapped[str | None] = mapped_column(String(20))
+    wikidata_label: Mapped[str | None] = mapped_column(String(300))
+    description: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20))
+    basis: Mapped[str | None] = mapped_column(String(80))
+    kind_hint: Mapped[str | None] = mapped_column(String(20))
+    type_qids: Mapped[list[str]] = mapped_column(JSON)
+    candidates: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["taxonomy_version", "skill_id"], ["skills.taxonomy_version", "skills.skill_id"]
+        ),
+    )
+
+
+class SkillRelation(Base):
+    """A narrower-to-broader edge between two skills (a derived graph projection)."""
+
+    __tablename__ = "skill_relations"
+    relation_version: Mapped[str] = mapped_column(
+        String(64), ForeignKey("skill_relation_builds.relation_version"), primary_key=True
+    )
+    source_skill_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    relation: Mapped[str] = mapped_column(String(20), primary_key=True)
+    target_skill_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    taxonomy_version: Mapped[str] = mapped_column(String(40))
+    hops: Mapped[int] = mapped_column(Integer)
+    basis: Mapped[str] = mapped_column(String(20))
+    via: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["taxonomy_version", "source_skill_id"],
+            ["skills.taxonomy_version", "skills.skill_id"],
+        ),
+        ForeignKeyConstraint(
+            ["taxonomy_version", "target_skill_id"],
+            ["skills.taxonomy_version", "skills.skill_id"],
+        ),
+        CheckConstraint("relation IN ('broader')", name="ck_skill_relations_relation"),
+        CheckConstraint(
+            "source_skill_id <> target_skill_id", name="ck_skill_relations_not_self"
+        ),
+    )
+
+
 class MarketPostingSkillSet(Base):
     """A processed posting's distinct skill IDs in one completed batch (derived, rebuildable)."""
 

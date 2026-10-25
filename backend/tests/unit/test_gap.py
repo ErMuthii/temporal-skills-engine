@@ -67,6 +67,20 @@ def test_coverage_counts_known_skills_among_the_most_named():
         ("CCNA", 18.0), ("skill:rust", None)]
 
 
+def test_related_coverage_is_reported_beside_direct_coverage():
+    known = ["skill:docker"]
+    plain = assemble_gap(_trend(), known, "all", top_n=3)
+    related = assemble_gap(_trend(), known, "all", top_n=3,
+                           narrower_of={"skill:sql": ["skill:docker", "skill:rust"]})
+    assert related["coverage"]["covered"] == plain["coverage"]["covered"] == 1
+    assert related["coverage"]["share_weighted_pct"] == plain["coverage"]["share_weighted_pct"]
+    sql = next(row for row in related["gaps"] if row["skill_id"] == "skill:sql")
+    assert sql["via_related"] == [{"skill_id": "skill:docker", "name": "Docker"}]
+    assert related["coverage"]["via_related"] == 1 and plain["coverage"]["via_related"] == 0
+    assert related["coverage"]["with_related_pct"] == round(100 * 2 / 3, 2)
+    assert all(row["via_related"] == [] for row in plain["gaps"])
+
+
 def test_skills_with_too_few_postings_and_other_kinds_are_left_out():
     everything = assemble_gap(_trend(), [], "all")
     assert "COBOL" not in [item["name"] for item in everything["top_skills"]]

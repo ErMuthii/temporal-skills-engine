@@ -1,0 +1,30 @@
+{
+  "version": "wikidata-classes/v1",
+  "note": "Every QID below was checked against query.wikidata.org on 25 October 2026. kind_roots: an item must be an instance or subclass of one of these to link to a skill of that kind. deny_roots: never link a concept, skill or methodology to these. class_map: reviewed Wikidata classes that stand for a broad vocabulary skill.",
+  "kind_roots": {
+    "language": ["Q629206"],
+    "framework": ["Q7397"],
+    "tool": ["Q7397", "Q241317", "Q193424", "Q19967801"],
+    "certification": ["Q374814", "Q16023913"]
+  },
+  "root_labels": {
+    "Q629206": "computer language",
+    "Q7397": "software",
+    "Q241317": "computing platform",
+    "Q193424": "web service",
+    "Q19967801": "online service",
+    "Q374814": "certification",
+    "Q16023913": "professional certification",
+    "Q5": "human",
+    "Q4167410": "Wikimedia disambiguation page",
+    "Q4830453": "business",
+    "Q17537576": "creative work",
+    "Q16521": "taxon",
+    "Q101352": "family name",
+    "Q202444": "given name",
+    "Q14897293": "fictional entity"
+  },
+  "deny_roots": ["Q5", "Q4167410", "Q4830453", "Q17537576", "Q16521", "Q101352", "Q202444",
+                 "Q14897293"],
+  "class_map": []
+}

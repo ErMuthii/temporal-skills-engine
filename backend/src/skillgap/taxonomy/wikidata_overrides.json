@@ -1,0 +1,5 @@
+{
+  "version": "wikidata-overrides/v1",
+  "note": "Manual decisions that replace the automatic link for a skill. qid null keeps a skill unlinked. Each entry needs a reason.",
+  "overrides": {}
+}

@@ -9,6 +9,7 @@ from skillgap.api.routes.health import router as health_router
 from skillgap.api.routes.market import router as market_router
 from skillgap.api.routes.skill_annotations import router as skill_annotations_router
 from skillgap.api.routes.skill_development_review import router as skill_development_review_router
+from skillgap.api.routes.skill_graph import router as skill_graph_router
 from skillgap.api.routes.skill_test_review import router as skill_test_review_router
 from skillgap.api.routes.vocabulary import router as vocabulary_router
 
@@ -24,3 +25,4 @@ api_router.include_router(skill_development_review_router)
 api_router.include_router(market_router)
 api_router.include_router(curriculum_router)
 api_router.include_router(vocabulary_router)
+api_router.include_router(skill_graph_router)

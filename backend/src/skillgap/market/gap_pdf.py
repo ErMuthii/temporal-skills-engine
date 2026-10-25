@@ -207,6 +207,10 @@ def _summary(gap: dict[str, Any], target: str) -> str:
     lead = (f"You have marked {coverage['covered']} of the {coverage['top_n']} skills that "
             f"{clean(target.lower())} postings name most often. Weighted by how often each is "
             f"named, that is {share(coverage['share_weighted_pct'])} coverage.")
+    if coverage.get("via_related"):
+        lead += (f" Counting {coverage['via_related']} broader skills that a skill you marked "
+                 f"belongs to, it would be {share(coverage['with_related_share_weighted_pct'])}; "
+                 "those still appear below as gaps.")
     if not gaps:
         return lead + " You already have every one of them."
     named = ", ".join(f"{clean(item['name'])} ({share(item['share_pct'])} of postings)"

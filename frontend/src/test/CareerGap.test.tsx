@@ -418,3 +418,30 @@ test("the closest pathways and roles can be chosen as the target", async () => {
     });
   });
 });
+
+test("a gap that a marked skill belongs to is labelled related and stays a gap", async () => {
+  mockApi("data_ai", {
+    ...gap,
+    coverage: {
+      ...gap.coverage!,
+      via_related: 1,
+      with_related_share_weighted_pct: 76.7,
+    },
+    gaps: [
+      {
+        ...skill("sql", "SQL", 40, false),
+        via_related: [{ skill_id: "postgresql", name: "PostgreSQL" }],
+      },
+      skill("docker", "Docker", 32, false),
+    ],
+  });
+  renderGap();
+  const preview = await screen.findByRole("region", { name: "Data & AI" });
+  expect(preview).toHaveTextContent("47.5% coverage");
+  expect(preview).toHaveTextContent(
+    "Counting 1 broader skill that a skill you marked belongs to, it would be 76.7%; those stay in your gaps.",
+  );
+  const items = within(preview).getAllByRole("listitem");
+  expect(items[0]).toHaveTextContent("Related: you marked PostgreSQL");
+  expect(items[1]).not.toHaveTextContent("Related");
+});

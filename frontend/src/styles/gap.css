@@ -90,6 +90,7 @@
 }
 .career-mygap-top li {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.75rem;
   align-items: baseline;
   justify-content: space-between;
@@ -113,6 +114,13 @@
   color: var(--ink-secondary);
   font-family: var(--font-data);
   font-size: var(--type-small);
+}
+.career-mygap-top .career-mygap-related {
+  flex-basis: 100%;
+  margin-top: -0.35rem;
+  padding-left: 1.95rem;
+  color: var(--accent-foreground);
+  font-family: inherit;
 }
 .career-mygap-download {
   display: grid;

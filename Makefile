@@ -478,6 +478,31 @@ global-warm-reports:
 	$(UV) run --project backend python -m skillgap.market.cli warm-reports \
 		$(if $(BATCH_ID),--batch-id "$(BATCH_ID)",)
 
+.PHONY: wikidata-fetch wikidata-link wikidata-load wikidata-sample
+WIKIDATA_ROOT := data/processed/wikidata
+# Query the public Wikidata service for a taxonomy's skill names (names only, never posting text).
+wikidata-fetch:
+	@test -n "$(TAXONOMY)" || (echo "Set TAXONOMY to a taxonomy.json" >&2; exit 2)
+	$(UV) run --project backend python -m skillgap.taxonomy.cli fetch \
+		--taxonomy "$(abspath $(TAXONOMY))" --output-root "$(abspath $(WIKIDATA_ROOT))"
+
+# Link skills and derive broader relations from a saved snapshot (offline, deterministic).
+wikidata-link:
+	@test -n "$(TAXONOMY)" -a -n "$(SNAPSHOT)" || (echo "Set TAXONOMY and SNAPSHOT" >&2; exit 2)
+	$(UV) run --project backend python -m skillgap.taxonomy.cli link \
+		--taxonomy "$(abspath $(TAXONOMY))" --snapshot "$(abspath $(SNAPSHOT))" \
+		--output-root "$(abspath $(WIKIDATA_ROOT))/links"
+
+# Store a link set in PostgreSQL; the gap report then shows related coverage.
+wikidata-load:
+	@test -n "$(LINKS)" || (echo "Set LINKS to a link-set folder" >&2; exit 2)
+	$(UV) run --project backend python -m skillgap.taxonomy.cli load --links "$(abspath $(LINKS))"
+
+# Write a deterministic review sample of links and every derived edge.
+wikidata-sample:
+	@test -n "$(LINKS)" || (echo "Set LINKS to a link-set folder" >&2; exit 2)
+	$(UV) run --project backend python -m skillgap.taxonomy.cli sample --links "$(abspath $(LINKS))"
+
 .PHONY: openjob-plan openjob-fetch openjob-audit openjob-freeze
 openjob-plan:
 	$(UV) run --project backend python -m skillgap.market.cli openjob-plan \
