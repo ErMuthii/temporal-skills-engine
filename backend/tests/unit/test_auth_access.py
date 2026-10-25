@@ -48,6 +48,11 @@ def test_signed_in_user_cannot_open_admin_api(monkeypatch) -> None:
         assert client.post(
             "/api/v1/vocabulary/candidates/onet31:any/decisions", json={}
         ).status_code == 403
+        assert client.get("/api/v1/vocabulary/cycles").status_code == 403
+        assert client.get(f"/api/v1/vocabulary/cycles/{'a' * 24}/audit").status_code == 403
+        assert client.post(
+            f"/api/v1/vocabulary/cycles/{'a' * 24}/audit/open:any", json={}
+        ).status_code == 403
 
 
 def test_admin_identity_is_server_controlled(monkeypatch) -> None:

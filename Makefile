@@ -165,6 +165,37 @@ vocab-record:
 		--discovery-root "$(abspath $(VOCAB_ROOT))/discovery" $(VOCAB_ONET) \
 		--triage-dir "$(abspath $(TRIAGE))" $(if $(WRITE),--write,)
 
+# The automated cycle: fine-tuned harvest, discovery against the current vocabulary, Wikidata
+# hints, then (SEND=1) Groq triage and (WRITE=1) provisional decisions, an audit sample and a
+# promoted vocabulary. BASE is the vocabulary the cycle extends; after a promoted cycle, add its
+# discovery root to PRIOR_CYCLES for the next one.
+VOCAB_CYCLE_ROOT := data/processed/vocabulary_cycles
+VOCAB_MODEL ?= models/artifacts/extractor-v1/results/a0c77ccc362c/final
+vocab-cycle:
+	@test -n "$(BASE)" || (echo "Set BASE=data/processed/vocabulary_versions/<id>/taxonomy.json" >&2; exit 2)
+	cd backend && env -u SKILL_TAXONOMY_FILE HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false \
+		$(UV) run --extra suggestions python -m skillgap.market.vocabulary_cycle run \
+		--corpus "$(abspath $(SILVER_CORPUS_DIR))" $(VOCAB_EXCLUDE) \
+		--base-taxonomy "$(abspath $(BASE))" \
+		--prior-root "$(abspath data/processed/candidate_discovery)" \
+		--prior-root "$(abspath $(VOCAB_ROOT))/discovery" \
+		$(foreach root,$(PRIOR_CYCLES),--prior-root "$(abspath $(root))") \
+		--silver-root "$(abspath data/processed/silver_labels)" \
+		--onet-root "$(abspath data/processed/candidate_discovery)" \
+		--output-root "$(abspath $(VOCAB_CYCLE_ROOT))" \
+		--versions-root "$(abspath data/processed/vocabulary_versions)" \
+		--model-path "$(abspath $(VOCAB_MODEL))" \
+		$(if $(BASE_LINKS),--base-links "$(abspath $(BASE_LINKS))",) \
+		--count "$(or $(COUNT),2000)" $(if $(MAX_CANDIDATES),--max-candidates "$(MAX_CANDIDATES)",) \
+		$(if $(TOKEN_BUDGET),--token-budget "$(TOKEN_BUDGET)",) \
+		$(if $(SEND),--send,) $(if $(WRITE),--write,)
+
+# Precision of the automatic decisions from the audit verdicts recorded so far.
+vocab-audit-report:
+	@test -n "$(CYCLE)" || (echo "Set CYCLE=$(VOCAB_CYCLE_ROOT)/<cycle-id>" >&2; exit 2)
+	cd backend && $(UV) run python -m skillgap.market.vocabulary_cycle audit-report \
+		--cycle "$(abspath $(CYCLE))"
+
 vocab-measure:
 	cd backend && $(UV) run python -m skillgap.market.vocabulary_expansion measure \
 		--silver-root "$(abspath data/processed/silver_labels)" \
@@ -478,6 +509,15 @@ global-warm-reports:
 	$(UV) run --project backend python -m skillgap.market.cli warm-reports \
 		$(if $(BATCH_ID),--batch-id "$(BATCH_ID)",)
 
+.PHONY: usage-clusters
+# Group the sentences naming each pathway's top skills (pinned MiniLM; FETCH=1 downloads it once).
+usage-clusters:
+	HF_HOME="$(abspath models/artifacts/huggingface)" TOKENIZERS_PARALLELISM=false \
+		$(if $(FETCH),,HF_HUB_OFFLINE=1) $(UV) run --project backend --extra role-model \
+		python -m skillgap.market.cli usage-clusters $(if $(BATCH_ID),--batch-id "$(BATCH_ID)",) \
+		$(if $(TOP_N),--top-n $(TOP_N),) $(if $(PER_SKILL),--per-skill $(PER_SKILL),)
+
+.PHONY: vocab-cycle vocab-audit-report
 .PHONY: wikidata-fetch wikidata-link wikidata-load wikidata-sample
 WIKIDATA_ROOT := data/processed/wikidata
 # Query the public Wikidata service for a taxonomy's skill names (names only, never posting text).

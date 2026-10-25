@@ -1,6 +1,11 @@
-"""Administrator-only O*NET candidate review; decisions remain separate from promotion."""
+"""Administrator-only vocabulary review: O*NET candidates and audits of automated cycles.
 
+Decisions remain separate from promotion.
+"""
+
+import re
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -8,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from skillgap.annotation.taxonomy import TECHNOLOGY_TERMS
+from skillgap.annotation.taxonomy import TECHNOLOGY_TERMS, SkillKind
 from skillgap.api.auth import require_admin
 from skillgap.api.dependencies import DatabaseSession
 from skillgap.core.config import settings
@@ -20,6 +25,12 @@ from skillgap.market.candidate_review import (
     candidate_hash,
     load_discovery,
     validate_decision,
+)
+from skillgap.market.vocabulary_cycle import (
+    audit_decision,
+    audit_queue,
+    cycle_decisions,
+    cycle_summaries,
 )
 
 router = APIRouter(prefix="/vocabulary", tags=["vocabulary review"])
@@ -33,6 +44,17 @@ class BulkDecisionInput(BaseModel):
     min_postings: int = Field(ge=1)
     limit: int = Field(ge=1, le=200)
     confirm: Literal[True]
+
+
+class AuditInput(BaseModel):
+    """Confirm the automatic decision, or replace it with a reviewed one."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    verdict: Literal["confirm", "change"]
+    decision: DecisionInput | None = None
+    kind: SkillKind | None = None
+    category: str | None = Field(default=None, min_length=2, max_length=100)
 
 
 def _discovery() -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
@@ -213,3 +235,59 @@ async def decide(
         await session.rollback()
         raise HTTPException(503, "Could not save vocabulary decision") from error
     return _display(candidate, record)
+
+
+def _cycle_folder(cycle_id: str) -> Path:
+    if not re.fullmatch(r"[a-f0-9]{24}", cycle_id):
+        raise HTTPException(404, "Vocabulary cycle not found")
+    folder = settings.annotation_data_root / "processed/vocabulary_cycles" / cycle_id
+    if not (folder / "audit" / "sample.json").exists():
+        raise HTTPException(404, "This cycle has no audit sample yet")
+    return folder
+
+
+@router.get("/cycles")
+async def cycles(_admin: AdminId) -> dict[str, Any]:
+    try:
+        rows = cycle_summaries(settings.annotation_data_root / "processed/vocabulary_cycles")
+    except (OSError, ValueError, KeyError) as error:
+        raise HTTPException(503, "Vocabulary cycle records are unreadable") from error
+    return {"items": rows}
+
+
+@router.get("/cycles/{cycle_id}/audit")
+async def cycle_audit(cycle_id: str, _admin: AdminId, session: DatabaseSession) -> dict[str, Any]:
+    folder = _cycle_folder(cycle_id)
+    try:
+        decisions = await cycle_decisions(session, folder)
+        return audit_queue(folder, decisions)
+    except SQLAlchemyError as error:
+        raise HTTPException(503, "Vocabulary decision database unavailable") from error
+    except (OSError, ValueError, KeyError) as error:
+        raise HTTPException(503, "Vocabulary cycle records are unreadable") from error
+
+
+@router.post("/cycles/{cycle_id}/audit/{candidate_id}")
+async def cycle_audit_decide(
+    cycle_id: str, candidate_id: str, payload: AuditInput, admin_id: AdminId,
+    session: DatabaseSession,
+) -> dict[str, Any]:
+    folder = _cycle_folder(cycle_id)
+    if (payload.verdict == "change") != (payload.decision is not None):
+        raise HTTPException(422, "A change needs a decision; a confirmation takes none")
+    try:
+        decisions = await cycle_decisions(session, folder)
+        record = audit_decision(folder, candidate_id, payload.decision, decisions, admin_id,
+                                kind=payload.kind, category=payload.category)
+        session.add(record)
+        await session.commit()
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    except SQLAlchemyError as error:
+        await session.rollback()
+        raise HTTPException(503, "Could not save the audit decision") from error
+    return {"candidate_id": candidate_id, "decision": record.decision,
+            "target_skill_id": record.target_skill_id, "approved_name": record.approved_name,
+            "note": record.note}

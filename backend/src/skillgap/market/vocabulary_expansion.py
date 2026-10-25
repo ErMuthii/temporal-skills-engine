@@ -9,6 +9,7 @@ active taxonomy; promotion still builds a new immutable version from recorded de
 import argparse
 import asyncio
 import hashlib
+import importlib
 import json
 import re
 import sys
@@ -43,6 +44,9 @@ HARVEST_LABELS = [
 ]
 HARVEST_THRESHOLD = 0.4
 MAX_CHARS = 20_000
+HARVEST_VERSION_FINE_TUNED = "open-vocabulary-harvest/v2-fine-tuned"
+FINE_TUNED_LABEL = "technical skill"
+FINE_TUNED_WINDOW = 120
 
 
 def harvest(
@@ -53,10 +57,17 @@ def harvest(
     count: int,
     seed: str,
     predictor: Any = None,
+    model_path: Path | None = None,
+    labels: list[str] | None = None,
 ) -> Path:
-    """Resumable: each posting's spans are appended once, keyed by posting."""
+    """Resumable: each posting's spans are appended once, keyed by posting.
+
+    With `model_path`, a locally fine-tuned GLiNER (for example the single-label extractor)
+    replaces the pinned base model; it reads 120-word windows, as it was trained.
+    """
     from skillgap.extraction.engine import MODEL_REVISION, _load_model
 
+    harvest_labels = labels or ([FINE_TUNED_LABEL] if model_path else HARVEST_LABELS)
     manifest = verified_corpus_manifest(corpus_dir)
     excluded = load_excluded(exclude_sample_dirs, manifest["corpus_id"])
     selected, quotas, skipped = select_postings(
@@ -68,11 +79,19 @@ def harvest(
         "postings_sha256": manifest["postings_sha256"],
         "count": count,
         "seed": seed,
-        "labels": HARVEST_LABELS,
+        "labels": harvest_labels,
         "threshold": HARVEST_THRESHOLD,
         "model_revision": "injected" if predictor else MODEL_REVISION,
         "excluded_sample_ids": sorted(excluded.sample_ids),
     }
+    if model_path is not None:
+        weights = model_path / "pytorch_model.bin"
+        identity.update({
+            "version": HARVEST_VERSION_FINE_TUNED,
+            "model_revision": "injected" if predictor else "fine-tuned",
+            "model_name": model_path.name,
+            "weights_sha256": sha256_file(weights) if weights.exists() else None,
+        })
     output_dir = output_root / "harvest" / digest_json(identity)
     output_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = output_dir / "manifest.json"
@@ -89,12 +108,14 @@ def harvest(
     if spans_path.exists():
         with spans_path.open(encoding="utf-8") as handle:
             done = {json.loads(line)["posting_key"] for line in handle if line.strip()}
-    if predictor is None:
+    if predictor is None and model_path is not None:
+        predictor = windowed(fine_tuned_predictor(model_path, harvest_labels))
+    elif predictor is None:
         model = _load_model()
 
         def predictor(chunk: str) -> list[dict[str, Any]]:
             result: list[dict[str, Any]] = model.predict_entities(
-                chunk, HARVEST_LABELS, threshold=HARVEST_THRESHOLD
+                chunk, harvest_labels, threshold=HARVEST_THRESHOLD
             )
             return result
 
@@ -134,6 +155,44 @@ def harvest(
         encoding="utf-8",
     )
     return output_dir
+
+
+def fine_tuned_predictor(model_path: Path, labels: list[str]) -> Any:
+    """Load a locally saved GLiNER checkpoint without contacting the Hub."""
+    from skillgap.market.extractor_train import prefer_local_model_cache
+
+    prefer_local_model_cache()
+    try:
+        gliner = importlib.import_module("gliner")
+    except ImportError as error:
+        raise ValueError("Install the suggestions extra to run a GLiNER model") from error
+    model = gliner.GLiNER.from_pretrained(str(model_path), local_files_only=True)
+    model.eval()
+
+    def predict(chunk: str) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = model.predict_entities(
+            chunk, labels, threshold=HARVEST_THRESHOLD
+        )
+        return result
+
+    return predict
+
+
+def windowed(predict: Any, words_per_window: int = FINE_TUNED_WINDOW) -> Any:
+    """Run a predictor over shorter word windows and shift its offsets back into the chunk."""
+
+    def run(chunk: str) -> list[dict[str, Any]]:
+        words = list(re.finditer(r"\S+", chunk))
+        rows: list[dict[str, Any]] = []
+        for index in range(0, len(words), words_per_window):
+            part = words[index:index + words_per_window]
+            start, end = part[0].start(), part[-1].end()
+            for entity in predict(chunk[start:end]):
+                rows.append({**entity, "start": entity["start"] + start,
+                             "end": entity["end"] + start})
+        return rows
+
+    return run
 
 
 DISCOVERY_VERSION = "open-vocabulary-discovery/v1"
@@ -397,7 +456,15 @@ def discover(
     output_root: Path,
     *,
     min_postings: int = MIN_POSTINGS,
+    vocabulary: TechnologyVocabulary | None = None,
+    exclude_candidate_ids: set[str] | None = None,
 ) -> Path:
+    """Count untracked candidates over the whole corpus.
+
+    By default the known vocabulary is the base plus O*NET decisions. A vocabulary cycle passes
+    the current promoted vocabulary instead, and the candidate IDs earlier runs already hold, so
+    the new run can be promoted together with them.
+    """
     manifest = verified_corpus_manifest(corpus_dir)
     excluded = load_excluded(exclude_sample_dirs, manifest["corpus_id"])
     harvest_manifest = json.loads((harvest_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -405,7 +472,10 @@ def discover(
         raise ValueError("Finish the harvest before discovery")
     with (harvest_dir / "spans.jsonl").open(encoding="utf-8") as handle:
         harvest_rows = [json.loads(line) for line in handle if line.strip()]
-    vocabulary, onet_rows = asyncio.run(current_vocabulary(onet_root))
+    if vocabulary is None:
+        vocabulary, onet_rows = asyncio.run(current_vocabulary(onet_root))
+    else:
+        onet_rows = []
     silver_rows = _silver_rows(silver_root)
     groups = collect_surfaces(
         harvest_rows, silver_rows, onet_rows, vocabulary_labels(vocabulary), common_words()
@@ -414,7 +484,9 @@ def discover(
     rows, scanned, skipped = count_candidates(
         corpus_dir, manifest, groups, excluded.keys, excluded.text_hashes
     )
-    ranked = [row for row in rows if row["unique_postings"] >= min_postings]
+    excluded_ids = exclude_candidate_ids or set()
+    ranked = [row for row in rows if row["unique_postings"] >= min_postings
+              and row["candidate_id"] not in excluded_ids]
     identity = {
         "version": DISCOVERY_VERSION,
         "corpus_id": manifest["corpus_id"],
@@ -431,6 +503,8 @@ def discover(
         "min_postings": min_postings,
         "limit": None,
     }
+    if exclude_candidate_ids is not None:
+        identity["excluded_candidate_ids_sha256"] = digest_json(sorted(excluded_ids))
     output_dir = output_root / "discovery" / digest_json(identity)
     ranked_path = output_dir / "ranked.jsonl"
     content = "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in ranked)

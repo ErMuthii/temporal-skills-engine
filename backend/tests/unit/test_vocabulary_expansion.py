@@ -251,3 +251,36 @@ def test_promotion_merges_into_skills_approved_in_the_same_run() -> None:
     assert set(term.aliases) == {"large language model", "LLMs", "LLM"}
     assert manifest["counts"] == {"approved_new": 1, "merged_aliases": 1, "rejected": 0,
                                   "total_terms": 2}
+
+
+def test_wikidata_disagreement_leaves_a_new_skill_for_a_person() -> None:
+    same, person, kind, agreed = (_candidate(name) for name in (
+        "Kafka Streams", "Jane Kamau", "Dagster", "Wiz"))
+    proposals = {
+        row["candidate_id"]: _item(row["candidate_id"], "new", canonical_name=row["example"],
+                                   kind="tool", category="Data and AI")
+        for row in (same, person, kind, agreed)
+    }
+    hints = {
+        same["candidate_id"]: {"same_entity_as": "skill:kafka", "kind_hint": "tool"},
+        person["candidate_id"]: {"denied": True},
+        kind["candidate_id"]: {"kind_hint": "language"},
+        agreed["candidate_id"]: {"kind_hint": "tool", "same_entity_as": None},
+    }
+    planned, counts = plan_decisions([same, person, kind, agreed], proposals, VOCABULARY,
+                                     set(), frozenset(), hints)
+    assert [candidate["example"] for candidate, _, _ in planned] == ["Wiz"]
+    assert (counts["wikidata_same_entity"], counts["wikidata_denied_type"],
+            counts["wikidata_kind_conflict"], counts["left_for_review"]) == (1, 1, 1, 3)
+
+
+def test_windowed_predictions_keep_chunk_offsets() -> None:
+    chunk = "Build pipelines with Dagster and dbt for analytics"
+
+    def predict(text: str) -> list[dict[str, Any]]:
+        return [{"text": word, "start": text.index(word), "end": text.index(word) + len(word)}
+                for word in ("Dagster", "dbt") if word in text]
+
+    rows = expansion.windowed(predict, words_per_window=3)(chunk)
+    assert [(chunk[row["start"]:row["end"]], row["text"]) for row in rows] == [
+        ("Dagster", "Dagster"), ("dbt", "dbt")]
