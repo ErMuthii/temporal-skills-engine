@@ -18,6 +18,7 @@ from skillgap.market.narrative import explain_with_writer
 from skillgap.market.nearest import nearest_targets
 from skillgap.market.role_store import role_catalogue
 from skillgap.market.statistics import skill_evidence, trend_report
+from skillgap.market.usage_store import skill_usage
 from skillgap.market.vocabulary_store import VocabularyUnavailable
 from skillgap.preprocessing.documents import UnreadableDocument
 from skillgap.services.cv_skills import MAX_CV_BYTES, propose_cv_skills
@@ -164,6 +165,22 @@ async def evidence(
                 session, batch_id, skill_id, period=period, role=role, country=country, limit=limit
             )
         }
+    except SQLAlchemyError as error:
+        raise database_error() from error
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+
+
+@router.get("/batches/{batch_id}/skills/{skill_id}/usage")
+async def usage(
+    batch_id: str,
+    skill_id: str,
+    session: DatabaseSession,
+    role: Role | None = None,
+) -> dict[str, Any]:
+    """How postings use the skill: sentence groups, if built for this batch and pathway."""
+    try:
+        return await skill_usage(session, batch_id, skill_id, role=role)
     except SQLAlchemyError as error:
         raise database_error() from error
     except ValueError as error:

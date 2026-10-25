@@ -299,6 +299,44 @@ class MarketSkillPairBuild(Base):
     built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class MarketSkillUsageBuild(Base):
+    """A completed usage-cluster build for one batch and method version (derived marker)."""
+
+    __tablename__ = "market_skill_usage_builds"
+    batch_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("market_extraction_batches.batch_id"), primary_key=True
+    )
+    usage_version: Mapped[str] = mapped_column(String(40), primary_key=True)
+    model_id: Mapped[str] = mapped_column(String(200))
+    model_revision: Mapped[str] = mapped_column(String(64))
+    params: Mapped[dict[str, Any]] = mapped_column(JSON)
+    skill_rows: Mapped[int] = mapped_column(Integer)
+    built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MarketSkillUsage(Base):
+    """Sentence groups for one top skill in one pathway of a batch (derived, rebuildable)."""
+
+    __tablename__ = "market_skill_usage"
+    batch_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("market_extraction_batches.batch_id"), primary_key=True
+    )
+    usage_version: Mapped[str] = mapped_column(String(40), primary_key=True)
+    role_family: Mapped[str] = mapped_column(String(40), primary_key=True)
+    skill_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    state: Mapped[str] = mapped_column(String(20))
+    mentions_available: Mapped[int] = mapped_column(Integer)
+    sentences_used: Mapped[int] = mapped_column(Integer)
+    k: Mapped[int] = mapped_column(Integer)
+    silhouette: Mapped[float | None] = mapped_column(Float)
+    clusters: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('clustered', 'single', 'too_few')", name="ck_market_skill_usage_state"
+        ),
+    )
+
+
 class MarketRoleVersion(Base):
     """One versioned set of role rules, prototypes and model, applied to one corpus."""
 

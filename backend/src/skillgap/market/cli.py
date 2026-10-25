@@ -35,6 +35,7 @@ def main() -> None:
             "cooccurrence-eval",
             "roles-assign",
             "nearest-eval",
+            "usage-clusters",
             "openjob-plan",
             "openjob-fetch",
             "openjob-audit",
@@ -63,6 +64,8 @@ def main() -> None:
     parser.add_argument("--max-file-bytes", type=int, default=250_000_000)
     parser.add_argument("--allow-sampled", action="store_true")
     parser.add_argument("--include-active", action="store_true")
+    parser.add_argument("--top-n", type=int, default=30)
+    parser.add_argument("--per-skill", type=int, default=400)
     args = parser.parse_args()
     root = args.data_root
     archive = root / "raw/global/kaggle-v1/dataset.zip"
@@ -320,6 +323,15 @@ async def database_command(args: argparse.Namespace) -> dict[str, Any]:
                         "role_profiles": role_version}
             if args.command == "nearest-eval":
                 return await nearest_evaluation(session, args.batch_id, args.data_root)
+            if args.command == "usage-clusters":
+                from skillgap.market.usage_clusters import UsageEncoder
+                from skillgap.market.usage_store import build_usage_clusters
+
+                usage_encoder = UsageEncoder()
+                return await build_usage_clusters(
+                    session, args.batch_id, usage_encoder, usage_encoder.revision,
+                    top_n=args.top_n, per_skill=args.per_skill,
+                )
             if args.command == "cooccurrence-eval":
                 return await cooccurrence_evaluation(session, args.batch_id, args.data_root)
             report = await trend_report(

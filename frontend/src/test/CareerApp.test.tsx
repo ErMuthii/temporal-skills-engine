@@ -74,12 +74,53 @@ const report = {
   limitations: ["Sampled source."],
 };
 
+const usageSentence =
+  "Automate data pipelines in Python for reporting.";
+const pythonUsage = {
+  state: "clustered",
+  sentences_used: 380,
+  clusters: [
+    {
+      index: 0,
+      size: 220,
+      share_pct: 57.9,
+      label_terms: ["data pipelines", "reporting"],
+      co_skills: [{ skill_id: "etl", name: "ETL", share_pct: 21 }],
+      examples: [
+        {
+          posting_key: "u1",
+          title: "Data Engineer",
+          company: "Sample Works",
+          source_url: "https://jobs.example.org/u1",
+          posted_at: "2026-07-14T00:00:00Z",
+          country: null,
+          surface: "Python",
+          start_char: 1027,
+          end_char: 1033,
+          excerpt: usageSentence,
+          excerpt_start_char: 1000,
+          excerpt_has_more_before: true,
+          excerpt_has_more_after: true,
+        },
+      ],
+    },
+    {
+      index: 1,
+      size: 160,
+      share_pct: 42.1,
+      label_terms: ["machine learning"],
+      co_skills: [],
+      examples: [],
+    },
+  ],
+};
+
 function mockApi(
   initial = {
     role_family: null as string | null,
     known_skill_ids: [] as string[],
   },
-  options: { roleReport?: unknown; report?: unknown } = {},
+  options: { roleReport?: unknown; report?: unknown; usage?: unknown } = {},
 ) {
   let preferences = initial;
   const fetcher = vi.fn(
@@ -182,6 +223,10 @@ function mockApi(
         };
       if (url.includes("/skills/react/evidence?"))
         return { ok: true, json: async () => ({ items: [] }) };
+      if (url.includes("/skills/python/usage"))
+        return { ok: true, json: async () => options.usage ?? pythonUsage };
+      if (/\/skills\/[^/]+\/usage/.test(url))
+        return { ok: true, json: async () => ({ state: "not_built" }) };
       if (url.endsWith("/market/batches/batch-1/cv-skills"))
         return {
           ok: true,
@@ -813,4 +858,38 @@ test("reports without skill types show every skill and no type switcher", async 
     await screen.findByRole("heading", { name: "Every skill, ranked" }),
   ).toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Skill type" })).toBeNull();
+});
+
+
+test("the skill panel shows how postings use the skill, grouped by wording", async () => {
+  mockApi({ role_family: null, known_skill_ids: [] });
+  renderPages("/skills?skill=python");
+  const usage = await screen.findByRole("region", {
+    name: "How postings use this skill",
+  });
+  expect(usage).toHaveTextContent(
+    "Sentences naming it in 380 sampled postings fall into 2 groups by wording.",
+  );
+  expect(usage).toHaveTextContent("data pipelines · reporting");
+  expect(usage).toHaveTextContent("≈58% of sampled postings");
+  expect(usage).toHaveTextContent("Often named in the same sentence: ETL");
+  expect(within(usage).getByText("Python", { selector: "mark" })).toBeInTheDocument();
+  expect(usage).toHaveTextContent("not categories checked by a person");
+});
+
+test("the usage block stays hidden when groups were not built", async () => {
+  mockApi(
+    { role_family: null, known_skill_ids: [] },
+    { usage: { state: "not_built" } },
+  );
+  renderPages("/skills?skill=python");
+  await screen.findByRole("region", { name: "Python" });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("status", { name: "Loading how postings use this skill" }),
+    ).toBeNull(),
+  );
+  expect(
+    screen.queryByRole("region", { name: "How postings use this skill" }),
+  ).toBeNull();
 });

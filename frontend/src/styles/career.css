@@ -1309,6 +1309,85 @@ body:has(.career-auth-screen) {
   font-size: var(--type-body);
 }
 
+/* ---- Skill detail: how postings use the skill ------------------------------------- */
+.career-usage {
+  display: grid;
+  gap: 0.6rem;
+  margin: 1rem 0;
+  animation: career-fade-in var(--duration-base) var(--ease-out);
+}
+.career-usage h3 {
+  margin: 0;
+  font-size: var(--type-subheading);
+}
+.career-usage-lead,
+.career-usage-note {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--type-small);
+}
+.career-usage-list {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.career-usage-list > li {
+  display: grid;
+  gap: 0.4rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+.career-usage-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.career-usage-head strong {
+  color: var(--primary-ink);
+  font-weight: 600;
+}
+.career-usage-head span {
+  color: var(--ink-secondary);
+  font-family: var(--font-data);
+  font-size: var(--type-small);
+}
+.career-usage-co {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--type-small);
+}
+.career-usage-list blockquote {
+  margin: 0;
+  padding: 0.6rem 0.9rem;
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+  color: var(--foreground);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.career-usage-list blockquote footer {
+  margin-top: 0.3rem;
+  color: var(--muted-foreground);
+  font-size: var(--type-small);
+}
+.career-usage-list mark {
+  padding: 0 0.15em;
+  border-radius: var(--radius-mark);
+  background: var(--mark);
+  box-shadow: inset 0 -2px 0 var(--primary);
+  color: var(--primary-ink);
+  font-weight: 600;
+}
+.career-usage-skeleton {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
 /* Ranked tiles: the exact index on the landscape page and the skill list on trends. */
 
 /* ---- Skill detail: monthly chart -------------------------------------------------- */

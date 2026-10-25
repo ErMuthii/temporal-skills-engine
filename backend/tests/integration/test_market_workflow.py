@@ -36,7 +36,9 @@ from skillgap.market.role_store import (
 from skillgap.market.service import batch_extract, import_corpus
 from skillgap.market.skill_sets import ensure_skill_sets
 from skillgap.market.statistics import skill_evidence, trend_report, warm_pathway_reports
+from skillgap.market.usage_store import build_usage_clusters, skill_usage
 from skillgap.market.vocabulary_store import batch_vocabulary
+from skillgap.taxonomy.wikidata_store import broader_map, load_relations, skill_graph
 
 
 @pytest_asyncio.fixture
@@ -211,6 +213,52 @@ async def test_import_resume_unique_statistics_evidence_and_filters(market_facto
         assert known["total_postings"] == 2
         assert await session.scalar(select(func.count()).select_from(MarketExtraction)) == 4
         assert await session.scalar(select(func.count()).select_from(MarketSkillEvidence)) == 6
+        # Usage clusters: too few sentences to group, but built once and read back with
+        # excerpts rebuilt from the posting text.
+        built = await build_usage_clusters(
+            session, completed["batch_id"], lambda texts: [[1.0, 0.0]] * len(texts), "test",
+            minimum_sample=2,
+        )
+        assert built["built"] and built["skill_rows"] == 2  # all pathways + software
+        again = await build_usage_clusters(
+            session, completed["batch_id"], lambda texts: [], "test", minimum_sample=2
+        )
+        assert again["built"] is False
+        usage = await skill_usage(session, completed["batch_id"], python_id, role=None)
+        # The three postings share one identical sentence, so de-duplication keeps one.
+        assert usage["state"] == "too_few" and usage["sentences_used"] == 1
+        example = usage["clusters"][0]["examples"][0]
+        offset = example["start_char"] - example["excerpt_start_char"]
+        assert example["excerpt"][offset:offset + 6] == "Python"
+        missing = await skill_usage(session, completed["batch_id"], "skill:none", role=None)
+        assert missing["state"] == "not_in_top"
+        # Wikidata relations: a stored link set gives the gap report its broader-skill map.
+        link_dir = tmp_path / "links"
+        link_dir.mkdir()
+        taxonomy_version = report["extraction_config"]["taxonomy_version"]
+        (link_dir / "manifest.json").write_text(json.dumps({
+            "relation_version": "wikidata-links/v1-test", "taxonomy_version": taxonomy_version,
+            "snapshot_id": "s" * 64, "retrieved_at": "2026-10-25T00:00:00+00:00",
+            "classes_sha256": "c" * 64, "overrides_sha256": "none",
+            "linker_version": "wikidata-links/v1", "counts": {"linked": 2, "relations": 1},
+        }))
+        link = {"status": "linked", "qid": "Q1", "wikidata_label": "x", "description": "y",
+                "basis": "label", "kind_hint": None, "type_qids": [], "candidates": []}
+        (link_dir / "links.json").write_text(json.dumps(
+            {python_id: link, "skill:sql": {**link, "qid": "Q2"}}
+        ))
+        (link_dir / "relations.json").write_text(json.dumps([{
+            "source": python_id, "target": "skill:sql", "relation": "broader", "hops": 1,
+            "basis": "class map", "via": [{"property": "P31", "qid": "Q2", "label": "x"}],
+        }]))
+        loaded = await load_relations(session, link_dir)
+        assert loaded["loaded"] is True
+        assert (await load_relations(session, link_dir))["loaded"] is False
+        provenance, narrower = await broader_map(session, taxonomy_version)
+        assert provenance["relation_version"] == "wikidata-links/v1-test"
+        assert narrower == {"skill:sql": [python_id]}
+        graph = await skill_graph(session, taxonomy_version)
+        assert len(graph["nodes"]) == 2 and graph["edges"][0]["target"] == "skill:sql"
 
     async def override():
         async with market_factory() as session:
