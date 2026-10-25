@@ -42,13 +42,17 @@ def snapshot() -> wikidata.Snapshot:
             "Dagster": [{"qid": "Q100", "basis": "label"}],
             "Airflow": [{"qid": "Q200", "basis": "label"}],
             "Jane Kamau": [{"qid": "Q300", "basis": "label"}],
+            "Compose": [{"qid": "Q400", "basis": "label"}],
         },
         items={
             "Q100": {"label": "Dagster", "description": "data orchestration software"},
             "Q200": {"label": "Apache Airflow", "description": "workflow management software"},
             "Q300": {"label": "Jane Kamau", "description": "human"},
+            "Q400": {"label": "Compose", "description": "container orchestration software"},
         },
-        roots={"Q100": {SOFTWARE}, "Q200": {SOFTWARE}, "Q300": {PERSON}},
+        # Wikidata files software under creative work; that alone must not deny it.
+        roots={"Q100": {SOFTWARE}, "Q200": {SOFTWARE}, "Q300": {PERSON},
+               "Q400": {SOFTWARE, "Q17537576"}},
         edges={}, paths={}, labels={},
     )
 
@@ -60,13 +64,15 @@ def candidate(key: str, example: str, sample: int = 5, postings: int = 40) -> di
 
 def test_hints_mark_known_items_and_denied_types():
     rows = [candidate("dagster", "Dagster"), candidate("airflow", "Airflow"),
-            candidate("person", "Jane Kamau"), candidate("unknown", "Zzyzx")]
+            candidate("person", "Jane Kamau"), candidate("unknown", "Zzyzx"),
+            candidate("compose", "Compose")]
     base_links = {"skill:airflow": {"status": "linked", "qid": "Q200"}}
     hints = candidate_hints(rows, snapshot(), base_links, CONFIG)
     assert hints["dagster"]["same_entity_as"] is None
     assert hints["dagster"]["denied"] is False
     assert hints["airflow"]["same_entity_as"] == "skill:airflow"
     assert hints["person"]["denied"] is True
+    assert hints["compose"]["denied"] is False
     assert "unknown" not in hints
 
 

@@ -24,7 +24,7 @@ from typing import Any
 
 from skillgap.annotation.taxonomy import TechnologyVocabulary
 
-WIKIDATA_VERSION = "wikidata-links/v2"
+WIKIDATA_VERSION = "wikidata-links/v3"
 ENDPOINT = "https://query.wikidata.org/sparql"
 USER_AGENT = (
     "TemporalSkillsEngine/0.1 (final-year research prototype; "
@@ -372,12 +372,21 @@ def load_snapshot(folder: Path) -> Snapshot:
     )
 
 
+def denied(item: str, snapshot: Snapshot, config: dict[str, Any]) -> bool:
+    """A person, business, work, taxon or name, and not also software, a computer language,
+    a platform or a certification. Wikidata files all software under creative work, so a
+    denied class alone does not settle it."""
+    roots = snapshot.roots.get(item, set())
+    allowed = {root for group in config["kind_roots"].values() for root in group}
+    return bool(roots & set(config["deny_roots"])) and not roots & allowed
+
+
 def type_fits(item: str, kind: str | None, snapshot: Snapshot, config: dict[str, Any]) -> bool:
     """Does the item's Wikidata type suit this kind of skill?"""
     roots = snapshot.roots.get(item, set())
     if kind in PRODUCT_KINDS:
         return bool(roots & set(config["kind_roots"][kind]))
-    if roots & set(config["deny_roots"]):
+    if denied(item, snapshot, config):
         return False
     if kind is None and any(
         roots & set(group) for group in config["kind_roots"].values()

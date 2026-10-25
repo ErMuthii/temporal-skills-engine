@@ -128,6 +128,31 @@
       "source": "skill:open:2a8bdad2e9697326",
       "target": "skill:algorithms",
       "reason": "Reinforcement learning already counts towards machine learning; 'algorithms' as a job skill means data-structures-and-algorithms work."
+    },
+    {
+      "source": "skill:microservices",
+      "target": "skill:design_patterns",
+      "reason": "An architectural style, not a design-pattern skill."
+    },
+    {
+      "source": "skill:serverless",
+      "target": "skill:open:c6e06e1c36b40610",
+      "reason": "Three hops through cloud computing; too distant."
+    },
+    {
+      "source": "skill:ssas",
+      "target": "skill:databases",
+      "reason": "Reached only through being part of SQL Server; SQL Server already gets the edge."
+    },
+    {
+      "source": "skill:ssis",
+      "target": "skill:databases",
+      "reason": "Reached only through being part of SQL Server; SQL Server already gets the edge."
+    },
+    {
+      "source": "skill:ssrs",
+      "target": "skill:databases",
+      "reason": "Reached only through being part of SQL Server; SQL Server already gets the edge."
     }
   ]
 }

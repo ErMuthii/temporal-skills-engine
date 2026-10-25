@@ -86,11 +86,10 @@ def candidate_hints(
     links = wikidata.link_entries(entries, snapshot, config, {})
     by_qid = {link["qid"]: key for key, link in base_links.items()
               if link.get("qid") and link["status"] in {"linked", "override"}}
-    deny = set(config["deny_roots"])
     hints: dict[str, dict[str, Any]] = {}
     for key, link in links.items():
         matched = [row["qid"] for row in link["candidates"]]
-        denied = bool(matched) and all(snapshot.roots.get(item, set()) & deny for item in matched)
+        denied = bool(matched) and all(wikidata.denied(item, snapshot, config) for item in matched)
         if link["status"] == "linked" or denied:
             hints[key] = {
                 "qid": link["qid"], "label": link["wikidata_label"],

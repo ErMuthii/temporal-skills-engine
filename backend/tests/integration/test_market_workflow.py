@@ -237,10 +237,10 @@ async def test_import_resume_unique_statistics_evidence_and_filters(market_facto
         link_dir.mkdir()
         taxonomy_version = report["extraction_config"]["taxonomy_version"]
         (link_dir / "manifest.json").write_text(json.dumps({
-            "relation_version": "wikidata-links/v2-test", "taxonomy_version": taxonomy_version,
+            "relation_version": "wikidata-links/v3-test", "taxonomy_version": taxonomy_version,
             "snapshot_id": "s" * 64, "retrieved_at": "2026-10-25T00:00:00+00:00",
             "classes_sha256": "c" * 64, "overrides_sha256": "none",
-            "linker_version": "wikidata-links/v2", "counts": {"linked": 2, "relations": 1},
+            "linker_version": "wikidata-links/v3", "counts": {"linked": 2, "relations": 1},
         }))
         link = {"status": "linked", "qid": "Q1", "wikidata_label": "x", "description": "y",
                 "basis": "label", "kind_hint": None, "type_qids": [], "candidates": []}
@@ -255,7 +255,7 @@ async def test_import_resume_unique_statistics_evidence_and_filters(market_facto
         assert loaded["loaded"] is True
         assert (await load_relations(session, link_dir))["loaded"] is False
         provenance, narrower = await broader_map(session, taxonomy_version)
-        assert provenance["relation_version"] == "wikidata-links/v2-test"
+        assert provenance["relation_version"] == "wikidata-links/v3-test"
         assert narrower == {"skill:sql": [python_id]}
         graph = await skill_graph(session, taxonomy_version)
         assert len(graph["nodes"]) == 2 and graph["edges"][0]["target"] == "skill:sql"
