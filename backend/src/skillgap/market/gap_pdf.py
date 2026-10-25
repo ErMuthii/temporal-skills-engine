@@ -321,10 +321,30 @@ def render_gap_pdf(gap: dict[str, Any], nearest: dict[str, Any] | None = None) -
             story += [Spacer(1, 8), Paragraph(clean(match["example_rule"]), SMALL), Spacer(1, 4),
                       _table(rows, [WIDTH * 0.5, WIDTH * 0.2, WIDTH * 0.3])]
 
+    classifier = (nearest or {}).get("classifier") or {}
     targets = (nearest or {}).get("targets") or []
+    if classifier.get("state") == "ready":
+        rows = [[Paragraph(text, CELL_HEAD) for text in
+                 ("Pathway", "Model score", "Because you marked")]]
+        for item in classifier["pathways"][:3]:
+            reasons = ", ".join(skill["name"] for skill in item["supporting"]) or "none"
+            if item["opposing"]:
+                reasons += "; pulled away by " + ", ".join(
+                    skill["name"] for skill in item["opposing"])
+            rows.append([Paragraph(clean(PATHWAY_NAMES.get(item["family"], item["label"])), CELL),
+                         Paragraph(f"{item['score_pct']:.0f} of 100", CELL),
+                         Paragraph(clean(reasons), CELL_MUTED)])
+        story.append(KeepTogether([
+            Paragraph("Closest pathways", HEADING),
+            Paragraph(clean(classifier["method"]), SMALL),
+            Spacer(1, 4),
+            _table(rows, [WIDTH * 0.3, WIDTH * 0.16, WIDTH * 0.54]),
+        ]))
+        targets = [item for item in targets if item["kind"] == "role"]
+    roles_only = classifier.get("state") == "ready"
     if targets:
         rows = [[Paragraph(text, CELL_HEAD) for text in
-                 ("Pathway or role", "Similarity", "Shared skills")]]
+                 ("Role" if roles_only else "Pathway or role", "Similarity", "Shared skills")]]
         for item in targets[:5]:
             label = (PATHWAY_NAMES.get(item["family"], item["label"]) + " (pathway)"
                      if item["kind"] == "pathway"
@@ -333,7 +353,7 @@ def render_gap_pdf(gap: dict[str, Any], nearest: dict[str, Any] | None = None) -
                          Paragraph(f"{item['similarity']:.2f}", CELL),
                          Paragraph(clean(", ".join(item["shared_skills"])), CELL_MUTED)])
         story.append(KeepTogether([
-            Paragraph("Closest pathways and roles", HEADING),
+            Paragraph("Closest roles" if roles_only else "Closest pathways and roles", HEADING),
             Paragraph("Whose postings name your marked skills most often (cosine similarity, "
                       "0 to 1). This says which postings your skills resemble, not which career "
                       "fits you.", SMALL),

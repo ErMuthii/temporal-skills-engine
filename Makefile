@@ -61,6 +61,7 @@ help:
 	@echo "  make cooccurrence-eval  Check learn-alongside suggestions against popularity (hit@5)"
 	@echo "  make roles-assign       Assign specific roles from titles (RULES_ONLY=1 skips JobBERT)"
 	@echo "  make nearest-eval       Compare nearest-profile and logistic-regression pathway guesses"
+	@echo "  make pathway-model      Train the per-request pathway classifier for a batch"
 	@echo "  make openjob-plan    Prepare a pinned, bounded multi-period coverage audit"
 	@echo "  make openjob-fetch   Fetch checksum-verified files (PLAN required)"
 	@echo "  make openjob-audit   Measure paired text/date/lifecycle coverage (PLAN required)"
@@ -444,7 +445,7 @@ baseline-evaluate:
 	HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false $(UV) run --project backend --extra suggestions \
 		python -m skillgap.extraction.cli evaluate
 
-.PHONY: global-fetch global-audit global-freeze global-import global-import-sidecar global-extract global-report global-warm-reports vocab-register cooccurrence-eval roles-assign nearest-eval
+.PHONY: global-fetch global-audit global-freeze global-import global-import-sidecar global-extract global-report global-warm-reports vocab-register cooccurrence-eval roles-assign nearest-eval pathway-model
 global-fetch:
 	$(UV) run --project backend python -m skillgap.market.cli fetch
 
@@ -499,6 +500,12 @@ roles-assign:
 nearest-eval:
 	$(UV) run --project backend python -m skillgap.market.cli nearest-eval \
 		$(if $(BATCH_ID),--batch-id "$(BATCH_ID)",)
+
+# Train the pathway classifier served on every request (weights and held-out metrics stored per
+# batch; serving needs no ML library). REBUILD=1 trains again.
+pathway-model:
+	$(UV) run --project backend python -m skillgap.market.cli pathway-model \
+		$(if $(BATCH_ID),--batch-id "$(BATCH_ID)",) $(if $(REBUILD),--rebuild,)
 
 # Held-out hit@5 of learn-alongside suggestions against "popular minus known", per pathway.
 cooccurrence-eval:

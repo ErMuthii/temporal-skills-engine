@@ -314,6 +314,25 @@ class MarketSkillUsageBuild(Base):
     built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class MarketPathwayModel(Base):
+    """Weights and held-out metrics of the pathway classifier for one batch (derived)."""
+
+    __tablename__ = "market_pathway_models"
+    batch_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("market_extraction_batches.batch_id"), primary_key=True
+    )
+    model_version: Mapped[str] = mapped_column(String(40), primary_key=True)
+    families: Mapped[list[str]] = mapped_column(JSON)
+    features: Mapped[list[str]] = mapped_column(JSON)
+    coefficients: Mapped[list[list[float]]] = mapped_column(JSON)
+    intercepts: Mapped[list[float]] = mapped_column(JSON)
+    train_postings: Mapped[int] = mapped_column(Integer)
+    test_postings: Mapped[int] = mapped_column(Integer)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON)
+    params: Mapped[dict[str, Any]] = mapped_column(JSON)
+    trained_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class MarketSkillUsage(Base):
     """Sentence groups for one top skill in one pathway of a batch (derived, rebuildable)."""
 

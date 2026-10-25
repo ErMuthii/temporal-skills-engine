@@ -159,6 +159,12 @@
   font-size: var(--type-body);
   font-weight: 600;
 }
+.career-mygap-subhead {
+  margin: 0.75rem 0 0;
+  color: var(--ink-secondary);
+  font-size: var(--type-body);
+  font-weight: 600;
+}
 .career-mygap-closest {
   display: grid;
   margin: 0.25rem 0 0;

@@ -55,6 +55,31 @@ def _text(document: bytes) -> str:
     return " ".join(page.extract_text() for page in PdfReader(io.BytesIO(document)).pages)
 
 
+def test_the_pdf_explains_the_pathway_classifier_and_lists_roles_apart():
+    nearest = {
+        "targets": [
+            {"kind": "pathway", "family": "data_ai", "target_role": None, "label": "data and AI",
+             "postings": 900, "similarity": 0.5, "shared_skills": ["Python"], "shared_count": 1},
+            {"kind": "role", "family": "data_ai", "target_role": "data_engineer",
+             "label": "Data engineer", "postings": 500, "similarity": 0.4321,
+             "shared_skills": ["Python"], "shared_count": 1},
+        ],
+        "classifier": {
+            "state": "ready", "method": "A logistic regression trained on the skills named.",
+            "pathways": [{"family": "data_ai", "label": "data and AI", "score_pct": 61.4,
+                          "supporting": [{"skill_id": "skill:python", "name": "Python",
+                                          "weight": 1.2}],
+                          "opposing": [{"skill_id": "skill:java", "name": "Java",
+                                        "weight": -0.4}]}],
+        },
+    }
+    text = " ".join(_text(render_gap_pdf(_report(), nearest)).split())
+    for expected in ["Closest pathways", "61 of 100", "Python; pulled away by Java",
+                     "Closest roles", "Data engineer (Data & AI)"]:
+        assert expected in text, expected
+    assert "(pathway)" not in text
+
+
 def test_the_pdf_holds_the_figures_sections_and_provenance():
     nearest = {"targets": [{"kind": "role", "family": "data_ai", "target_role": "data_engineer",
                             "label": "Data engineer", "postings": 500, "similarity": 0.4321,

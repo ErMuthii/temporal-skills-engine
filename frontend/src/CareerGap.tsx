@@ -137,7 +137,28 @@ type NearestTarget = {
   shared_skills: string[];
   shared_count: number;
 };
-type Nearest = { targets: NearestTarget[]; method: string };
+type ClassifierSkill = { skill_id: string; name: string; weight: number };
+type ClassifierPathway = {
+  family: RoleFamily;
+  label: string;
+  score_pct: number;
+  supporting: ClassifierSkill[];
+  opposing: ClassifierSkill[];
+};
+// A pathway classifier runs on every request; without it, pathways fall back to similarity.
+type Classifier =
+  | { state: "not_built" | "no_skills" | "no_known_features" }
+  | {
+      state: "ready";
+      pathways: ClassifierPathway[];
+      method: string;
+      skills_unknown_to_model: number;
+    };
+type Nearest = {
+  targets: NearestTarget[];
+  method: string;
+  classifier?: Classifier;
+};
 
 // The page previews the report; the PDF carries every gap.
 const PREVIEW_GAPS = 5;
@@ -373,7 +394,25 @@ export default function CareerGap() {
     </section>
   );
 
-  const closest = nearest && nearest.targets.length > 0 && (
+  const classifier =
+    nearest?.classifier?.state === "ready" ? nearest.classifier : null;
+  const similarTargets = (nearest?.targets ?? []).filter(
+    (item) => !classifier || item.kind === "role",
+  );
+  const compareButton = (family: RoleFamily, role: string | null) =>
+    family === target && role === targetRole ? (
+      <span className="career-mygap-current">Comparing now</span>
+    ) : (
+      <button
+        type="button"
+        className="career-link-button"
+        disabled={saving}
+        onClick={() => void chooseTarget(family, role)}
+      >
+        Compare with this
+      </button>
+    );
+  const closest = nearest && (classifier || similarTargets.length > 0) && (
     <section
       className="career-mygap-list-card"
       aria-labelledby="career-mygap-closest"
@@ -381,53 +420,79 @@ export default function CareerGap() {
       <h2 id="career-mygap-closest">
         {target ? "Closest to your skills" : "Not sure? Closest to your skills"}
       </h2>
-      <p>
-        Pathways and roles whose postings name the skills you marked most often.
-      </p>
-      <ol className="career-mygap-closest">
-        {nearest.targets.slice(0, 3).map((item) => {
-          const chosen =
-            item.family === target && (item.target_role ?? null) === targetRole;
-          return (
-            <li key={`${item.kind}:${item.target_role ?? item.family}`}>
-              <div>
-                <strong>
-                  {item.kind === "pathway"
-                    ? pathwayName(item.family)
-                    : item.label}
-                </strong>
-                <span className="career-cv-kind">
-                  {item.kind === "pathway"
-                    ? "Pathway"
-                    : `Role in ${pathwayName(item.family)}`}
+      {classifier && (
+        <>
+          <h3 className="career-mygap-subhead">Pathways, by a trained model</h3>
+          <ol className="career-mygap-closest">
+            {classifier.pathways.slice(0, 3).map((item) => (
+              <li key={`model:${item.family}`}>
+                <div>
+                  <strong>{pathwayName(item.family)}</strong>
+                  <span className="career-cv-kind">
+                    Model score {Math.round(item.score_pct)} of 100
+                  </span>
+                </div>
+                <span>
+                  {item.supporting.length > 0
+                    ? `Because you marked ${item.supporting
+                        .map((skill) => skill.name)
+                        .join(", ")}`
+                    : "None of your skills point here"}
+                  {item.opposing.length > 0 &&
+                    `; ${item.opposing.map((skill) => skill.name).join(", ")} ${
+                      item.opposing.length === 1 ? "pulls" : "pull"
+                    } away`}
                 </span>
-              </div>
-              <span>
-                Shares {item.shared_skills.join(", ")}
-                {item.shared_count > item.shared_skills.length &&
-                  ` and ${item.shared_count - item.shared_skills.length} more`}{" "}
-                · similarity {item.similarity.toFixed(2)} ·{" "}
-                {postingsLabel(item.postings)}
-              </span>
-              {chosen ? (
-                <span className="career-mygap-current">Comparing now</span>
-              ) : (
-                <button
-                  type="button"
-                  className="career-link-button"
-                  disabled={saving}
-                  onClick={() =>
-                    void chooseTarget(item.family, item.target_role)
-                  }
-                >
-                  Compare with this
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-      <p className="career-mygap-note">{nearest.method}</p>
+                {compareButton(item.family, null)}
+              </li>
+            ))}
+          </ol>
+          <p className="career-mygap-note">
+            {classifier.method}
+            {classifier.skills_unknown_to_model > 0 &&
+              ` ${classifier.skills_unknown_to_model} of your skills are not known to the model and were left out.`}
+          </p>
+        </>
+      )}
+      {similarTargets.length > 0 && (
+        <>
+          {classifier ? (
+            <h3 className="career-mygap-subhead">Roles, by shared skills</h3>
+          ) : (
+            <p>
+              Pathways and roles whose postings name the skills you marked most
+              often.
+            </p>
+          )}
+          <ol className="career-mygap-closest">
+            {similarTargets.slice(0, 3).map((item) => (
+              <li key={`${item.kind}:${item.target_role ?? item.family}`}>
+                <div>
+                  <strong>
+                    {item.kind === "pathway"
+                      ? pathwayName(item.family)
+                      : item.label}
+                  </strong>
+                  <span className="career-cv-kind">
+                    {item.kind === "pathway"
+                      ? "Pathway"
+                      : `Role in ${pathwayName(item.family)}`}
+                  </span>
+                </div>
+                <span>
+                  Shares {item.shared_skills.join(", ")}
+                  {item.shared_count > item.shared_skills.length &&
+                    ` and ${item.shared_count - item.shared_skills.length} more`}{" "}
+                  · similarity {item.similarity.toFixed(2)} ·{" "}
+                  {postingsLabel(item.postings)}
+                </span>
+                {compareButton(item.family, item.target_role ?? null)}
+              </li>
+            ))}
+          </ol>
+          <p className="career-mygap-note">{nearest.method}</p>
+        </>
+      )}
     </section>
   );
 

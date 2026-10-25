@@ -19,6 +19,7 @@ from skillgap.database.base import Base
 from skillgap.database.models import (
     MarketCandidateDecision,
     MarketExtraction,
+    MarketPathwayModel,
     MarketPosting,
     MarketSkillEvidence,
 )
@@ -27,6 +28,8 @@ from skillgap.market.cooccurrence import ensure_pairs, load_pairs
 from skillgap.market.corpus import PostingRecord, digest_json
 from skillgap.market.eval_export import export_predictions
 from skillgap.market.gap import build_gap, posting_match
+from skillgap.market.nearest import nearest_targets
+from skillgap.market.pathway_model import MODEL_VERSION, build_pathway_model, train
 from skillgap.market.role_store import (
     ensure_role_profiles,
     role_catalogue,
@@ -232,6 +235,30 @@ async def test_import_resume_unique_statistics_evidence_and_filters(market_facto
         assert example["excerpt"][offset:offset + 6] == "Python"
         missing = await skill_usage(session, completed["batch_id"], "skill:none", role=None)
         assert missing["state"] == "not_in_top"
+        # Pathway classifier: four postings are too few to train on; a stored model is served.
+        assert (await nearest_targets(session, completed["batch_id"], [python_id]))[
+            "classifier"] == {"state": "not_built"}
+        with pytest.raises(ValueError, match="both sides"):
+            await build_pathway_model(session, completed["batch_id"])
+        fitted = train([
+            (hashlib.sha256(str(n).encode()).hexdigest(),
+             "data_ai" if n % 2 else "infrastructure",
+             [python_id] if n % 2 else ["skill:kubernetes"])
+            for n in range(60)
+        ])
+        session.add(MarketPathwayModel(
+            batch_id=completed["batch_id"], model_version=MODEL_VERSION,
+            families=fitted["families"], features=fitted["features"],
+            coefficients=fitted["coefficients"], intercepts=fitted["intercepts"],
+            train_postings=fitted["train_postings"], test_postings=fitted["test_postings"],
+            metrics=fitted["metrics"], params=fitted["params"], trained_at=datetime.now(UTC),
+        ))
+        await session.commit()
+        served = (await nearest_targets(session, completed["batch_id"], [python_id]))[
+            "classifier"]
+        assert served["state"] == "ready"
+        assert served["pathways"][0]["family"] == "data_ai"
+        assert served["pathways"][0]["supporting"][0]["skill_id"] == python_id
         # Wikidata relations: a stored link set gives the gap report its broader-skill map.
         link_dir = tmp_path / "links"
         link_dir.mkdir()

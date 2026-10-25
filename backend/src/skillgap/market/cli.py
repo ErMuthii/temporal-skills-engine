@@ -35,6 +35,7 @@ def main() -> None:
             "cooccurrence-eval",
             "roles-assign",
             "nearest-eval",
+            "pathway-model",
             "usage-clusters",
             "openjob-plan",
             "openjob-fetch",
@@ -46,6 +47,8 @@ def main() -> None:
     parser.add_argument("--corpus", type=Path)
     parser.add_argument("--corpus-id")
     parser.add_argument("--batch-id")
+    parser.add_argument("--rebuild", action="store_true",
+                        help="pathway-model: train again even if this batch has a model")
     parser.add_argument("--start", type=date.fromisoformat, default=date(2024, 7, 1))
     parser.add_argument("--end", type=date.fromisoformat, default=date(2026, 7, 1))
     parser.add_argument("--max-postings", type=int, default=10000)
@@ -321,6 +324,11 @@ async def database_command(args: argparse.Namespace) -> dict[str, Any]:
                 return {"batch_id": args.batch_id, "cached_pathways": roles, "all_skills": True,
                         "posting_skill_sets": skill_sets, "skill_pairs": pairs,
                         "role_profiles": role_version}
+            if args.command == "pathway-model":
+                from skillgap.market.pathway_model import build_pathway_model
+
+                return await build_pathway_model(session, args.batch_id,
+                                                 rebuild=args.rebuild)
             if args.command == "nearest-eval":
                 return await nearest_evaluation(session, args.batch_id, args.data_root)
             if args.command == "usage-clusters":

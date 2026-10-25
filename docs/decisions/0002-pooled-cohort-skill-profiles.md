@@ -368,10 +368,23 @@ postings):
 | Nearest pathway profile (cosine) | 0.688 | 0.706 |
 | Logistic regression on skill indicators | 0.760 | 0.781 |
 
-Logistic regression does better. The student-facing ranking still uses cosine for now, because
-each score is explained by the shared skills and it needs no model file or scikit-learn in the
-API image. Whether to switch is left open below. Both methods learn to reproduce title-rule
-labels, so neither score measures career fit.
+Logistic regression does better. Both methods learn to reproduce title-rule labels, so neither
+score measures career fit.
+
+**Update (25 October 2026): pathways now use the classifier.** The two objections to logistic
+regression were explanation and deployment, and both were answered without giving up its
+accuracy (see [pathway-classifier.md](../pathway-classifier.md)):
+
+- *Explanation.* Each pathway's score is explained by the student's skills that push towards it
+  or away from it, read straight from the model's weights.
+- *Deployment.* The evaluated model's coefficients and held-out metrics are stored per batch in
+  `market_pathway_models` (migration 0017). Requests score students with plain arithmetic, so the
+  API image needs no model file and no scikit-learn; training stays offline
+  (`make pathway-model`). The stored model reproduces the evaluation exactly (macro-F1 0.7602,
+  accuracy 0.7811 on the same split) and its expected calibration error is 0.041.
+
+Roles still use cosine similarity, because the classifier predicts pathways only; the interface
+shows the two lists separately so a pathway is never ranked twice.
 
 Not built: comparing a CV's held job titles with the role list through JobBERT (component D's
 second signal). It would put PyTorch and the 425 MB model into the API image.
@@ -379,6 +392,6 @@ second signal). It would put PyTorch and the 425 MB model into the API image.
 ## Open questions
 
 - Should learn-alongside replace "popular minus known" on My skills, as the evaluation supports?
-- Should the nearest ranking switch to logistic regression (macro-F1 0.76 against 0.69), with a
-  stored model and scikit-learn in the API image?
+- ~~Should the nearest ranking switch to logistic regression?~~ Decided on 25 October 2026 for
+  pathways; see the update above.
 - Should CV job titles be matched to roles with JobBERT inside the API, given the image size?

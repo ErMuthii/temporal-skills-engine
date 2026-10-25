@@ -167,7 +167,7 @@ const nearest = {
 function mockApi(
   roleFamily: string | null,
   body: SkillsGap = gap,
-  options: { pdfStatus?: number } = {},
+  options: { pdfStatus?: number; nearestBody?: unknown } = {},
 ) {
   let preferences = {
     role_family: roleFamily,
@@ -208,7 +208,7 @@ function mockApi(
     if (url.endsWith("/market/batches/b1/roles"))
       return { ok: true, json: async () => roles };
     if (url.endsWith("/market/batches/b1/nearest"))
-      return { ok: true, json: async () => nearest };
+      return { ok: true, json: async () => options.nearestBody ?? nearest };
     throw new Error("Unexpected request: " + url);
   });
   vi.stubGlobal("fetch", fetcher);
@@ -415,6 +415,59 @@ test("the closest pathways and roles can be chosen as the target", async () => {
     expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
       role_family: "mobile_development",
       target_role: "android_developer",
+    });
+  });
+});
+
+test("a trained model ranks pathways with its reasons while roles keep shared skills", async () => {
+  const fetcher = mockApi(null, gap, {
+    nearestBody: {
+      ...nearest,
+      classifier: {
+        state: "ready",
+        method: "A logistic regression trained on the skills named in 81,618 postings.",
+        skills_unknown_to_model: 1,
+        pathways: [
+          {
+            family: "data_ai",
+            label: "data and AI",
+            score_pct: 61.4,
+            supporting: [{ skill_id: "python", name: "Python", weight: 1.2 }],
+            opposing: [{ skill_id: "rust", name: "Rust", weight: -0.3 }],
+          },
+          {
+            family: "software_engineering",
+            label: "software engineering",
+            score_pct: 20.1,
+            supporting: [],
+            opposing: [],
+          },
+        ],
+      },
+    },
+  });
+  renderGap();
+  const closest = await screen.findByRole("region", {
+    name: "Not sure? Closest to your skills",
+  });
+  expect(
+    within(closest).getByRole("heading", { name: "Pathways, by a trained model" }),
+  ).toBeInTheDocument();
+  const items = within(closest).getAllByRole("listitem");
+  expect(items[0]).toHaveTextContent("Data & AI");
+  expect(items[0]).toHaveTextContent("Model score 61 of 100");
+  expect(items[0]).toHaveTextContent("Because you marked Python; Rust pulls away");
+  expect(items[1]).toHaveTextContent("None of your skills point here");
+  // The similarity list keeps only roles, so a pathway is never ranked twice.
+  expect(items).toHaveLength(3);
+  expect(items[2]).toHaveTextContent("Android developer");
+  expect(closest).toHaveTextContent("1 of your skills are not known to the model");
+  fireEvent.click(within(items[0]).getByRole("button", { name: "Compare with this" }));
+  await waitFor(() => {
+    const put = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
+      role_family: "data_ai",
+      target_role: null,
     });
   });
 });

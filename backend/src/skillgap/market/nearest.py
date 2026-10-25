@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from skillgap.database.models import MarketRoleProfile
 from skillgap.market.cooccurrence import is_test_posting
 from skillgap.market.explanations import ROLE_LABELS
+from skillgap.market.pathway_model import classify, load_pathway_model
 from skillgap.market.profiles import pooled_profile
 from skillgap.market.role_store import ensure_role_profiles
 from skillgap.market.roles import MIN_ROLE_POSTINGS, ROLE_BY_ID
@@ -87,9 +88,12 @@ async def nearest_targets(
                 "label": role.name, "postings": total,
                 "shares": {skill: count / total for skill, count in counts[role_id].items()},
             })
+    classifier = classify(await load_pathway_model(session, batch_id), known_ids, names,
+                          dict(ROLE_LABELS))
     return {
         "role_version": version,
         "targets": rank_targets(known_ids, profiles, names) if known_ids else [],
+        "classifier": classifier,
         "method": (
             "Cosine similarity between the skills you marked and how often each skill is named "
             "in a pathway's or role's postings, pooled over every complete month. Pathways come "
