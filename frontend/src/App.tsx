@@ -14,6 +14,7 @@ import SkillWorkspace from "./SkillWorkspace";
 import ExtractionWorkspace from "./ExtractionWorkspace";
 import EligibilityWorkspace from "./EligibilityWorkspace";
 import VocabularyReview from "./VocabularyReview";
+import VocabularyAudit from "./VocabularyAudit";
 import TestSkillReview from "./TestSkillReview";
 import {
   Empty,
@@ -103,6 +104,7 @@ const routes = [
       },
       { path: "global/eligibility", element: <EligibilityWorkspace apiBaseUrl={apiBaseUrl} /> },
       { path: "global/vocabulary", element: <VocabularyReview apiBaseUrl={apiBaseUrl} /> },
+      { path: "global/vocabulary-audit", element: <VocabularyAudit apiBaseUrl={apiBaseUrl} /> },
       { path: "global/development-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} mode="development" /> },
       { path: "global/test-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} /> },
       { path: "*", element: <MissingPage returnLabel="Return to overview" /> },
@@ -157,6 +159,7 @@ const applicationRoutes = [
               { path: "extraction", element: <ExtractionWorkspace apiBaseUrl={apiBaseUrl} /> },
               { path: "global/eligibility", element: <EligibilityWorkspace apiBaseUrl={apiBaseUrl} /> },
               { path: "global/vocabulary", element: <VocabularyReview apiBaseUrl={apiBaseUrl} /> },
+              { path: "global/vocabulary-audit", element: <VocabularyAudit apiBaseUrl={apiBaseUrl} /> },
               { path: "global/development-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} mode="development" /> },
               { path: "global/test-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} /> },
               { path: "*", element: <MissingPage /> },

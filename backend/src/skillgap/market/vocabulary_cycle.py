@@ -366,8 +366,16 @@ def audit_queue(folder: Path, decisions: list[MarketCandidateDecision]) -> dict[
                 "automatic": _decision_view(automatic),
                 "audit": _decision_view(people[-1] if people else None),
             })
+    state = json.loads((folder / "cycle.json").read_text(encoding="utf-8"))
+    base = TechnologyVocabulary.model_validate_json(
+        Path(state["base_taxonomy"]).read_text(encoding="utf-8"))
+    latest = {row.candidate_id: row for row in sorted(decisions, key=lambda row: row.decision_id)}
+    targets = [{"id": term.id, "name": term.name} for term in base.terms] + [
+        {"id": "skill:" + key, "name": f"{row.approved_name} (this cycle)"}
+        for key, row in latest.items() if row.decision == "approve_new" and row.approved_name]
     return {"cycle_id": folder.name, "items": items,
-            "outcomes": audit_outcomes(sample, decisions)}
+            "outcomes": audit_outcomes(sample, decisions),
+            "skill_targets": sorted(targets, key=lambda row: row["name"].casefold())}
 
 
 def audit_decision(

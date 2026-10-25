@@ -785,6 +785,12 @@
 .vocabulary-review__identity h2 { font-size: var(--type-title); letter-spacing: var(--tracking-title); margin: 0 0 0.2rem; overflow-wrap: anywhere; }
 .vocabulary-review__identity p { color: var(--muted-foreground); }
 .vocabulary-review__caution { margin: 0; padding: 0.8rem 1rem; background: var(--warning-surface); color: var(--warning); border-radius: var(--radius-panel); }
+.vocabulary-audit__outcomes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 0.75rem; margin: 1.25rem 0 0; }
+.vocabulary-audit__outcomes > div { padding: 0.8rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-panel); }
+.vocabulary-audit__outcomes dt { color: var(--muted-foreground); font-size: var(--type-small); }
+.vocabulary-audit__outcomes dd { margin: 0.25rem 0 0; font-variant-numeric: tabular-nums; }
+.vocabulary-audit__wikidata, .vocabulary-audit__done { margin: 0; color: var(--muted-foreground); font-size: var(--type-small); overflow-wrap: anywhere; }
+.vocabulary-audit__done { color: var(--foreground); }
 .vocabulary-review__bulk-list { max-height: 15rem; overflow-y: auto; padding-inline-start: 1.5rem; }
 .vocabulary-review__evidence { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.8rem; }
 .vocabulary-review__evidence li { border-top: 1px solid var(--border); padding-top: 0.75rem; }

@@ -162,6 +162,10 @@ def test_audit_queue_lists_every_stratum_with_its_evidence(tmp_path: Path):
     assert by_id["open:dagster"]["automatic"]["decision"] == "approve_new"
     assert by_id["open:left"]["automatic"] is None
     assert queue["outcomes"]["auto_accepted"]["pending"] == 1
+    assert queue["skill_targets"] == [
+        {"id": "skill:airflow", "name": "Apache Airflow"},
+        {"id": "skill:open:dagster", "name": "Open:Dagster (this cycle)"},
+    ]
     assert cycle_summaries(folder.parent)[0]["audit"]["left_for_review"] == 1
 
 
