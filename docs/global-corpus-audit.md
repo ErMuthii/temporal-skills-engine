@@ -100,6 +100,12 @@ and should not be used. The selected-corpus pointer and `latest_batch.json` were
 and `5d10aaafc41e…`; the new batch is recorded in `data/processed/global_corpora/batches/`. 12,349 of
 171,047 postings (7.2%) have no mapped skill. Pass `--batch-id` explicitly for this batch.
 
+**The app shows this batch (owner decision, 2026-10-25).** The student explorer and gap report take the
+newest completed batch from `/market/batches`; there is no pointer. Batch `f4133e86…` is therefore the
+default, and the earlier `1609fe83…` batch is reachable only by its ID. The June to September
+corpus is still the audited, evaluated one; the earlier months are survivor-biased (see above), so
+quote figures with that in mind.
+
 Consistency check: Python's share for June to September 2026 is 39.9, 38.9, 40.5 and 40.6% in the new
 batch against 39.6, 38.8, 40.4 and 40.5% in the old one. In 2025 it ranges from 26% (May) to 43%
 (November). April and May 2025 are low (29.1 and 26.3%) in the months where volume jumps, which is a
