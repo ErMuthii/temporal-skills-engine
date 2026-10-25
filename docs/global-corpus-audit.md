@@ -90,3 +90,17 @@ database batch with the current taxonomy still has to be run after import.
 - **Dates.** `posted_at` is supplier-provided and can be wrong. The check against the dataset's own
   `first_seen_at` was deferred by the owner and has not been run.
 - **October** is not included. It will be added from a newer snapshot after month end.
+
+**Imported and extracted (2026-10-25).** The corpus is in PostgreSQL (171,047 postings, keyed by its
+own corpus ID, so `1609fe83…` is untouched). The dictionary batch is
+`f4133e86cddd15b483364312b053a0ebf21ad01e082cb69e47061c0b70303008`, extracted with the reviewed
+vocabulary `local-skills/v5-reviewed-2892fb67927d` (426 terms), the same one as the `1609fe83…`
+batch `5d10aaafc41e…`. An earlier batch `e51efc9d6f69…` used the built-in `local-skills/v5` by mistake
+and should not be used. The selected-corpus pointer and `latest_batch.json` were left on `1609fe83…`
+and `5d10aaafc41e…`; the new batch is recorded in `data/processed/global_corpora/batches/`. 12,349 of
+171,047 postings (7.2%) have no mapped skill. Pass `--batch-id` explicitly for this batch.
+
+Consistency check: Python's share for June to September 2026 is 39.9, 38.9, 40.5 and 40.6% in the new
+batch against 39.6, 38.8, 40.4 and 40.5% in the old one. In 2025 it ranges from 26% (May) to 43%
+(November). April and May 2025 are low (29.1 and 26.3%) in the months where volume jumps, which is a
+sign of a change in source mix, not of the job market; treat those months with caution.
