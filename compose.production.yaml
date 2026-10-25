@@ -20,12 +20,19 @@ services:
     build:
       context: ./backend
       target: production
+      args:
+        CV_MODEL: ${CV_MODEL:-false}
     restart: always
     environment:
       ENVIRONMENT: production
       DEBUG: "false"
+      # With CV_MODEL=true, mount the fine-tuned model folder here (see docs/cv-model.md).
+      CV_MODEL_PATH: ${CV_MODEL_PATH:-}
+      CV_MODEL_THRESHOLD: ${CV_MODEL_THRESHOLD:-0.5}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-skillgap}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-skillgap}
       CORS_ORIGINS: '["http://localhost:${PRODUCTION_PORT:-8080}"]'
+    volumes:
+      - ${CV_MODEL_DIR:-./models/artifacts/cv-model}:/models/cv:ro
     depends_on:
       db:
         condition: service_healthy

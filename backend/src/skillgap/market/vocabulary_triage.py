@@ -30,10 +30,11 @@ from skillgap.annotation.groq_benchmark import (
     _request,
 )
 from skillgap.annotation.taxonomy import SKILL_KINDS, TechnologyVocabulary
+from skillgap.extraction.model_spans import group_key
 from skillgap.market.candidate_review import DecisionInput, candidate_hash, load_discovery
 from skillgap.market.corpus import digest_json
 from skillgap.market.silver_labels import GROQ_DAILY_TOKEN_BUDGET, LONG_WAIT_SECONDS
-from skillgap.market.vocabulary_expansion import common_words, group_key
+from skillgap.market.vocabulary_expansion import common_words
 
 VERSION = "open-vocabulary-triage/v1"
 BATCH_SIZE = 12

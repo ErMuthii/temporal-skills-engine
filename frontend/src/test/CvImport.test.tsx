@@ -208,3 +208,46 @@ test("a CV with no tracked skills says so and points to adding skills by hand", 
   );
   expect(screen.queryByRole("button", { name: /Add/ })).toBeNull();
 });
+
+test("model-found skills are marked and untracked names are listed but cannot be added", async () => {
+  const withModel = {
+    ...proposal,
+    detections: [
+      ...proposal.detections,
+      {
+        skill_id: "terraform",
+        name: "Terraform",
+        kind: "tool",
+        sections: ["projects"],
+        mention_count: 1,
+        already_known: false,
+        suggested: true,
+        found_by: ["model"],
+        mentions: [{ surface: "Terraforms", section: "projects", excerpt: "wrote Terraforms" }],
+      },
+    ],
+    untracked: [
+      { name: "Dagster", section: "experience", score: 0.98, excerpt: "ran Dagster jobs" },
+    ],
+    model: { state: "ready", elapsed_ms: 420 },
+  };
+  const { upload } = setup(vi.fn(async () => ok(withModel)));
+  upload(cv());
+  await screen.findByText("Terraform");
+  const terraform = screen.getByText("Terraform").closest("li")!;
+  expect(terraform).toHaveTextContent("Found by the skill model");
+  const untracked = screen.getByRole("note");
+  expect(untracked).toHaveTextContent("Skills we don’t track yet");
+  expect(untracked).toHaveTextContent("Dagster · found under Experience");
+  expect(within(untracked).queryByRole("checkbox")).not.toBeInTheDocument();
+});
+
+test("the page says when the skill model was unavailable", async () => {
+  const { upload } = setup(
+    vi.fn(async () => ok({ ...proposal, model: { state: "timeout", elapsed_ms: null } })),
+  );
+  upload(cv());
+  expect(
+    await screen.findByText(/Only exact names were matched this time, because the skill model took too long/),
+  ).toBeInTheDocument();
+});

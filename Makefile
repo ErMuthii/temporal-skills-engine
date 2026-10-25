@@ -62,6 +62,7 @@ help:
 	@echo "  make roles-assign       Assign specific roles from titles (RULES_ONLY=1 skips JobBERT)"
 	@echo "  make nearest-eval       Compare nearest-profile and logistic-regression pathway guesses"
 	@echo "  make pathway-model      Train the per-request pathway classifier for a batch"
+	@echo "  make cv-eval            Score the CV model on labelled CVs (LABELS, BATCH_ID)"
 	@echo "  make openjob-plan    Prepare a pinned, bounded multi-period coverage audit"
 	@echo "  make openjob-fetch   Fetch checksum-verified files (PLAN required)"
 	@echo "  make openjob-audit   Measure paired text/date/lifecycle coverage (PLAN required)"
@@ -445,7 +446,7 @@ baseline-evaluate:
 	HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false $(UV) run --project backend --extra suggestions \
 		python -m skillgap.extraction.cli evaluate
 
-.PHONY: global-fetch global-audit global-freeze global-import global-import-sidecar global-extract global-report global-warm-reports vocab-register cooccurrence-eval roles-assign nearest-eval pathway-model
+.PHONY: global-fetch global-audit global-freeze global-import global-import-sidecar global-extract global-report global-warm-reports vocab-register cooccurrence-eval roles-assign nearest-eval pathway-model cv-eval
 global-fetch:
 	$(UV) run --project backend python -m skillgap.market.cli fetch
 
@@ -500,6 +501,16 @@ roles-assign:
 nearest-eval:
 	$(UV) run --project backend python -m skillgap.market.cli nearest-eval \
 		$(if $(BATCH_ID),--batch-id "$(BATCH_ID)",)
+
+# Score the CV model on labelled CVs (LABELS=folder with labels.jsonl; see docs/cv-model.md):
+# dictionary alone against dictionary plus model. Choose THRESHOLD on development CVs only.
+CV_MODEL_DIR ?= models/artifacts/extractor-v1/results/a0c77ccc362c/final
+cv-eval:
+	@test -n "$(LABELS)" -a -n "$(BATCH_ID)" || (echo "Set LABELS and BATCH_ID" >&2; exit 2)
+	cd backend && HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false $(UV) run --extra suggestions \
+		python -m skillgap.market.cv_eval --labels "$(abspath $(LABELS))" --batch-id "$(BATCH_ID)" \
+		--model-path "$(abspath $(CV_MODEL_DIR))" --threshold "$(or $(THRESHOLD),0.5)" \
+		--output-root "$(abspath data/processed/cv_eval)"
 
 # Train the pathway classifier served on every request (weights and held-out metrics stored per
 # batch; serving needs no ML library). REBUILD=1 trains again.

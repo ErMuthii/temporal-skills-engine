@@ -16,27 +16,43 @@ FROM base AS development
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --all-groups --no-install-project
 
+# Same optional CV model runtime as production (see below).
+ARG CV_MODEL=false
+RUN if [ "$CV_MODEL" = "true" ]; then \
+      uv pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.14.1" && \
+      uv pip install "gliner==0.2.24" "transformers==4.57.6"; \
+    fi
+
 COPY src ./src
 COPY tests ./tests
 COPY alembic.ini ./alembic.ini
 COPY migrations ./migrations
-RUN uv sync --frozen --all-groups
+RUN uv sync --frozen --all-groups --inexact
 
 EXPOSE 8000
-CMD ["uv", "run", "uvicorn", "skillgap.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+CMD ["uv", "run", "--no-sync", "uvicorn", "skillgap.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
 FROM base AS production
 
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
+# CV_MODEL=true adds the CV skill model's runtime: CPU-only PyTorch (the PyPI build bundles CUDA,
+# several GB a CPU server never uses) and GLiNER, at the versions in uv.lock. The model folder
+# itself is mounted at run time (CV_MODEL_PATH), never copied into the image.
+ARG CV_MODEL=false
+RUN if [ "$CV_MODEL" = "true" ]; then \
+      uv pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.14.1" && \
+      uv pip install "gliner==0.2.24" "transformers==4.57.6"; \
+    fi
+
 COPY src ./src
 COPY alembic.ini ./alembic.ini
 COPY migrations ./migrations
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev --inexact
 
 RUN useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000
-CMD ["uv", "run", "uvicorn", "skillgap.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uv", "run", "--no-sync", "uvicorn", "skillgap.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

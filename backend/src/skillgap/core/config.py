@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -43,6 +43,17 @@ class Settings(BaseSettings):
     )
     candidate_discovery_id: str | None = None
     skill_taxonomy_file: Path | None = None
+    # The fine-tuned GLiNER folder run on uploaded CVs; unset keeps CV reading dictionary-only.
+    # The threshold is fixed on the development sample before the test run.
+    cv_model_path: Path | None = None
+    cv_model_threshold: float = 0.5
+    cv_model_timeout_seconds: float = 8.0
+
+    @field_validator("cv_model_path", mode="before")
+    @classmethod
+    def _blank_model_path_is_off(cls, value: object) -> object:
+        # Compose passes an empty string when no model is configured; that means "off", not ".".
+        return None if isinstance(value, str) and not value.strip() else value
     skill_test_sample_id: str = "5e1003fe71add33dafb0411172828e76fd9816dcbafdd71c372f854b8d66ecdd"
     skill_test_taxonomy_file: Path | None = None
     # Who words trend explanations: "template" (no model), "ollama", "anthropic" or "groq".

@@ -24,7 +24,17 @@ export type CvDetection = {
   mentions: CvMention[];
   already_known: boolean;
   suggested: boolean;
+  found_by?: Array<"dictionary" | "model">;
 };
+
+export type CvUntracked = {
+  name: string;
+  section: string;
+  score: number;
+  excerpt: string;
+};
+
+type CvModelState = "ready" | "disabled" | "loading" | "failed" | "timeout" | "error";
 
 export type CvProposal = {
   batch_id: string;
@@ -32,6 +42,15 @@ export type CvProposal = {
   sections_found: string[];
   detections: CvDetection[];
   method: string;
+  untracked?: CvUntracked[];
+  model?: { state: CvModelState; elapsed_ms: number | null };
+};
+
+const MODEL_MISSING: Partial<Record<CvModelState, string>> = {
+  loading: "the skill model is still starting up",
+  failed: "the skill model could not be loaded",
+  timeout: "the skill model took too long",
+  error: "the skill model failed on this file",
 };
 
 const SECTION_LABELS: Record<string, string> = {
@@ -228,6 +247,9 @@ export default function CvImport({
                         {KIND_SINGULAR[row.kind]}
                       </span>
                     )}
+                    {row.found_by?.length === 1 && row.found_by[0] === "model" && (
+                      <span className="career-cv-model">Found by the skill model</span>
+                    )}
                   </label>
                   <p className="career-cv-where">
                     Found under {foundIn(row.sections)}
@@ -241,6 +263,24 @@ export default function CvImport({
                 </li>
               ))}
             </ul>
+          )}
+          {(proposal.untracked?.length ?? 0) > 0 && (
+            <div className="career-cv-untracked" role="note">
+              <h3>Skills we don&rsquo;t track yet</h3>
+              <p>
+                The skill model also found these names. They are not in our
+                vocabulary, so they cannot be added to your profile or counted in
+                your gap report.
+              </p>
+              <ul>
+                {proposal.untracked!.map((row) => (
+                  <li key={row.name}>
+                    <strong>{row.name}</strong>
+                    <span> · found under {foundIn([row.section])}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {known.length > 0 && (
             <p className="career-cv-known">
@@ -278,6 +318,8 @@ export default function CvImport({
           </div>
           <p className="career-cv-method">
             {proposal.method}. Vocabulary {proposal.taxonomy_version}.
+            {proposal.model && MODEL_MISSING[proposal.model.state] &&
+              ` Only exact names were matched this time, because ${MODEL_MISSING[proposal.model.state]}.`}
           </p>
         </div>
       )}

@@ -22,6 +22,8 @@ services:
     build:
       context: ./backend
       target: development
+      args:
+        CV_MODEL: ${CV_MODEL:-false}
     restart: unless-stopped
     env_file:
       - path: .env
@@ -36,6 +38,7 @@ services:
       - ./backend/src:/app/src
       - ./backend/tests:/app/tests
       - ./backend/migrations:/app/migrations
+      - ${CV_MODEL_DIR:-./models/artifacts/cv-model}:/models/cv:ro
     depends_on:
       db:
         condition: service_healthy
