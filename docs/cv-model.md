@@ -49,8 +49,19 @@ CV_MODEL_PATH=/models/cv
 `CV_MODEL=true` installs CPU-only PyTorch (`download.pytorch.org/whl/cpu`) and GLiNER at the
 versions in `uv.lock`. The PyPI build of PyTorch bundles CUDA, several gigabytes a CPU server
 never uses. The model folder (593 MB, self-contained, loads offline) is mounted read-only at
-`/models/cv` and never copied into the image. Allow about 1.5 GB of memory for the model, so a
-server running the app, the database and the model needs about 4 GB.
+`/models/cv` and never copied into the image.
+
+Measured with Docker Desktop on the development Mac (25 October 2026):
+
+| | Default image | `CV_MODEL=true` |
+|---|---|---|
+| Backend image | 827 MB | 2.22 GB |
+| Model load after start-up | — | 55 s (8 s outside Docker; the mounted folder is read slowly) |
+| Backend memory with the model ready | — | 1.6 GB |
+
+Uploads use the dictionary until the model is ready. A server running the app, the database and
+the model needs about 4 GB of memory. The first image build was 5.06 GB: uv's download cache and a
+recursive `chown` of `/app` each added a copy of the environment; both were removed.
 
 ## Evaluation (`make cv-eval`)
 

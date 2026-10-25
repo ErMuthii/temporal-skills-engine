@@ -19,8 +19,8 @@ RUN uv sync --frozen --all-groups --no-install-project
 # Same optional CV model runtime as production (see below).
 ARG CV_MODEL=false
 RUN if [ "$CV_MODEL" = "true" ]; then \
-      uv pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.14.1" && \
-      uv pip install "gliner==0.2.24" "transformers==4.57.6"; \
+      uv pip install --no-cache --index-url https://download.pytorch.org/whl/cpu "torch==2.14.1" && \
+      uv pip install --no-cache "gliner==0.2.24" "transformers==4.57.6"; \
     fi
 
 COPY src ./src
@@ -42,8 +42,8 @@ RUN uv sync --frozen --no-dev --no-install-project
 # itself is mounted at run time (CV_MODEL_PATH), never copied into the image.
 ARG CV_MODEL=false
 RUN if [ "$CV_MODEL" = "true" ]; then \
-      uv pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.14.1" && \
-      uv pip install "gliner==0.2.24" "transformers==4.57.6"; \
+      uv pip install --no-cache --index-url https://download.pytorch.org/whl/cpu "torch==2.14.1" && \
+      uv pip install --no-cache "gliner==0.2.24" "transformers==4.57.6"; \
     fi
 
 COPY src ./src
@@ -51,7 +51,8 @@ COPY alembic.ini ./alembic.ini
 COPY migrations ./migrations
 RUN uv sync --frozen --no-dev --inexact
 
-RUN useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app
+# The app only reads /app; a recursive chown would copy the whole environment into a new layer.
+RUN useradd --create-home --uid 10001 appuser
 USER appuser
 
 EXPOSE 8000
