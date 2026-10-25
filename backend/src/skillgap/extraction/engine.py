@@ -76,7 +76,12 @@ def _load_model() -> Any:
 
 
 def extract(
-    text: str, method: Method, threshold: float = 0.4, *, predictor: Predictor | None = None
+    text: str,
+    method: Method,
+    threshold: float = 0.4,
+    *,
+    predictor: Predictor | None = None,
+    coordination: bool = True,
 ) -> ExtractionResult:
     if method not in {"dictionary", "gliner", "hybrid"}:
         raise ValueError("Unknown extraction method")
@@ -87,10 +92,16 @@ def extract(
     started = time.perf_counter()
     weights: str | None = None
     if method == "dictionary":
-        spans, counts = propose_spans(text, lambda _: [], threshold=threshold)
+        spans, counts = propose_spans(
+            text, lambda _: [], threshold=threshold, coordination=coordination
+        )
     elif predictor is not None:
         spans, counts = propose_spans(
-            text, predictor, threshold=threshold, include_vocabulary=method == "hybrid"
+            text,
+            predictor,
+            threshold=threshold,
+            include_vocabulary=method == "hybrid",
+            coordination=coordination,
         )
     else:
         # One CPU inference at a time; HTTP calls run this in a worker thread.
@@ -105,7 +116,11 @@ def extract(
                 return result
 
             spans, counts = propose_spans(
-                text, predict, threshold=threshold, include_vocabulary=method == "hybrid"
+                text,
+                predict,
+                threshold=threshold,
+                include_vocabulary=method == "hybrid",
+                coordination=coordination,
             )
     return ExtractionResult(
         method=method,

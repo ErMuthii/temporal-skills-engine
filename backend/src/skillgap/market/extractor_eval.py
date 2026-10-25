@@ -15,7 +15,7 @@ from typing import Any
 
 from skillgap.annotation.suggestions import ENTITY_LABELS
 from skillgap.extraction.engine import extract
-from skillgap.market.cloud_eval import _metrics, _ratio
+from skillgap.market.cloud_eval import _metrics, _ratio, _wilson
 from skillgap.market.extractor_data import LABEL, WINDOW_WORDS, split_windows, tokenize
 from skillgap.market.extractor_train import prefer_local_model_cache
 
@@ -207,10 +207,39 @@ def score(
     return result
 
 
-def dictionary_predictions(gold: dict[str, dict[str, Any]]) -> dict[str, set[Span]]:
+def dictionary_predictions(
+    gold: dict[str, dict[str, Any]], *, coordination: bool = True
+) -> dict[str, set[Span]]:
     return {
-        key: {(m.start_char, m.end_char) for m in extract(item["text"], "dictionary").mentions}
+        key: {
+            (m.start_char, m.end_char)
+            for m in extract(item["text"], "dictionary", coordination=coordination).mentions
+        }
         for key, item in gold.items()
+    }
+
+
+def coordination_only(
+    gold: dict[str, dict[str, Any]],
+    with_coordination: dict[str, set[Span]],
+    without_coordination: dict[str, set[Span]],
+) -> dict[str, Any]:
+    """Precision of the spans that only coordination expansion produced (the ablation)."""
+    counts: Counter[str] = Counter()
+    for key, item in gold.items():
+        added = with_coordination.get(key, set()) - without_coordination.get(key, set())
+        spans = item["spans"]
+        counts["count"] += len(added)
+        counts["exact_tp"] += len(added & spans)
+        counts["lenient_tp"] += match_counts(added, spans, lenient=True)[0]
+    total = counts["count"]
+    return {
+        "count": total,
+        "exact_tp": counts["exact_tp"],
+        "lenient_tp": counts["lenient_tp"],
+        "exact_precision": _ratio(counts["exact_tp"], total),
+        "lenient_precision": _ratio(counts["lenient_tp"], total),
+        "lenient_precision_wilson_95": _wilson(counts["lenient_tp"], total),
     }
 
 
@@ -262,7 +291,15 @@ def main() -> None:
     results: dict[str, Any] = {"sample_dir": str(args.sample_dir), "partial": args.allow_partial,
                                "scope_audit": str(audit_path) if out_of_scope else None}
     if args.dictionary:
-        results["dictionary"] = score(gold, dictionary_predictions(gold), out_of_scope)
+        with_coordination = dictionary_predictions(gold)
+        without_coordination = dictionary_predictions(gold, coordination=False)
+        results["dictionary"] = score(gold, with_coordination, out_of_scope)
+        results["dictionary_without_coordination"] = score(
+            gold, without_coordination, out_of_scope
+        )
+        results["coordination_spans"] = coordination_only(
+            gold, with_coordination, without_coordination
+        )
     labels = [LABEL] if args.labels == "single" else ENTITY_LABELS
     for spec in args.gliner:
         name, _, location = spec.partition("=")

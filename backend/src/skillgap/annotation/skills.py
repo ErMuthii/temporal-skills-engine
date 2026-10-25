@@ -80,7 +80,7 @@ class SuggestedSkill(SkillMention):
 
     model_score: float | None = Field(default=None, ge=0, le=1)
     entity_label: str
-    origin: Literal["model", "taxonomy_match"] = "model"
+    origin: Literal["model", "taxonomy_match", "coordination_match"] = "model"
 
 
 class SkillSuggestionSet(BaseModel):

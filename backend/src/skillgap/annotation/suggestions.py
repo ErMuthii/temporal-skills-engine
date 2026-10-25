@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import importlib
 import importlib.metadata
@@ -9,6 +10,7 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -83,7 +85,192 @@ def alias_matches(
                 yield term, match
 
 
-def vocabulary_spans(text: str) -> Iterator[SuggestedSkill]:
+COORDINATION_VERSION = "coordination/v1"
+MAX_CONJUNCTS = 5
+MAX_CONJUNCT_WORDS = 3
+MAX_HEAD_WORDS = 2
+COORDINATION_WINDOW = 160
+_FUNCTION_WORDS = frozenset({"and", "or", "of", "for", "the", "to", "in", "on", "with", "a", "an"})
+# A coordinated list never crosses a sentence, bullet or bracket. A full stop counts only
+# when followed by whitespace, so "Node.js" and ".NET" do not end a sentence.
+_SENTENCE_BREAK = re.compile(r"[;:!?()\[\]•\n]|\.(?=\s)")
+_CONJUNCT_TOKEN = re.compile(
+    r"(?P<sep>,|&|/|\band/or\b|\band\b|\bor\b)|(?P<word>[\w+#][\w+#.]*(?:-[\w+#.]+)*-?)",
+    flags=re.IGNORECASE,
+)
+_COORDINATORS = frozenset({"and", "or", "&", "/", "and/or"})
+_CASE_EXACT = frozenset({"c", "r", "go"})
+
+
+def _fold(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+@dataclass(frozen=True)
+class CoordinationIndex:
+    """Heads of multi-word aliases and the full aliases they complete."""
+
+    heads: dict[str, re.Pattern[str]]
+    aliases: dict[str, tuple[TechnologyTerm, str]]
+
+
+def coordination_index(terms: Iterable[TechnologyTerm]) -> CoordinationIndex:
+    heads: dict[str, re.Pattern[str]] = {}
+    aliases: dict[str, tuple[TechnologyTerm, str]] = {}
+    for term in terms:
+        for alias in [term.name, *term.aliases]:
+            words = alias.split()
+            if len(words) < 2:
+                continue
+            aliases.setdefault(_fold(alias), (term, alias))
+            for size in range(1, MAX_HEAD_WORDS + 1):
+                head, modifier = words[-size:], words[:-size]
+                if (
+                    not modifier
+                    or len(modifier) > MAX_CONJUNCT_WORDS
+                    or head[0].casefold() in _FUNCTION_WORDS
+                    or modifier[-1].casefold() in _FUNCTION_WORDS
+                ):
+                    continue
+                key = _fold(" ".join(head))
+                if key not in heads:
+                    escaped = r"\s+".join(re.escape(word) for word in head)
+                    heads[key] = re.compile(
+                        rf"(?<![\w+#]){escaped}(?![\w+#])", flags=re.IGNORECASE
+                    )
+    return CoordinationIndex(heads=heads, aliases=aliases)
+
+
+@functools.cache
+def default_coordination_index() -> CoordinationIndex:
+    return coordination_index(TECHNOLOGY_TERMS)
+
+
+def _resolve(
+    index: CoordinationIndex, words: list[str], final: str, head: str
+) -> tuple[TechnologyTerm, str] | None:
+    """The term an elided conjunct names when completed by the shared head."""
+    if words[-1].endswith("-"):
+        # "front- and back-end development": borrow what follows the final conjunct's hyphen.
+        if "-" not in final:
+            return None
+        phrase = [*words[:-1], words[-1] + final.split("-", 1)[1]]
+    else:
+        phrase = words
+    candidate = " ".join([*phrase, *head.split()])
+    found = index.aliases.get(_fold(candidate))
+    if found is None:
+        return None
+    term, alias = found
+    exact = term.match_case or (len(phrase) == 1 and phrase[0].casefold() in _CASE_EXACT)
+    if exact and candidate != " ".join(alias.split()):
+        return None
+    return found
+
+
+def coordinated_matches(
+    text: str, index: CoordinationIndex
+) -> Iterator[tuple[TechnologyTerm, int, int]]:
+    """Elided conjuncts of a shared head, e.g. "relational" in "relational or document
+    databases".
+
+    Only right-ellipsis is read, and a span is emitted only when the conjunct plus the shared
+    head is itself a listed alias, so "Python and Java developers" yields nothing. The span
+    covers the conjunct alone (without a suspended hyphen), keeping evidence contiguous.
+    """
+    folded_text = _fold(text)
+    safe_prefilter = "ı" not in text
+    seen: set[tuple[str, int, int]] = set()
+    for key, pattern in index.heads.items():
+        if safe_prefilter and key.isascii() and key not in folded_text:
+            continue
+        for head in pattern.finditer(text):
+            window_start = max(0, head.start() - COORDINATION_WINDOW)
+            left = text[window_start : head.start()]
+            breaks = list(_SENTENCE_BREAK.finditer(left))
+            if breaks:
+                window_start += breaks[-1].end()
+                left = text[window_start : head.start()]
+            tokens = [
+                (
+                    "sep" if match.group("sep") else "word",
+                    match.group(),
+                    match.start() + window_start,
+                    match.end() + window_start,
+                )
+                for match in _CONJUNCT_TOKEN.finditer(left)
+            ]
+            # The final conjunct must touch the head and follow a coordinator.
+            if not tokens or tokens[-1][0] != "word" or text[tokens[-1][3] : head.start()].strip():
+                continue
+            position = len(tokens)
+            final_size = 0
+            for size in range(1, MAX_CONJUNCT_WORDS + 1):
+                block = tokens[position - size : position] if position - size >= 0 else []
+                if len(block) < size or any(kind != "word" for kind, *_ in block):
+                    break
+                before = tokens[position - size - 1] if position - size - 1 >= 0 else None
+                if (
+                    before is not None
+                    and before[0] == "sep"
+                    and before[1].casefold() in _COORDINATORS
+                ):
+                    final_size = size
+                    break
+            if not final_size:
+                continue
+            final_word = tokens[position - 1][1]
+            position -= final_size
+            conjuncts = 1
+            while position > 0 and conjuncts < MAX_CONJUNCTS:
+                # Skip a separator run such as ", and".
+                while position > 0 and tokens[position - 1][0] == "sep":
+                    position -= 1
+                words_end = position
+                while (
+                    position > 0
+                    and tokens[position - 1][0] == "word"
+                    and words_end - position < MAX_CONJUNCT_WORDS
+                ):
+                    position -= 1
+                run = tokens[position:words_end]
+                if not run:
+                    break
+                chosen = None
+                for size in range(len(run), 0, -1):
+                    words = [word for _, word, *_ in run[-size:]]
+                    if words[0].casefold() in _FUNCTION_WORDS:
+                        continue
+                    found = _resolve(index, words, final_word, head.group())
+                    if found is not None:
+                        chosen = (size, found)
+                        break
+                bounded_size = None
+                for size in range(1, len(run) + 1):
+                    start_at = words_end - size
+                    if start_at == 0 or tokens[start_at - 1][0] == "sep":
+                        bounded_size = size
+                        break
+                if chosen is not None:
+                    size, (term, _alias) = chosen
+                    first, last = run[-size], run[-1]
+                    end = last[3] - 1 if last[1].endswith("-") else last[3]
+                    identity = (term.id, first[2], end)
+                    if identity not in seen:
+                        seen.add(identity)
+                        yield term, first[2], end
+                    size_used = size
+                elif bounded_size is not None:
+                    size_used = bounded_size
+                else:
+                    break
+                position = words_end - size_used
+                if position == 0 or tokens[position - 1][0] != "sep":
+                    break
+                conjuncts += 1
+
+
+def vocabulary_spans(text: str, *, coordination: bool = True) -> Iterator[SuggestedSkill]:
     """Supplement NER with bounded explicit aliases, never inferred skills."""
     for term, match in alias_matches(text):
         yield SuggestedSkill(
@@ -95,6 +282,19 @@ def vocabulary_spans(text: str) -> Iterator[SuggestedSkill]:
             model_score=None,
             entity_label=term.category,
             origin="taxonomy_match",
+        )
+    if not coordination:
+        return
+    for term, start, end in coordinated_matches(text, default_coordination_index()):
+        yield SuggestedSkill(
+            start_char=start,
+            end_char=end,
+            surface=text[start:end],
+            skill_id=term.id,
+            requirement="unclear",
+            model_score=None,
+            entity_label=term.category,
+            origin="coordination_match",
         )
 
 
@@ -110,7 +310,12 @@ def _chunks(text: str) -> Iterator[tuple[int, str]]:
 
 
 def propose_spans(
-    text: str, predictor: Predictor, *, threshold: float, include_vocabulary: bool = True
+    text: str,
+    predictor: Predictor,
+    *,
+    threshold: float,
+    include_vocabulary: bool = True,
+    coordination: bool = True,
 ) -> tuple[list[SuggestedSkill], Counter[str]]:
     """Validate exact offsets, merge window duplicates and resolve overlaps."""
     proposals: dict[tuple[int, int], SuggestedSkill] = {}
@@ -147,11 +352,17 @@ def propose_spans(
             key = (suggestion.start_char, suggestion.end_char)
             if key not in proposals or score > (proposals[key].model_score or 0):
                 proposals[key] = suggestion
-    for suggestion in vocabulary_spans(text) if include_vocabulary else ():
+    for suggestion in (
+        vocabulary_spans(text, coordination=coordination) if include_vocabulary else ()
+    ):
         key = (suggestion.start_char, suggestion.end_char)
         if key not in proposals:
             proposals[key] = suggestion
-            counts["vocabulary_candidates"] += 1
+            counts[
+                "coordination_candidates"
+                if suggestion.origin == "coordination_match"
+                else "vocabulary_candidates"
+            ] += 1
     selected: list[SuggestedSkill] = []
     for row in sorted(
         proposals.values(),

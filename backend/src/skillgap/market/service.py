@@ -148,6 +148,7 @@ def extraction_config(method: Method, threshold: float) -> dict[str, Any]:
         "taxonomy_sha256": digest_json(VOCABULARY.model_dump(mode="json")),
         "engine_sha256": sha256_file(Path(inspect.getfile(extraction_engine))),
         "proposal_code_sha256": sha256_file(Path(inspect.getfile(suggestions))),
+        "coordination_version": None if method == "gliner" else suggestions.COORDINATION_VERSION,
         "model_id": None if method == "dictionary" else suggestions.DEFAULT_MODEL,
         "model_revision": None if method == "dictionary" else extraction_engine.MODEL_REVISION,
         "weights_sha256": None if method == "dictionary" else sha256_file(weights),

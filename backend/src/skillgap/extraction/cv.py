@@ -7,7 +7,7 @@ their profile.
 from collections import defaultdict
 from typing import Any
 
-from skillgap.annotation.suggestions import alias_matches
+from skillgap.annotation.suggestions import alias_matches, coordinated_matches, coordination_index
 from skillgap.annotation.taxonomy import TechnologyVocabulary
 from skillgap.market.statistics import excerpt_bounds
 from skillgap.preprocessing.cv import repair_layout, section_at, split_sections
@@ -19,8 +19,13 @@ UNTICKED_SECTIONS = frozenset({"interests"})
 
 
 def detect_skills(
-    raw_text: str, vocabulary: TechnologyVocabulary, known_ids: list[str]
+    raw_text: str,
+    vocabulary: TechnologyVocabulary,
+    known_ids: list[str],
+    *,
+    coordination: bool = False,
 ) -> dict[str, Any]:
+    """`coordination` should follow the batch: CV matching mirrors how its postings were read."""
     text = repair_layout(raw_text)
     if not text.strip():
         raise ValueError("No text was found in this CV")
@@ -34,6 +39,14 @@ def detect_skills(
         (term.id, match.start(), match.end())
         for term, match in alias_matches(text, terms.values())
     ]
+    if coordination:
+        # "unit and integration testing": the elided conjunct, as in batch extraction.
+        contiguous = {(start, end) for _, start, end in matches}
+        matches += [
+            (term.id, start, end)
+            for term, start, end in coordinated_matches(text, coordination_index(terms.values()))
+            if (start, end) not in contiguous
+        ]
     selected: list[tuple[str, int, int]] = []
     for skill_id, start, end in sorted(matches, key=lambda row: (row[1] - row[2], row[1])):
         if not any(start < row[2] and row[1] < end for row in selected):
@@ -69,9 +82,14 @@ def detect_skills(
         "taxonomy_version": vocabulary.version,
         "text_characters": len(text),
         "sections_found": sorted({section.name for section in sections} - {"other"}),
+        "coordination": coordination,
         "detections": detections,
         "method": (
-            "Exact names and listed aliases from the batch vocabulary; nothing is inferred, "
+            "Exact names and listed aliases from the batch vocabulary, including a name shared "
+            "across a list such as \"unit and integration testing\"; nothing is inferred, "
+            "and only the skills you confirm are saved"
+            if coordination
+            else "Exact names and listed aliases from the batch vocabulary; nothing is inferred, "
             "and only the skills you confirm are saved"
         ),
     }

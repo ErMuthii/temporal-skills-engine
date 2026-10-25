@@ -195,3 +195,12 @@ def test_train_verifies_checksums_passes_settings_and_refuses_overwrite(tmp_path
     (directory / "train.jsonl").write_text("tampered\n")
     with pytest.raises(ValueError, match="no longer matches"):
         load_dataset(directory)
+
+
+def test_coordination_only_scores_the_spans_coordination_added():
+    from skillgap.market.extractor_eval import coordination_only
+
+    gold = {"p1": {"text": "relational or document databases", "spans": {(0, 10), (14, 32)}}}
+    result = coordination_only(gold, {"p1": {(0, 10), (23, 32)}}, {"p1": {(23, 32)}})
+    assert result["count"] == 1 and result["exact_tp"] == 1
+    assert result["lenient_precision"] == 1.0
