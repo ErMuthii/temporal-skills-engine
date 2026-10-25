@@ -33,13 +33,22 @@ make wikidata-load   LINKS=data/processed/wikidata/links/<link-set>   # PostgreS
 
 ## Reviewed files
 
-- `backend/src/skillgap/taxonomy/wikidata_classes.json` holds the root classes allowed for each
-  kind, the denied classes, and the `class_map` from Wikidata classes to broad vocabulary
-  skills. Each QID was checked against the live service before it was added.
+- `backend/src/skillgap/taxonomy/wikidata_classes.json` holds:
+  - the root classes allowed for each kind, and the denied classes;
+  - the `class_map` from Wikidata classes to broad vocabulary skills, chosen from the classes
+    most often found above linked skills in the snapshot;
+  - `blocked_edges`, derived edges a person rejected, each with a reason.
+
+  Each QID comes from the saved snapshot of the live service.
 - `backend/src/skillgap/taxonomy/wikidata_overrides.json` holds manual links, or forced
   unlinks, each with a reason.
 
 Changing either file gives a new relation version.
+
+## Current link set
+
+The v5 vocabulary's link set and the review notes are in
+[evaluation/wikidata-links.md](evaluation/wikidata-links.md).
 
 ## In the product
 

@@ -24,7 +24,7 @@ from typing import Any
 
 from skillgap.annotation.taxonomy import TechnologyVocabulary
 
-WIKIDATA_VERSION = "wikidata-links/v1"
+WIKIDATA_VERSION = "wikidata-links/v2"
 ENDPOINT = "https://query.wikidata.org/sparql"
 USER_AGENT = (
     "TemporalSkillsEngine/0.1 (final-year research prototype; "
@@ -37,12 +37,17 @@ LABEL_CHUNK = 50
 ITEM_CHUNK = 40
 PATH_CHUNK = 15
 MAX_HOPS = 3
+PART_OF = "P361"
 PRODUCT_KINDS = frozenset({"language", "framework", "tool", "certification"})
 # A broad skill's Wikidata description must sound like computing before it is linked.
+# Whole words only, and none that also describe weapons tests, vehicle codes or spacecraft
+# designs ("test", "code", "design", "system" alone matched those).
 COMPUTING_WORDS = re.compile(
-    r"comput|software|program|data|database|network|security|cloud|develop|engineer|test|"
-    r"system|web|machine learning|algorithm|digital|internet|code|server|analytic|"
-    r"artificial intelligence|automation|infrastructure|devops|agile|design",
+    r"\b(?:comput\w*|software|programming|data|databases?|network\w*|security|cyber\w*|"
+    r"cloud|internet|web development|machine learning|algorithms?|server|analytics|"
+    r"artificial intelligence|automation|infrastructure|devops|agile|source code|"
+    r"information technology|IT|operating systems?|protocols?|encryption|vulnerabilit\w*|"
+    r"architectural pattern|object-oriented)\b",
     flags=re.IGNORECASE,
 )
 
@@ -488,7 +493,10 @@ def derive_relations(
     """Narrower-to-broader edges between linked skills, at most three hops.
 
     A target is reached either because it is itself the ancestor item, or because an ancestor
-    class is mapped to it in the reviewed class map. Self and reverse duplicates are dropped.
+    class is mapped to it in the reviewed class map. `part of` is followed only as the first
+    step, since chains of it drift ("test automation framework" is part of test automation,
+    which is part of test-driven development), and the class map is reached only through
+    `instance of` and `subclass of`. Self and reverse duplicates are dropped.
     """
     config = config or load_config()
     by_qid: dict[str, str] = {}
@@ -499,9 +507,13 @@ def derive_relations(
     relations: dict[tuple[str, str], dict[str, Any]] = {}
     for item, source in by_qid.items():
         for steps in snapshot.paths.get(item, []):
-            for hop, (_prop, ancestor) in enumerate(steps[:MAX_HOPS], start=1):
+            for hop, (prop, ancestor) in enumerate(steps[:MAX_HOPS], start=1):
+                if prop == PART_OF and hop > 1:
+                    break
+                membership = all(step != PART_OF for step, _ in steps[:hop])
                 for target, basis in ((by_qid.get(ancestor), "linked item"),
-                                      (class_map.get(ancestor), "class map")):
+                                      (class_map.get(ancestor) if membership else None,
+                                       "class map")):
                     if target is None or target == source:
                         continue
                     via = [{"property": prop, "qid": node,
@@ -513,9 +525,10 @@ def derive_relations(
                             "source": source, "target": target, "relation": "broader",
                             "hops": hop, "basis": basis, "via": via,
                         }
+    blocked = {(row["source"], row["target"]) for row in config.get("blocked_edges", [])}
     # A pair related both ways is a cycle in the source data; keep neither.
     edges = [row for (source, target), row in relations.items()
-             if (target, source) not in relations]
+             if (target, source) not in relations and (source, target) not in blocked]
     return sorted(edges, key=lambda row: (row["source"], row["target"]))
 
 

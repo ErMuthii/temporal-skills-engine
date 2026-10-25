@@ -193,3 +193,30 @@ def test_link_command_writes_a_versioned_link_set_and_review_sample(snapshot_dir
     assert not any('"Postgres"' in row for row in suggestions)
     review = json.loads(sample(folder).read_text())
     assert len(review["edges"]) == 2 and review["ambiguous"]
+
+
+def test_part_of_is_followed_only_as_the_first_step():
+    snapshot = wikidata.Snapshot(
+        snapshot_id="s", retrieved_at="2026-10-25", label_matches={}, items={}, roots={},
+        edges={}, labels={},
+        paths={
+            # Selenium: instance of test automation framework, part of test automation,
+            # part of test-driven development. The drift must not reach TDD.
+            "Q_selenium": [[("P31", "Q_taf"), ("P361", "Q_ta"), ("P361", "Q_tdd")]],
+            # SSIS: part of SQL Server (kept), which is an instance of RDBMS (class map not
+            # reached through part of).
+            "Q_ssis": [[("P361", "Q_mssql"), ("P31", "Q_rdbms")]],
+            "Q_mysql": [[("P31", "Q_rdbms")]],
+        },
+    )
+    links = {key: {"qid": qid, "status": "linked"} for key, qid in (
+        ("skill:selenium", "Q_selenium"), ("skill:tdd", "Q_tdd"), ("skill:ssis", "Q_ssis"),
+        ("skill:mssql", "Q_mssql"), ("skill:mysql", "Q_mysql"))}
+    config = {**CONFIG, "class_map": [{"qid": "Q_rdbms", "skill_id": "skill:relational"}]}
+    edges = {(row["source"], row["target"])
+             for row in wikidata.derive_relations(links, snapshot, config)}
+    assert edges == {("skill:ssis", "skill:mssql"), ("skill:mysql", "skill:relational")}
+    blocked = {**config, "blocked_edges": [{"source": "skill:ssis", "target": "skill:mssql"}]}
+    assert {(row["source"], row["target"])
+            for row in wikidata.derive_relations(links, snapshot, blocked)} == {
+        ("skill:mysql", "skill:relational")}

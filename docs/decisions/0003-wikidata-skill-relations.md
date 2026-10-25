@@ -33,8 +33,10 @@ the effort:
      frameworks under *software*, *computing platform*, *web service* or *online service*,
      certifications under *certification*;
    - for concepts, skills and methodologies, the item is not a person, business, creative work,
-     taxon, name, fictional entity or disambiguation page, and its description reads as
-     computing.
+     taxon, name, fictional entity or disambiguation page, and its description contains a
+     whole computing word. Words that also describe other things ("test", "code", "design",
+     "system") do not count: they had linked Agile to a 1967 nuclear test and SLOs to a vehicle
+     registration code.
 
    Several fitting candidates are resolved by preferring the main label and then the listed
    spelling. Anything still ambiguous stays unlinked. A reviewed overrides file can force or
@@ -42,8 +44,13 @@ the effort:
 3. **Relations.** Edges run from a narrower skill to a broader one only, within three hops of
    `instance of`, `subclass of` and `part of`. A broader target is reached either because it is
    itself the linked item, or because an ancestor class is listed in the reviewed `class_map`
-   (for example *relational database management system* → Relational databases). Self edges
-   and two-way pairs are dropped. Every edge stores its path of QIDs.
+   (for example *relational database management system* → Relational databases).
+   - `part of` is followed only as the first step. Chains of it drift: Selenium is a test
+     automation framework, which is part of test automation, which is part of test-driven
+     development.
+   - The class map is reached only through `instance of` and `subclass of`.
+   - Self edges, two-way pairs and edges a person blocked (`blocked_edges`, each with a reason)
+     are dropped. Every edge stores its path of QIDs.
 4. **Storage.** Tables `skill_relation_builds`, `skill_entities` and `skill_relations` (migration
    0015) hold the link set, keyed by a relation version that hashes the taxonomy version, the
    snapshot and the reviewed files. PostgreSQL stays the only datastore, with no Neo4j.
