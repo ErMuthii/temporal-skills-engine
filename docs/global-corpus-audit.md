@@ -51,3 +51,42 @@ development sample `03a5c5e61474339b47bc05a7dcad27daa854f8612616e2a93b1bae927d53
 must not be used for candidate discovery or tuning. Regenerating 48 postings
 with the old default seed had produced a different sample ID; that local sample
 was not used as the exclusion. No held-out extraction recall is reported yet.
+
+## Wider window: January 2025 to September 2026 (corpus `e246c310…`, 2026-10-25)
+
+Decision (project owner): extend the cohort back to January 2025 from the same pinned snapshot
+(`c364cb2b…`). No raw file was reprocessed. The 438 existing checkpoints were consolidated again with
+`--start 2025-01-01 --end 2026-10-01`, using the matching Colab runtime bundle (`03a5b4ae1845`, so
+the run id `8141f734…` is reproduced). Corpus ID
+`e246c310eb0b45948bb37599d9e8ca3956f6c1251869d065c3c66d57d5765ed3`: 171,047 postings and 1,787,759
+sidecar mentions. The sidecar extractions come from the shard run (taxonomy `local-skills/v3`); a
+database batch with the current taxonomy still has to be run after import.
+
+| Months | Eligible postings |
+| --- | ---: |
+| 2025-01 to 2025-03 | 428, 446, 490 |
+| 2025-04 to 2025-09 | 897, 1,245, 861, 893, 960, 1,200 |
+| 2025-10 to 2025-12 | 1,705, 1,693, 1,885 |
+| 2026-01 to 2026-05 | 3,435, 4,579, 7,441, 12,337, 24,133 |
+| 2026-06 to 2026-09 | 30,245, 27,492, 23,594, 25,088 |
+
+**Read these limits with every figure from this corpus.**
+
+- **Survivorship.** The dataset began tracking on 2026-05-24 and its first closure file is
+  2026-05-26. A posting dated before then is present only if it was still open, or closed after,
+  that date. The counts rise toward May 2026 for that reason (in the 26 May closed file, 2024
+  posting dates are 1.6% and 2025 are 8% of 27,026 closures). Months before June 2026 are
+  survivors, not samples of what was posted. Treat them as a different population from June to
+  September.
+- **Thin months.** January to March 2025 have fewer than 500 postings each, so a single skill's
+  monthly share carries roughly ±4 to 5 points of sampling error. Prefer pooled figures over
+  monthly ones before mid-2025.
+- **Counts moved for June to September.** Deduplication now looks across the longer window, so
+  June to September have fewer postings than in `1609fe83…` (June 30,245 against 32,068; July
+  27,492 against 28,253; August 23,594 against 24,055; September 25,088 against 25,438).
+  Same-company text duplicates grew from 15,167 to 25,144. Compare figures only within one corpus.
+- **Evaluation samples.** All keys stay excluded from training. Not every sample posting survived
+  the new deduplication (test 194 of 200, development 44 of 48, review 47 of 48).
+- **Dates.** `posted_at` is supplier-provided and can be wrong. The check against the dataset's own
+  `first_seen_at` was deferred by the owner and has not been run.
+- **October** is not included. It will be added from a newer snapshot after month end.
