@@ -686,6 +686,13 @@ function WhatsChanging({
   );
 }
 
+const TREND_RANGES = [
+  { value: "4", label: "Last 4 months", months: 4 },
+  { value: "12", label: "Last 12 months", months: 12 },
+  { value: "all", label: "All months", months: Infinity },
+] as const;
+type TrendRange = (typeof TREND_RANGES)[number]["value"];
+
 function SkillTrendChart({
   skill,
   selectedPeriod,
@@ -695,9 +702,18 @@ function SkillTrendChart({
   selectedPeriod: string;
   onSelectPeriod: (period: string) => void;
 }) {
-  const months = [...skill.periods]
-    .sort((a, b) => a.period.localeCompare(b.period))
-    .slice(-4);
+  // Every month of the batch by default, so the chart covers what the headline pools.
+  const [range, setRange] = useState<TrendRange>("all");
+  const [hovered, setHovered] = useState<number | null>(null);
+  const allMonths = [...skill.periods].sort((a, b) =>
+    a.period.localeCompare(b.period),
+  );
+  const ranges = TREND_RANGES.filter(
+    (item) => item.value === "all" || item.months < allMonths.length,
+  );
+  const active = ranges.find((item) => item.value === range) ?? ranges[ranges.length - 1];
+  const months =
+    active.months === Infinity ? allMonths : allMonths.slice(-active.months);
   const usable = (item: SkillPeriod) =>
     item.share_pct !== null && item.total_postings >= 30;
   const observations = months.filter(usable);
@@ -720,13 +736,55 @@ function SkillTrendChart({
   const selectedIndex = months.findIndex(
     (item) => item.period === selectedPeriod && usable(item),
   );
+  // About eight labels fit; the year appears on the first label and on every January.
+  const labelEvery = Math.max(1, Math.ceil(months.length / 8));
+  const axisLabel = (index: number) => {
+    const period = months[index].period;
+    const showYear = index === 0 || period.endsWith("-01");
+    return showYear
+      ? `${formatShortMonth(period)} ${period.slice(0, 4)}`
+      : formatShortMonth(period);
+  };
+  const labelled = (index: number) =>
+    index === 0 ||
+    index === months.length - 1 ||
+    (index % labelEvery === 0 && months.length - 1 - index >= labelEvery / 2);
+  const columnWidth = 568 / Math.max(1, months.length - 1);
+  const tip = hovered !== null && usable(months[hovered]) ? months[hovered] : null;
+  const rangeLabel =
+    months.length > 1
+      ? `${formatMonth(months[0].period)} to ${formatMonth(months[months.length - 1].period)}`
+      : formatMonth(months[0].period);
 
   return (
     <figure className="career-trend-chart">
+      {ranges.length > 1 && (
+        <div
+          className="career-view-toggle career-trend-range"
+          role="group"
+          aria-label="Months shown"
+        >
+          {ranges.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              aria-pressed={item.value === active.value}
+              onClick={() => {
+                setRange(item.value);
+                setHovered(null);
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="career-trend-plot">
       <svg
         viewBox="0 0 684 222"
         role="img"
-        aria-label={`${skill.name} posting mention share by month; ${months.map((item) => `${formatMonth(item.period)} ${usable(item) ? formatShare(item.share_pct ?? 0) : "insufficient sample"}`).join(", ")}`}
+        aria-label={`${skill.name}: share of postings by month, ${rangeLabel}. The monthly figures are listed below the chart.`}
+        onMouseLeave={() => setHovered(null)}
       >
         {[0, 0.5, 1].map((fraction) => {
           const y = 188 - fraction * 148;
@@ -772,58 +830,132 @@ function SkillTrendChart({
             }}
           />
         )}
+        {hovered !== null && usable(months[hovered]) && (
+          <line
+            className="career-trend-guide"
+            x1={xFor(hovered)}
+            x2={xFor(hovered)}
+            y1="40"
+            y2="188"
+          />
+        )}
         {months.map((item, index) => (
           <g key={item.period}>
             {usable(item) && (
               <circle
                 className="career-trend-point"
                 data-selected={item.period === selectedPeriod}
+                data-hovered={index === hovered}
                 cx={xFor(index)}
                 cy={yFor(item.share_pct ?? 0)}
-                r={item.period === selectedPeriod ? 7 : 5}
+                r={item.period === selectedPeriod ? 7 : months.length > 12 ? 4 : 5}
               />
             )}
-            <text
-              className="career-trend-axis"
-              x={xFor(index)}
-              y="211"
-              textAnchor="middle"
-            >
-              {formatShortMonth(item.period)}
-            </text>
+            {labelled(index) && (
+              <text
+                className="career-trend-axis"
+                x={xFor(index)}
+                y="211"
+                textAnchor="middle"
+              >
+                {axisLabel(index)}
+              </text>
+            )}
           </g>
         ))}
-      </svg>
-      <figcaption>
-        Share of eligible postings mentioning {skill.name} in the latest four
-        months. Months with fewer than 30 postings are omitted from comparison;
-        this is not a forecast.
-      </figcaption>
-      <div
-        className="career-trend-observations"
-        aria-label="Monthly observations"
-      >
-        {months.map((item) => (
-          <button
-            type="button"
-            key={item.period}
-            data-selected={item.period === selectedPeriod}
-            onClick={() => onSelectPeriod(item.period)}
-            aria-pressed={item.period === selectedPeriod}
-            disabled={!usable(item)}
-          >
-            <span>{formatShortMonth(item.period)}</span>
-            <strong>
-              {usable(item) ? formatShare(item.share_pct ?? 0) : "Small sample"}
-            </strong>
-            <small>
-              {usable(item)
-                ? `${item.postings_mentioning_skill.toLocaleString()} of ${item.total_postings.toLocaleString()} postings`
-                : `${item.total_postings.toLocaleString()} postings`}
-            </small>
-          </button>
+        {months.map((item, index) => (
+          // A full-height strip per month makes hovering easy; mouse only, the table is the
+          // keyboard and screen-reader route.
+          <rect
+            key={`hit-${item.period}`}
+            className="career-trend-hit"
+            data-usable={usable(item)}
+            x={xFor(index) - columnWidth / 2}
+            y="30"
+            width={months.length > 1 ? columnWidth : 568}
+            height="168"
+            aria-hidden="true"
+            onMouseEnter={() => setHovered(index)}
+            onClick={() => {
+              setHovered(index);
+              if (usable(item)) onSelectPeriod(item.period);
+            }}
+          />
         ))}
+      </svg>
+      {tip && hovered !== null && (
+        // HTML rather than SVG text, so it stays readable however narrow the chart is drawn.
+        <div
+          className="career-trend-tooltip"
+          aria-hidden="true"
+          style={{
+            left: `${(xFor(hovered) / 684) * 100}%`,
+            top: `${(yFor(tip.share_pct ?? 0) / 222) * 100}%`,
+          }}
+          data-edge={
+            hovered === 0 ? "start" : hovered === months.length - 1 ? "end" : undefined
+          }
+          // Near the top of the chart it opens below the point, clear of the range buttons.
+          data-below={yFor(tip.share_pct ?? 0) < 100}
+        >
+          <strong>
+            {formatMonth(tip.period)} · {formatShare(tip.share_pct ?? 0)}
+          </strong>
+          <span>
+            {tip.postings_mentioning_skill.toLocaleString()} of{" "}
+            {tip.total_postings.toLocaleString()} postings
+          </span>
+        </div>
+      )}
       </div>
+      <figcaption>
+        Share of eligible postings mentioning {skill.name}, {rangeLabel}. Point at
+        a month for its figures, or select it to see that month alone. Months with
+        fewer than 30 postings are omitted from comparison; this is not a forecast.
+      </figcaption>
+      <details className="career-trend-table">
+        <summary>Monthly figures</summary>
+        <table>
+          <caption className="sr-only">
+            {skill.name} by month, {rangeLabel}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Month</th>
+              <th scope="col">Share</th>
+              <th scope="col">Postings naming it</th>
+              <th scope="col">
+                <span className="sr-only">Select</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...months].reverse().map((item) => (
+              <tr key={item.period} data-selected={item.period === selectedPeriod}>
+                <th scope="row">{formatMonth(item.period)}</th>
+                <td>{usable(item) ? formatShare(item.share_pct ?? 0) : "Small sample"}</td>
+                <td>
+                  {usable(item)
+                    ? `${item.postings_mentioning_skill.toLocaleString()} of ${item.total_postings.toLocaleString()}`
+                    : `${item.total_postings.toLocaleString()} postings`}
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    className="career-link-button"
+                    disabled={!usable(item)}
+                    aria-pressed={item.period === selectedPeriod}
+                    aria-label={`Show ${formatMonth(item.period)} alone`}
+                    onClick={() => onSelectPeriod(item.period)}
+                  >
+                    {item.period === selectedPeriod ? "Shown" : "Show"}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
     </figure>
   );
 }

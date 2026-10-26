@@ -636,7 +636,7 @@ test("skills are ranked across every month combined, with the top skill open", a
   );
   expect(
     within(detail).getByRole("img", {
-      name: /Python posting mention share by month/i,
+      name: /Python: share of postings by month, August 2026 to September 2026/i,
     }),
   ).toBeInTheDocument();
   expect(
@@ -666,8 +666,9 @@ test("pooled evidence spans every month and the summary uses the latest complete
 test("choosing a month in the chart switches the page to that month", async () => {
   mockApi();
   renderPages("/skills");
+  fireEvent.click(await screen.findByText("Monthly figures"));
   fireEvent.click(
-    await screen.findByRole("button", { name: /Aug.*20%.*8 of 40 postings/i }),
+    await screen.findByRole("button", { name: "Show August 2026 alone" }),
   );
   const filters = screen.getByRole("region", { name: "Filters" });
   await waitFor(() => expect(filters).toHaveTextContent("August 2026"));
@@ -684,6 +685,70 @@ test("choosing a month in the chart switches the page to that month", async () =
   await waitFor(() =>
     expect(filters).toHaveTextContent("Aug–Sep 2026 combined"),
   );
+});
+
+test("the monthly chart covers every month by default and can show a shorter range", async () => {
+  // Fourteen months, the newest with too few postings to compare.
+  const months = Array.from({ length: 14 }, (_, index) => {
+    const date = new Date(Date.UTC(2025, 7 + index, 1));
+    return date.toISOString().slice(0, 7);
+  });
+  const longReport = {
+    ...report,
+    data_start: "2025-08-01",
+    periods: months.map((period, index) => ({
+      period,
+      total_postings: index === 13 ? 12 : 40,
+      processed_postings: index === 13 ? 12 : 40,
+      coverage_pct: 100,
+      state: "complete",
+      sample_sufficient: index !== 13,
+    })),
+    skills: report.skills.map((skill) => ({
+      ...skill,
+      periods: months.map((period, index) => ({
+        period,
+        postings_mentioning_skill: 8,
+        total_postings: index === 13 ? 12 : 40,
+        share_pct: index === 13 ? 66.7 : 20,
+        change_percentage_points: null,
+      })),
+    })),
+  };
+  mockApi(undefined, { report: longReport });
+  renderPages("/skills");
+  const detail = await screen.findByRole("region", { name: "Python" });
+  const ranges = within(detail).getByRole("group", { name: "Months shown" });
+  expect(
+    within(ranges).getByRole("button", { name: "All months" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(
+    within(detail).getByRole("img", {
+      name: /August 2025 to September 2026/,
+    }),
+  ).toBeInTheDocument();
+  const table = within(detail).getByRole("table");
+  expect(within(table).getAllByRole("row")).toHaveLength(15);
+  const newest = within(table).getByRole("row", { name: /September 2026/ });
+  expect(newest).toHaveTextContent("Small sample");
+  expect(within(newest).getByRole("button")).toBeDisabled();
+
+  fireEvent.click(within(ranges).getByRole("button", { name: "Last 4 months" }));
+  expect(within(table).getAllByRole("row")).toHaveLength(5);
+  expect(
+    within(detail).getByRole("img", { name: /June 2026 to September 2026/ }),
+  ).toBeInTheDocument();
+  expect(
+    within(ranges).getByRole("button", { name: "Last 12 months" }),
+  ).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a short batch shows no range switch", async () => {
+  mockApi();
+  renderPages("/skills");
+  const detail = await screen.findByRole("region", { name: "Python" });
+  expect(within(detail).getByRole("img", { name: /share of postings by month/ })).toBeInTheDocument();
+  expect(within(detail).queryByRole("group", { name: "Months shown" })).toBeNull();
 });
 
 test("old landscape and trends links open the same skill on the month they named", async () => {
