@@ -1440,43 +1440,92 @@ body:has(.career-auth-screen) {
   color: var(--muted-foreground);
   font-size: var(--type-small);
 }
-.career-trend-observations {
+.career-trend-range {
+  margin: 0 0 0.6rem;
+}
+.career-trend-point[data-hovered="true"] {
+  fill: var(--primary);
+}
+.career-trend-guide {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.career-trend-hit {
+  fill: transparent;
+}
+.career-trend-hit[data-usable="true"] {
+  cursor: pointer;
+}
+.career-trend-plot {
+  position: relative;
+}
+.career-trend-tooltip {
+  position: absolute;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(75px, 1fr));
-  gap: 0.4rem;
-}
-.career-trend-observations button {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-  padding: 0.5rem;
-  border: 1px solid var(--border);
+  gap: 0.05rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  background: var(--surface-sunken);
-  color: var(--foreground);
-  text-align: left;
-}
-.career-trend-observations button[data-selected="true"] {
-  border-color: var(--primary);
-  background: var(--accent);
-}
-.career-trend-observations button:disabled {
-  background: var(--muted);
-  color: var(--muted-foreground);
-  cursor: not-allowed;
-}
-.career-trend-observations button span,
-.career-trend-observations button small {
-  color: var(--muted-foreground);
+  background: var(--card);
+  box-shadow: var(--shadow-sm, 0 1px 3px rgb(0 0 0 / 0.12));
+  transform: translate(-50%, calc(-100% - 10px));
+  pointer-events: none;
+  white-space: nowrap;
   font-family: var(--font-data);
   font-size: var(--type-micro);
-  letter-spacing: var(--tracking-micro);
-}
-.career-trend-observations button strong {
-  font-family: var(--font-data);
-  font-size: var(--type-body);
-  font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+.career-trend-tooltip[data-edge="start"] {
+  transform: translate(-10%, calc(-100% - 10px));
+}
+.career-trend-tooltip[data-edge="end"] {
+  transform: translate(-90%, calc(-100% - 10px));
+}
+.career-trend-tooltip[data-below="true"] {
+  transform: translate(-50%, 10px);
+}
+.career-trend-tooltip[data-below="true"][data-edge="start"] {
+  transform: translate(-10%, 10px);
+}
+.career-trend-tooltip[data-below="true"][data-edge="end"] {
+  transform: translate(-90%, 10px);
+}
+.career-trend-tooltip strong {
+  font-weight: 500;
+}
+.career-trend-tooltip span {
+  color: var(--muted-foreground);
+}
+.career-trend-table summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-size: var(--type-small);
+}
+.career-trend-table table {
+  width: 100%;
+  margin-top: 0.5rem;
+  border-collapse: collapse;
+  font-family: var(--font-data);
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
+}
+.career-trend-table th,
+.career-trend-table td {
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  font-weight: 400;
+}
+.career-trend-table thead th {
+  color: var(--muted-foreground);
+  font-size: var(--type-micro);
+}
+.career-trend-table tr[data-selected="true"] {
+  background: var(--accent);
+}
+.career-trend-table td:last-child {
+  text-align: right;
 }
 .career-trend-empty {
   padding: 0 1.4rem 1.4rem;
