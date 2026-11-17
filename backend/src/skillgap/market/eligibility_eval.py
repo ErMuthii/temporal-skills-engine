@@ -133,7 +133,7 @@ def create_eligibility_sample(
     pools: dict[str, dict[str, dict[str, Any]]] = {name: {} for name in STRATA}
     populations: Counter[str] = Counter()
     cap = max(30, count * 5)
-    import pyarrow.parquet as pq  # type: ignore[import-untyped]
+    import pyarrow.parquet as pq
 
     for entry in selected:
         source = drive_root / "raw" / plan["revision"] / entry["path"]

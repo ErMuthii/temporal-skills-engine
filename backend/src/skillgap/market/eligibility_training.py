@@ -213,7 +213,7 @@ def sample_raw(
     protected_roots: list[Path] | None = None,
 ) -> Path:
     """Read verified raw Parquet BEFORE title filtering, retaining bounded per-month pools."""
-    import pyarrow.parquet as pq  # type: ignore[import-untyped]
+    import pyarrow.parquet as pq
 
     if count < 2 or max_files < 3 or max_bytes <= 0:
         raise ValueError("Invalid sampling limits")

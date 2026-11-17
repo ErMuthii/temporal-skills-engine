@@ -301,7 +301,7 @@ def verified_file(root: Path, plan: dict[str, Any], entry: dict[str, Any]) -> Pa
 
 
 def iter_file(root: Path, plan: dict[str, Any], entry: dict[str, Any]) -> Iterator[OpenJobRow]:
-    import pyarrow.parquet as pq  # type: ignore[import-untyped]
+    import pyarrow.parquet as pq
 
     path = verified_file(root, plan, entry)
     parquet = pq.ParquetFile(path)

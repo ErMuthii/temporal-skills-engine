@@ -238,7 +238,7 @@ def inventory(archive: Path, output: Path, sample_size: int = 4096) -> dict[str,
 
 def estimate(output: Path, tokenizer_path: Path) -> dict[str, Any]:
     """Tokenizer-measured sample inputs; output/reasoning and GPU rates are scenarios."""
-    from tokenizers import Tokenizer  # type: ignore[import-untyped]
+    from tokenizers import Tokenizer
 
     tokenizer = Tokenizer.from_file(str(tokenizer_path))
 

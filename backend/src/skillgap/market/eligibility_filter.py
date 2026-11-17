@@ -173,7 +173,7 @@ def _score_part(
     source_index: int = 0,
     file_id: str = "",
 ) -> dict[str, Any]:
-    import pyarrow.parquet as pq  # type: ignore[import-untyped]
+    import pyarrow.parquet as pq
 
     parquet = pq.ParquetFile(source)
     columns = set(parquet.schema_arrow.names)

@@ -230,7 +230,7 @@ def record_from_row(
 def process_parquet(
     source: Path, output: Path, entry: dict[str, Any], plan: dict[str, Any]
 ) -> dict[str, Any]:
-    import pyarrow.parquet as pq  # type: ignore[import-untyped]
+    import pyarrow.parquet as pq
 
     parquet = pq.ParquetFile(source)
     columns = set(parquet.schema_arrow.names)

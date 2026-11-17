@@ -80,3 +80,10 @@ python_version = "3.12"
 plugins = ["pydantic.mypy"]
 strict = true
 files = ["src"]
+
+# Large inference/archive extras are optional in the API and base CI environment.
+# Keep first-party code strict while permitting these third-party imports to be absent.
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*", "tokenizers", "torch", "torch.*",
+          "sentence_transformers", "sentence_transformers.*"]
+ignore_missing_imports = true

@@ -167,7 +167,7 @@ def audit_kaggle(archive: Path) -> dict[str, Any]:
 
 def audit_openjob(metadata_path: Path, sample_path: Path, full_sample_path: Path) -> dict[str, Any]:
     """Audit both variants of one historical day and the full file inventory."""
-    import pyarrow.parquet as pq  # type: ignore[import-untyped]
+    import pyarrow.parquet as pq
 
     metadata = json.loads(metadata_path.read_text())
     paths = [
