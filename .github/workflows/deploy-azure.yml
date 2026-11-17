@@ -1,0 +1,39 @@
+name: Deploy Azure
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-production
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    uses: ./.github/workflows/backend-ci.yml
+  frontend:
+    uses: ./.github/workflows/frontend-ci.yml
+  docker:
+    uses: ./.github/workflows/docker-ci.yml
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: [backend, frontend, docker]
+    runs-on: [self-hosted, linux, x64, temporal-azure]
+    environment:
+      name: production
+      url: https://skills.ericmuthii.dev
+    timeout-minutes: 45
+    steps:
+      - name: Check out the checked revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy and verify
+        env:
+          DEPLOY_REVISION: ${{ github.sha }}
+        run: bash deploy/update-production.sh "$DEPLOY_REVISION"

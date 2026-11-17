@@ -17,3 +17,5 @@ models/artifacts
 *.mbx
 *.log
 .DS_Store
+._*
+**/._*
