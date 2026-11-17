@@ -1,0 +1,114 @@
+/* Design tokens. Admin defaults live on :root; the student shell overrides colours in career.css. */
+:root {
+  color-scheme: dark;
+  font-family: var(--font-ui);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+
+  /* Three voices: Geist for interface text, Geist Mono for data, Newsreader for student titles. */
+  --font-ui: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-data: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: "Newsreader Variable", "Iowan Old Style", Georgia, serif;
+
+  /* One type scale for both surfaces. Weights stay at 400, 500 and 600. */
+  --type-micro: 0.75rem; /* 12px: axis ticks and data labels, in mono */
+  --type-small: 0.8125rem; /* 13px: metadata, helper text, captions */
+  --type-body: 0.875rem; /* 14px: admin body and controls */
+  --type-body-lg: 0.9375rem; /* 15px: student reading text */
+  --type-subheading: 1rem;
+  --type-heading: 1.1875rem; /* 19px: section headings */
+  --type-title: 1.5rem; /* 24px: admin page titles, student card titles */
+  --type-metric: 1.75rem; /* 28px: a single headline number */
+  --type-display: clamp(1.875rem, 1.5rem + 1vw, 2.25rem); /* student page titles, in serif */
+
+  /* Tighten tracking as text grows; open it up as text shrinks. */
+  --tracking-display: -0.015em;
+  --tracking-title: -0.02em;
+  --tracking-heading: -0.012em;
+  --tracking-micro: 0.02em;
+  --leading-display: 1.08;
+  --leading-heading: 1.3;
+  --leading-body: 1.6;
+
+  /* Controls use --radius (it drives the shadcn scale); panels and marks have their own. */
+  --radius: 0.5rem;
+  --radius-panel: 0.75rem;
+  --radius-mark: 3px;
+  --radius-pill: 999px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 240ms;
+
+  /* The student canvas also paints <html> behind the scoped shell. */
+  --career-canvas: #f5f7fb;
+
+  --background: #101011;
+  --foreground: #eeeeef;
+  --card: #19191b;
+  --card-foreground: #eeeeef;
+  --popover: #202023;
+  --popover-foreground: #eeeeef;
+  --primary: #abc5ff;
+  --primary-foreground: #10264c;
+  --secondary: #29292c;
+  --secondary-foreground: #eeeeef;
+  --muted: #212124;
+  --muted-foreground: #aaaab3;
+  --accent: #2b2b30;
+  --accent-foreground: #ffffff;
+  --destructive: #ffaca3;
+  --border: #333338;
+  --input: #414149;
+  --ring: #abc5ff;
+  --sidebar: #18181a;
+  --sidebar-foreground: #dfdfe4;
+  --sidebar-primary: #abc5ff;
+  --sidebar-primary-foreground: #10264c;
+  --sidebar-accent: #2c2c30;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #303034;
+  --sidebar-ring: #abc5ff;
+  --success: #a4d9b5;
+  --success-surface: #1b3025;
+  --warning: #e5c58a;
+  --warning-surface: #30291d;
+}
+@theme inline {
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-data);
+  --font-serif: var(--font-display);
+  --font-heading: var(--font-ui);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}

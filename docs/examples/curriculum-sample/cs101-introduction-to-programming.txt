@@ -1,0 +1,8 @@
+CS101 Introduction to Programming (SYNTHETIC EXAMPLE)
+Aims: learn to solve problems by writing small programs.
+Topics:
+- Variables, control flow and functions in Python
+- Lists, dictionaries and file handling in Python
+- Debugging and testing small programs
+- A first look at version control with Git
+Assessment: weekly labs and a final project.

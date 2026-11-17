@@ -1,0 +1,151 @@
+/* "Start from your CV" on the student Explore page: proposals stay visibly unconfirmed. */
+.career-cv {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--card);
+}
+.career-cv h2 {
+  margin: 0.15rem 0 0.35rem;
+  font-size: var(--type-heading);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.career-cv p {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--type-body-lg);
+}
+.career-cv-start {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 1rem;
+  align-items: center;
+}
+.career-cv-start > svg {
+  width: 28px;
+  height: 28px;
+  color: var(--primary);
+}
+.career-cv .career-cv-limits,
+.career-cv .career-cv-method,
+.career-cv .career-cv-where {
+  color: var(--muted-foreground);
+  font-size: var(--type-small);
+}
+.career-cv-review {
+  display: grid;
+  gap: 0.6rem;
+  animation: career-fade-in var(--duration-base) var(--ease-out);
+}
+.career-cv-list {
+  display: grid;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.career-cv-list li {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--rule);
+}
+.career-cv-list label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.6rem;
+  align-items: center;
+  min-height: 24px;
+  cursor: pointer;
+}
+.career-cv-list input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary);
+}
+.career-cv-list input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.career-cv-name {
+  font-weight: 600;
+}
+.career-cv-kind {
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--ink-secondary);
+  font-size: var(--type-micro);
+}
+.career-cv-model {
+  padding: 0.05rem 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-size: var(--type-micro);
+}
+.career-cv-untracked {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.75rem 1rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-panel);
+}
+.career-cv-untracked h3 {
+  margin: 0;
+  font-size: var(--type-body);
+  font-weight: 600;
+}
+.career-cv-untracked p,
+.career-cv-untracked li span {
+  color: var(--ink-secondary);
+  font-size: var(--type-small);
+}
+.career-cv-untracked ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.career-cv-where,
+.career-cv-excerpt {
+  padding-left: calc(18px + 0.6rem);
+}
+.career-cv .career-cv-excerpt {
+  overflow-wrap: anywhere;
+  font-size: var(--type-small);
+}
+.career-cv-excerpt q {
+  quotes: "“" "”";
+}
+.career-cv-excerpt mark {
+  padding: 0 0.1em;
+  border-radius: var(--radius-mark);
+  background: var(--mark);
+  color: inherit;
+}
+.career-cv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+.career-cv .career-cv-added {
+  color: var(--success);
+}
+@media (max-width: 760px) {
+  .career-cv-start {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .career-cv-start > svg {
+    display: none;
+  }
+  .career-cv-actions button {
+    min-height: 44px;
+  }
+}

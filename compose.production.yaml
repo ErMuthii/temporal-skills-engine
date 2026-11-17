@@ -20,12 +20,31 @@ services:
     build:
       context: ./backend
       target: production
+      args:
+        CV_MODEL: ${CV_MODEL:-false}
     restart: always
     environment:
       ENVIRONMENT: production
       DEBUG: "false"
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:?Set the production Clerk secret key}
+      CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
+      CLERK_AUTHORIZED_PARTIES: ${CLERK_AUTHORIZED_PARTIES:?Set the public HTTPS origin as a JSON array}
+      ADMIN_CLERK_USER_IDS: ${ADMIN_CLERK_USER_IDS:-[]}
+      ANNOTATION_REVIEW_ENABLED: "false"
+      EXTRACTION_WORKFLOW_ENABLED: "false"
+      EXPLANATION_WRITER: template
+      OMP_NUM_THREADS: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      HF_HUB_OFFLINE: "1"
+      # With CV_MODEL=true, mount the fine-tuned model folder here (see docs/cv-model.md).
+      CV_MODEL_PATH: ${CV_MODEL_PATH:-}
+      CV_MODEL_THRESHOLD: ${CV_MODEL_THRESHOLD:-0.5}
+      CV_MODEL_TIMEOUT_SECONDS: ${CV_MODEL_TIMEOUT_SECONDS:-8}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-skillgap}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-skillgap}
-      CORS_ORIGINS: '["http://localhost:${PRODUCTION_PORT:-8080}"]'
+      CORS_ORIGINS: ${CLERK_AUTHORIZED_PARTIES}
+    command: ["uv", "run", "--no-sync", "uvicorn", "skillgap.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips=*"]
+    volumes:
+      - ${CV_MODEL_DIR:-./models/artifacts/cv-model}:/models/cv:ro
     depends_on:
       db:
         condition: service_healthy
@@ -43,9 +62,12 @@ services:
     build:
       context: ./frontend
       target: production
+      args:
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:?Set the production Clerk publishable key}
+        VITE_API_URL: /api/v1
     restart: always
     ports:
-      - "${PRODUCTION_PORT:-8080}:80"
+      - "127.0.0.1:${PRODUCTION_PORT:-8080}:80"
     depends_on:
       backend:
         condition: service_healthy

@@ -1,68 +1,190 @@
-import { useEffect, useState } from "react";
+import CareerGap from "./CareerGap";
+import {
+  createBrowserRouter,
+  createMemoryRouter,
+  Link,
+  Navigate,
+  RouterProvider,
+  useLocation,
+} from "react-router-dom";
+import DashboardLayout, { apiBaseUrl } from "./DashboardLayout";
+import Overview from "./Overview";
+import ReviewWorkspace from "./ReviewWorkspace";
+import SkillWorkspace from "./SkillWorkspace";
+import ExtractionWorkspace from "./ExtractionWorkspace";
+import EligibilityWorkspace from "./EligibilityWorkspace";
+import VocabularyReview from "./VocabularyReview";
+import VocabularyAudit from "./VocabularyAudit";
+import TestSkillReview from "./TestSkillReview";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Button } from "@/components/ui/button";
+import CurriculumGap from "./CurriculumGap";
+import {
+  AdminGate,
+  CareerDashboard,
+  CareerLayout,
+  SignedInGate,
+  SignInScreen,
+} from "./CareerApp";
 
-type ApiState = "checking" | "connected" | "unavailable";
+function MissingPage({ returnLabel = "Return home" }: { returnLabel?: string }) {
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyTitle>
+          <h1>Page not found</h1>
+        </EmptyTitle>
+        <EmptyDescription>
+          This address does not match a page in Temporal Skills.
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button render={<Link to="/" />} nativeButton={false} role="link">
+          {returnLabel}
+        </Button>
+      </EmptyContent>
+    </Empty>
+  );
+}
+const routes = [
+  {
+    path: "/",
+    element: <DashboardLayout />,
+    children: [
+      { index: true, element: <Overview /> },
+      {
+        path: "development/emails",
+        element: (
+          <ReviewWorkspace
+            key="development"
+            apiBaseUrl={apiBaseUrl}
+            queue="development"
+          />
+        ),
+      },
+      {
+        path: "development/skills",
+        element: (
+          <SkillWorkspace
+            key="development"
+            apiBaseUrl={apiBaseUrl}
+            queue="development"
+          />
+        ),
+      },
+      {
+        path: "training/emails",
+        element: (
+          <ReviewWorkspace
+            key="training"
+            apiBaseUrl={apiBaseUrl}
+            queue="train_pool"
+          />
+        ),
+      },
+      {
+        path: "training/skills",
+        element: (
+          <SkillWorkspace
+            key="training"
+            apiBaseUrl={apiBaseUrl}
+            queue="train_pool"
+          />
+        ),
+      },
+      {
+        path: "extraction",
+        element: <ExtractionWorkspace apiBaseUrl={apiBaseUrl} />,
+      },
+      { path: "global/eligibility", element: <EligibilityWorkspace apiBaseUrl={apiBaseUrl} /> },
+      { path: "global/vocabulary", element: <VocabularyReview apiBaseUrl={apiBaseUrl} /> },
+      { path: "global/vocabulary-audit", element: <VocabularyAudit apiBaseUrl={apiBaseUrl} /> },
+      { path: "global/development-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} mode="development" /> },
+      { path: "global/test-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} /> },
+      { path: "*", element: <MissingPage returnLabel="Return to overview" /> },
+    ],
+  },
+];
 
-interface HealthResponse {
-  status: string;
-  service: string;
-  environment: string;
+// Old links keep their skill, period and filters.
+function RedirectToSkills() {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: "/skills", search }} replace />;
 }
 
-const apiBaseUrl = import.meta.env.VITE_API_URL ?? "/api/v1";
+const applicationRoutes = [
+  { path: "/sign-in/*", element: <SignInScreen mode="sign-in" /> },
+  { path: "/sign-up/*", element: <SignInScreen mode="sign-up" /> },
+  {
+    element: <SignedInGate />,
+    children: [
+      {
+        path: "/",
+        element: <CareerLayout />,
+        children: [
+          { index: true, element: <CareerDashboard page="explore" /> },
+          { path: "skills", element: <CareerDashboard page="skills" /> },
+          // Skill landscape and Trends & evidence became one Skills page.
+          { path: "landscape", element: <RedirectToSkills /> },
+          { path: "trends", element: <RedirectToSkills /> },
+          { path: "my-skills", element: <CareerDashboard page="my-skills" /> },
+          { path: "gap", element: <CareerGap /> },
+          // The one-month report became part of the gap report.
+          { path: "report", element: <Navigate to="/gap" replace /> },
+          {
+            path: "curriculum",
+            element: <AdminGate />,
+            children: [{ index: true, element: <CurriculumGap /> }],
+          },
+        ],
+      },
+      {
+        path: "/admin",
+        element: <AdminGate />,
+        children: [
+          {
+            element: <DashboardLayout basePath="/admin" />,
+            children: [
+              { index: true, element: <Overview basePath="/admin" /> },
+              { path: "development/emails", element: <ReviewWorkspace apiBaseUrl={apiBaseUrl} queue="development" /> },
+              { path: "development/skills", element: <SkillWorkspace apiBaseUrl={apiBaseUrl} queue="development" /> },
+              { path: "training/emails", element: <ReviewWorkspace apiBaseUrl={apiBaseUrl} queue="train_pool" /> },
+              { path: "training/skills", element: <SkillWorkspace apiBaseUrl={apiBaseUrl} queue="train_pool" /> },
+              { path: "extraction", element: <ExtractionWorkspace apiBaseUrl={apiBaseUrl} /> },
+              { path: "global/eligibility", element: <EligibilityWorkspace apiBaseUrl={apiBaseUrl} /> },
+              { path: "global/vocabulary", element: <VocabularyReview apiBaseUrl={apiBaseUrl} /> },
+              { path: "global/vocabulary-audit", element: <VocabularyAudit apiBaseUrl={apiBaseUrl} /> },
+              { path: "global/development-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} mode="development" /> },
+              { path: "global/test-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} /> },
+              { path: "*", element: <MissingPage /> },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  { path: "*", element: <MissingPage /> },
+];
 
-export default function App() {
-  const [apiState, setApiState] = useState<ApiState>("checking");
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function checkApi() {
-      try {
-        const response = await fetch(`${apiBaseUrl}/health`, {
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
-          throw new Error(`Health check returned ${response.status}`);
-        }
-
-        const payload = (await response.json()) as HealthResponse;
-        setHealth(payload);
-        setApiState("connected");
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError")
-          return;
-        setApiState("unavailable");
-      }
-    }
-
-    void checkApi();
-    return () => controller.abort();
-  }, []);
-
-  return (
-    <main className="shell">
-      <section className="panel">
-        <p className="eyebrow">Development environment</p>
-        <h1>Temporal Skills Engine</h1>
-        <p className="summary">
-          Evidence-based temporal skill-gap analysis for the Kenyan technology
-          labour market.
-        </p>
-
-        <div className={`status status--${apiState}`} role="status">
-          <span className="status__dot" aria-hidden="true" />
-          {apiState === "checking" && "Checking API connection…"}
-          {apiState === "connected" && `API connected · ${health?.environment}`}
-          {apiState === "unavailable" && "API unavailable"}
-        </div>
-
-        <p className="next-step">
-          The environment is ready when this page reports that the API is
-          connected.
-        </p>
-      </section>
-    </main>
-  );
+export function createDashboardRouter(initialEntries?: string[]) {
+  return initialEntries
+    ? createMemoryRouter(routes, { initialEntries })
+    : createBrowserRouter(routes);
+}
+let browserRouter: ReturnType<typeof createDashboardRouter> | undefined;
+export default function App({
+  router,
+}: {
+  router?: ReturnType<typeof createDashboardRouter>;
+}) {
+  browserRouter = router
+    ? browserRouter
+    : (browserRouter ?? createBrowserRouter(applicationRoutes));
+  return <RouterProvider router={router ?? browserRouter!} />;
 }

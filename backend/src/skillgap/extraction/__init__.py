@@ -1,0 +1,1 @@
+"""Technical skill extraction pipeline."""

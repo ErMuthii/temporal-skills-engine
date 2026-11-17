@@ -5,21 +5,54 @@ description = "Temporal skill-gap detection and learning recommendation API"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.16,<2",
+    "anthropic>=1,<2",
+    "clerk-backend-api>=7.0.0",
     "fastapi>=0.116,<1",
+    "httpx>=0.28,<1",
     "psycopg[binary]>=3.2,<4",
+    "pycountry==26.2.16",
     "pydantic-settings>=2.10,<3",
+    "pypdf>=6.21.1",
+    "python-docx>=1.2.0",
     "python-multipart>=0.0.20,<1",
-    "sqlalchemy>=2.0,<3",
+    "reportlab>=4.2,<5",
+    "sqlalchemy[asyncio]>=2.0,<3",
     "uvicorn[standard]>=0.35,<1",
+]
+
+[project.scripts]
+skillgap-ingest = "skillgap.ingestion.cli:main"
+skillgap-annotate = "skillgap.annotation.cli:main"
+
+[project.optional-dependencies]
+extraction-gpu = ["jsonschema==4.23.0"]
+global-data = ["pyarrow==26.0.0"]
+suggestions = [
+    "gliner==0.2.24",
+    "transformers>=4.51,<5",
+]
+role-model = ["sentence-transformers>=5.0,<6"]
+extractor-training = [
+    "accelerate>=0.26,<2",
+    "gliner==0.2.24",
+    "transformers>=4.51,<5",
+]
+# CV upload needs these in the base install; the extra stays for existing commands.
+curriculum = [
+    "pypdf>=6.21.1",
+    "python-docx>=1.2.0",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28,<1",
+    "jsonschema==4.23.0",
     "mypy>=1.17,<2",
     "pytest>=8.4,<9",
     "pytest-asyncio>=1.1,<2",
     "ruff>=0.12,<1",
+    "scikit-learn>=1.5,<2",
+    "types-jsonschema>=4.26.0.20261006",
+    "types-reportlab>=5.1.0.20261104",
 ]
 
 [build-system]
@@ -47,3 +80,10 @@ python_version = "3.12"
 plugins = ["pydantic.mypy"]
 strict = true
 files = ["src"]
+
+# Large inference/archive extras are optional in the API and base CI environment.
+# Keep first-party code strict while permitting these third-party imports to be absent.
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*", "tokenizers", "torch", "torch.*",
+          "sentence_transformers", "sentence_transformers.*"]
+ignore_missing_imports = true

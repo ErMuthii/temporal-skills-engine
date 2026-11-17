@@ -1,0 +1,137 @@
+{
+  "$defs": {
+    "Mention": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "requirement": {
+          "enum": [
+            "required",
+            "preferred",
+            "mentioned"
+          ],
+          "title": "Requirement",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "requirement"
+      ],
+      "title": "Mention",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "is_tech": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Is Tech"
+    },
+    "eligibility_evidence": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Eligibility Evidence"
+    },
+    "role": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Role"
+    },
+    "pathways": {
+      "items": {
+        "enum": [
+          "software_web",
+          "mobile",
+          "cloud_platform",
+          "devops_sre",
+          "data_ai_bi",
+          "cybersecurity",
+          "networks_it_support",
+          "ux_ui_design",
+          "software_qa",
+          "embedded_robotics",
+          "computing_hardware",
+          "enterprise_systems",
+          "technical_product_delivery",
+          "solutions_integration",
+          "games_graphics_gis",
+          "other_digital_tech"
+        ],
+        "type": "string"
+      },
+      "title": "Pathways",
+      "type": "array"
+    },
+    "languages": {
+      "items": {
+        "$ref": "#/$defs/Mention"
+      },
+      "title": "Languages",
+      "type": "array"
+    },
+    "tools": {
+      "items": {
+        "$ref": "#/$defs/Mention"
+      },
+      "title": "Tools",
+      "type": "array"
+    },
+    "skills": {
+      "items": {
+        "$ref": "#/$defs/Mention"
+      },
+      "title": "Skills",
+      "type": "array"
+    },
+    "libraries_frameworks": {
+      "items": {
+        "$ref": "#/$defs/Mention"
+      },
+      "title": "Libraries Frameworks",
+      "type": "array"
+    },
+    "certifications": {
+      "items": {
+        "$ref": "#/$defs/Mention"
+      },
+      "title": "Certifications",
+      "type": "array"
+    }
+  },
+  "required": [
+    "is_tech",
+    "eligibility_evidence",
+    "role",
+    "pathways",
+    "languages",
+    "tools",
+    "skills",
+    "libraries_frameworks",
+    "certifications"
+  ],
+  "title": "JobExtraction",
+  "type": "object"
+}

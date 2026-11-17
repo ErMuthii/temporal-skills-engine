@@ -1,0 +1,158 @@
+{
+  "version": "wikidata-classes/v1",
+  "note": "Every QID below was checked against query.wikidata.org on 25 October 2026. kind_roots: an item must be an instance or subclass of one of these to link to a skill of that kind. deny_roots: never link a concept, skill or methodology to these. class_map: reviewed Wikidata classes that stand for a broad vocabulary skill, chosen on 25 October 2026 from the classes most often above linked skills in snapshot caf33d9a; reached only through instance of / subclass of. blocked_edges: derived edges a person rejected, each with a reason.",
+  "kind_roots": {
+    "language": [
+      "Q629206"
+    ],
+    "framework": [
+      "Q7397"
+    ],
+    "tool": [
+      "Q7397",
+      "Q241317",
+      "Q193424",
+      "Q19967801"
+    ],
+    "certification": [
+      "Q374814",
+      "Q16023913"
+    ]
+  },
+  "root_labels": {
+    "Q629206": "computer language",
+    "Q7397": "software",
+    "Q241317": "computing platform",
+    "Q193424": "web service",
+    "Q19967801": "online service",
+    "Q374814": "certification",
+    "Q16023913": "professional certification",
+    "Q5": "human",
+    "Q4167410": "Wikimedia disambiguation page",
+    "Q4830453": "business",
+    "Q17537576": "creative work",
+    "Q16521": "taxon",
+    "Q101352": "family name",
+    "Q202444": "given name",
+    "Q14897293": "fictional entity"
+  },
+  "deny_roots": [
+    "Q5",
+    "Q4167410",
+    "Q4830453",
+    "Q17537576",
+    "Q16521",
+    "Q101352",
+    "Q202444",
+    "Q14897293"
+  ],
+  "class_map": [
+    {
+      "qid": "Q3932296",
+      "label": "relational database management system",
+      "skill_id": "skill:relational_databases"
+    },
+    {
+      "qid": "Q82231",
+      "label": "NoSQL database management system",
+      "skill_id": "skill:nosql"
+    },
+    {
+      "qid": "Q176165",
+      "label": "database management system",
+      "skill_id": "skill:databases"
+    },
+    {
+      "qid": "Q3257930",
+      "label": "version control system",
+      "skill_id": "skill:version_control"
+    },
+    {
+      "qid": "Q16947796",
+      "label": "continuous integration software",
+      "skill_id": "skill:ci"
+    },
+    {
+      "qid": "Q30232",
+      "label": "agile software development",
+      "skill_id": "skill:agile"
+    },
+    {
+      "qid": "Q21169670",
+      "label": "machine learning framework",
+      "skill_id": "skill:machine_learning"
+    },
+    {
+      "qid": "Q189900",
+      "label": "information security",
+      "skill_id": "skill:cybersecurity"
+    },
+    {
+      "qid": "Q193351",
+      "label": "data warehouse",
+      "skill_id": "skill:data_warehousing"
+    },
+    {
+      "qid": "Q131669",
+      "label": "Linux distribution",
+      "skill_id": "skill:linux"
+    }
+  ],
+  "blocked_edges": [
+    {
+      "source": "skill:confluence",
+      "target": "skill:version_control",
+      "reason": "Wikidata files wiki software under version control systems; Confluence is not one."
+    },
+    {
+      "source": "skill:open:bb4f803029873576",
+      "target": "skill:data_analysis",
+      "reason": "Software composition analysis is a security scan of dependencies, not data analysis."
+    },
+    {
+      "source": "skill:event_driven_architecture",
+      "target": "skill:open:fd9a57d7100d7a7b",
+      "reason": "Too distant to count as evidence of systems engineering."
+    },
+    {
+      "source": "skill:software_architecture",
+      "target": "skill:open:fd9a57d7100d7a7b",
+      "reason": "Too distant to count as evidence of systems engineering."
+    },
+    {
+      "source": "skill:open:bb4f803029873576",
+      "target": "skill:algorithms",
+      "reason": "Software composition analysis is a dependency scan, not algorithm design."
+    },
+    {
+      "source": "skill:open:2a8bdad2e9697326",
+      "target": "skill:algorithms",
+      "reason": "Reinforcement learning already counts towards machine learning; 'algorithms' as a job skill means data-structures-and-algorithms work."
+    },
+    {
+      "source": "skill:microservices",
+      "target": "skill:design_patterns",
+      "reason": "An architectural style, not a design-pattern skill."
+    },
+    {
+      "source": "skill:serverless",
+      "target": "skill:open:c6e06e1c36b40610",
+      "reason": "Three hops through cloud computing; too distant."
+    },
+    {
+      "source": "skill:ssas",
+      "target": "skill:databases",
+      "reason": "Reached only through being part of SQL Server; SQL Server already gets the edge."
+    },
+    {
+      "source": "skill:ssis",
+      "target": "skill:databases",
+      "reason": "Reached only through being part of SQL Server; SQL Server already gets the edge."
+    },
+    {
+      "source": "skill:ssrs",
+      "target": "skill:databases",
+      "reason": "Reached only through being part of SQL Server; SQL Server already gets the edge."
+    }
+  ]
+}

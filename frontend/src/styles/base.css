@@ -1,0 +1,99 @@
+/* Element defaults shared by both surfaces. */
+@layer base {
+  * {
+    @apply border-border;
+    box-sizing: border-box;
+    scrollbar-color: var(--input) transparent;
+    scrollbar-width: thin;
+  }
+  body {
+    margin: 0;
+    min-width: 320px;
+    background: var(--background);
+    color: var(--foreground);
+    font-size: var(--type-body);
+    line-height: var(--leading-body);
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  input {
+    caret-color: var(--primary);
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    line-height: var(--leading-heading);
+    text-wrap: balance;
+  }
+  h1 {
+    font-size: var(--type-title);
+    font-weight: 600;
+    letter-spacing: var(--tracking-title);
+  }
+  h2 {
+    font-size: var(--type-heading);
+    font-weight: 600;
+    letter-spacing: var(--tracking-heading);
+  }
+  h3 {
+    font-size: var(--type-subheading);
+    font-weight: 600;
+  }
+  h4 {
+    font-weight: 600;
+  }
+  p {
+    margin-block: 0.6rem;
+  }
+  code {
+    font-family: var(--font-data);
+    font-size: 0.86em;
+    overflow-wrap: anywhere;
+    background: var(--muted);
+    padding: 0.12rem 0.3rem;
+    border-radius: var(--radius-sm);
+  }
+}
+/* Set only while ⌘B / Ctrl+B applies the sidebar toggle (see components/ui/sidebar.tsx). */
+[data-sidebar-instant] [data-slot="sidebar-gap"],
+[data-sidebar-instant] [data-slot="sidebar-container"],
+[data-sidebar-instant] [data-sidebar="group-label"] {
+  transition: none;
+}
+
+/* Disclosures open with a short height reveal where the browser supports it. */
+:root {
+  interpolate-size: allow-keywords;
+}
+details::details-content {
+  block-size: 0;
+  overflow-y: clip;
+  transition:
+    block-size var(--duration-fast) var(--ease-out),
+    content-visibility var(--duration-fast) allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto;
+  transition-duration: var(--duration-base);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

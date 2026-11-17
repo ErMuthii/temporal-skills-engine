@@ -4,6 +4,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from skillgap.core.config import settings
+from skillgap.database import models  # noqa: F401
 from skillgap.database.base import Base
 
 config = context.config

@@ -1,0 +1,70 @@
+{
+  "version": "wikidata-overrides/v1",
+  "note": "Manual decisions that replace the automatic link for a skill. qid null keeps a skill unlinked. Each entry needs a reason.",
+  "overrides": {
+    "skill:open:378d20480713fb84": {
+      "qid": null,
+      "reason": "'AutoGen framework' (Microsoft's agent framework) matched GNU AutoGen, a different program."
+    },
+    "skill:open:07311b26942e0d3d": {
+      "qid": null,
+      "reason": "'RDS' in postings is Amazon RDS; the exact label match is a Linux distribution."
+    },
+    "skill:open:d940b56413af5848": {
+      "qid": null,
+      "reason": "Amazon ECS matched 'Elastic cloud storage' through the alias ECS; it is a container service."
+    },
+    "skill:algorithms": {
+      "qid": "Q8366",
+      "reason": "The exact-spelling match was a Ghanaian curriculum strand; Q8366 is the algorithm concept."
+    },
+    "skill:agile": {
+      "qid": "Q30232",
+      "reason": "Exact 'Agile' labels are a nuclear test, places and companies; Q30232 is agile software development."
+    },
+    "skill:open:a3e690053061793b": {
+      "qid": null,
+      "reason": "'RAG' matched Repertorium Academicum Germanicum, a research project, not retrieval-augmented generation."
+    },
+    "skill:open:2d7f45d7b98b427f": {
+      "qid": null,
+      "reason": "Matched 'Bedrock', an unrelated cross-platform programming framework."
+    },
+    "skill:open:afc607424cc02c92": {
+      "qid": null,
+      "reason": "Matched 'CDK', a C widget library, not the AWS Cloud Development Kit."
+    },
+    "skill:firewalls": {
+      "qid": null,
+      "reason": "The exact label match is a 2023 video game."
+    },
+    "skill:onet31:de5a1adf4fedcce1": {
+      "qid": null,
+      "reason": "The exact label match is censorship-circumvention software, not the Snowflake data cloud."
+    },
+    "skill:databricks": {
+      "qid": null,
+      "reason": "Matched a Python client package, not the Databricks platform."
+    },
+    "skill:open:4d8bd97f03109ac1": {
+      "qid": null,
+      "reason": "Matched a Python client package, not the Datadog monitoring service."
+    },
+    "skill:open:65819e198c32566a": {
+      "qid": null,
+      "reason": "Matched a Python client package, not the Okta identity service."
+    },
+    "skill:open:32cdbc69907ad727": {
+      "qid": null,
+      "reason": "Matched a Python client package, not the Amazon SageMaker service."
+    },
+    "skill:open:de371adefe4de7fe": {
+      "qid": null,
+      "reason": "Matched a Python package entry rather than the dbt data transformation tool."
+    },
+    "skill:dam": {
+      "qid": null,
+      "reason": "Matched digital asset management through the alias DAM."
+    }
+  }
+}
