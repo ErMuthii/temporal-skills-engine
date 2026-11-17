@@ -433,12 +433,61 @@ using the same absolute-path command in cron once the deployment directory is fi
 keep an off-VM copy and monitor retained backup size. Do not treat Docker restart
 policies or a running VM as backups.
 
-For a future code update: produce a new source archive, back up production, transfer
-and extract it, run `dc build backend frontend`, run any new Alembic migration with
-`dc run --rm backend uv run --no-sync alembic upgrade head`, then run
-`dc up -d backend frontend edge`. Rebuilding the frontend is required after changing
-its publishable key. Existing database/Caddy volumes remain in place. This simple
-single-server workflow can have a brief restart interruption.
+### Automatic GitHub updates
+
+`.github/workflows/deploy-azure.yml` runs when `main` changes, or when manually
+dispatched on `main`. It calls the backend, frontend and Docker CI workflows on
+GitHub-hosted runners. Only after all three pass does the production job run on
+the VM's repository-specific runner, labelled `temporal-azure`. Changes pushed
+only to `development` or a PR do not deploy. Deployments are serialized and a
+running deployment is not cancelled by a newer commit.
+
+The runner service makes outbound connections to GitHub; no new public port or
+SSH firewall rule is needed. The repository must remain private. Do not assign
+PR/untrusted workflows to this production runner: it can access Docker and
+production files. In GitHub's `production` environment, allow deployments only
+from the `main` branch. No Clerk or database secrets belong in GitHub Actions.
+
+`deploy/update-production.sh` exports the exact checked commit to a separate
+release directory in `~/.local/share/temporal-skills/releases/`. The existing
+`.env.production` and CPU model are linked from `~/temporal-analysis-engine/`;
+the persistent PostgreSQL and Caddy volumes keep their existing project names.
+The script builds the backend and frontend sequentially while the old app serves,
+runs the VM's private database backup, applies migrations, then restarts the app.
+It verifies container health, CV model readiness and the public HTTPS endpoint.
+The restart causes a brief interruption; this is not a zero-downtime deployment.
+
+On failure, the script restores the previous application image tags and, if
+restarts began, recreates the previous release's containers. **Database migrations
+are not automatically reversed.** Destructive schema changes need a separate
+migration/restore plan; the pre-deployment backup remains on the VM. Release
+directories and rollback images are retained; monitor disk usage and remove old
+ones after successful deployments, preserving the active and previous releases.
+
+Inspect status from **GitHub → Actions → Deploy Azure**, or on the VM:
+
+```bash
+cat ~/temporal-analysis-engine/DEPLOYED_REVISION
+readlink -f ~/.local/share/temporal-skills/current-release
+systemctl status 'actions.runner.*' --no-pager
+```
+
+After the first automated deployment, use its release for manual Compose commands:
+
+```bash
+release="$(readlink -f ~/.local/share/temporal-skills/current-release)"
+dc() {
+  docker compose --project-name temporal-skills-engine-production \
+    --project-directory "$release" \
+    --env-file "$HOME/temporal-analysis-engine/.env.production" \
+    -f "$release/compose.production.yaml" -f "$release/deploy/compose.https.yaml" "$@"
+}
+dc ps
+```
+
+Changing the production publishable key requires a new frontend build. Update
+the VM's private env file, then use **Run workflow → main** in GitHub. Backend
+secret changes also require container recreation; never put them in a commit.
 
 Before presentation: leave the VM running, confirm model readiness and authentication,
 visit the seven main views plus the filters you intend to demonstrate, and open a gap
@@ -454,8 +503,10 @@ volumes, including the database and certificate state.
 - `deploy/compose.https.yaml` and `deploy/Caddyfile`: HTTPS edge.
 - `deploy/production.env.example`: non-secret configuration template.
 - `deploy/export-market-data.sh`: explicit public-market allowlist export.
+- `deploy/update-production.sh`: checked-commit deployment with health checks and image rollback.
+- `.github/workflows/deploy-azure.yml`: CI-gated deployment of `main`.
 - `scripts/check_deployment.py`: authenticated count/download/concurrency check.
 
-The deployment files are prepared, but the cloud VM, domain, production credentials,
-actual transfer/restore and performance results still need to be completed on your
-chosen Azure subscription. No public endpoint has been launched by this guide.
+This guide describes both initial setup and later updates. The current installation
+uses `skills.ericmuthii.dev`; a new installation still needs its own VM, domain,
+production credentials, data restore, model files and verification.
