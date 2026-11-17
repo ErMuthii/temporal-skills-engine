@@ -126,7 +126,7 @@ Package the current working code, including the uncommitted deployment fixes. Th
 avoids relying on a Git remote that may not contain your latest changes:
 
 ```bash
-tar \
+COPYFILE_DISABLE=1 tar \
   --exclude='.env*' \
   --exclude='backend/.venv' \
   --exclude='backend/.mypy_cache' \
