@@ -18,7 +18,10 @@ test -f "$state/restore-complete.ok"
 release="$state/releases/$revision"
 if [[ ! -d "$release" ]]; then
   staging="$(mktemp -d "$state/releases/.staging.XXXXXX")"
-  git archive "$revision" | tar -xf - -C "$staging"
+  # Preserve Git's 644/755 source modes so non-root container users can read COPY'd files.
+  # The parent release directory stays private; the env file is linked only afterward.
+  git archive "$revision" | tar --extract --preserve-permissions --no-same-owner \
+    --file=- --directory="$staging"
   ln -s "$shared/.env.production" "$staging/.env.production"
   # The model is shared with the initial deployment; it is never copied into Git.
   mkdir -p "$staging/models/artifacts"
