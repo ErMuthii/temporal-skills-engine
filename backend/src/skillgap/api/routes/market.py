@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 
 from skillgap.api.auth import UserId, require_user
 from skillgap.api.dependencies import DatabaseSession
@@ -16,8 +17,16 @@ from skillgap.market.gap import build_gap
 from skillgap.market.gap_pdf import render_gap_pdf
 from skillgap.market.narrative import explain_with_writer
 from skillgap.market.nearest import nearest_targets
+from skillgap.market.report_transport import (
+    completed_reports,
+    encode_report,
+    report_response,
+    save_report,
+    saved_report,
+    wire_cache_key,
+)
 from skillgap.market.role_store import role_catalogue
-from skillgap.market.statistics import skill_evidence, trend_report
+from skillgap.market.statistics import report_cache_key, skill_evidence, trend_report
 from skillgap.market.usage_store import skill_usage
 from skillgap.market.vocabulary_store import VocabularyUnavailable
 from skillgap.preprocessing.documents import UnreadableDocument
@@ -132,16 +141,36 @@ async def batches(session: DatabaseSession, corpus_id: str | None = None) -> dic
         raise database_error() from error
 
 
-@router.get("/batches/{batch_id}/trends")
+@router.get("/batches/{batch_id}/trends", response_model=None)
 async def trends(
     batch_id: str,
     session: DatabaseSession,
+    request: Request,
     role: Role | None = None,
     country: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
-) -> dict[str, Any]:
+    compact: bool = False,
+) -> dict[str, Any] | Response:
     try:
+        key = wire_cache_key(report_cache_key(batch_id, role, country, 30))
+        if compact:
+            body = completed_reports.get(key)
+            if body is None:
+                body = await saved_report(session, key)
+                if body is not None:
+                    completed_reports.put(key, body)
+            if body is not None:
+                return report_response(body, request.headers.get("accept-encoding", ""),
+                                       completed=True)
         report = await trend_report(session, batch_id, role=role, country=country)
         await session.commit()
+        if compact:
+            body = await run_in_threadpool(encode_report, report)
+            completed = report["batch_status"] == "completed"
+            if completed:
+                await save_report(session, key, batch_id, body)
+                completed_reports.put(key, body)
+            return report_response(body, request.headers.get("accept-encoding", ""),
+                                   completed=completed)
         return report
     except SQLAlchemyError as error:
         raise database_error() from error

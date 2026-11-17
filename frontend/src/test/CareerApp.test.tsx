@@ -9,6 +9,7 @@ import {
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
 import { CareerDashboard, SharedFiltersProvider } from "../CareerApp";
+import { clearTrendReports } from "../trendReport";
 
 const report = {
   batch_id: "batch-1",
@@ -303,6 +304,7 @@ function renderPages(initialEntry = "/") {
 }
 
 afterEach(() => {
+  clearTrendReports();
   cleanup();
   vi.unstubAllGlobals();
 });

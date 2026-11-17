@@ -163,4 +163,5 @@ class EligibilityReviewRepository:
         status = self.status()
         if status["pending"] or not status["total"]:
             raise ValueError("Finish every blind review before exporting")
-        return (self.root / status["sample_id"] / "reviews.jsonl").read_text()
+        path: Path = self.root / status["sample_id"] / "reviews.jsonl"
+        return path.read_text()

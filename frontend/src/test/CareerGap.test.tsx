@@ -47,7 +47,13 @@ const gap: SkillsGap = {
     percentage_definition:
       "100 × distinct postings naming the skill / all postings",
   },
-  coverage: { covered: 1, top_n: 3, pct: 33.33, share_weighted_pct: 47.5 },
+  coverage: {
+    covered: 1,
+    top_n: 3,
+    minimum_skill_postings: 30,
+    pct: 33.33,
+    share_weighted_pct: 47.5,
+  },
   top_skills: [
     skill("python", "Python", 65, true),
     skill("sql", "SQL", 40, false),
@@ -261,6 +267,7 @@ test("the page previews the report and the PDF download is the main action", asy
   expect(preview).toHaveTextContent(
     "1 of 3 of the skills these postings name most often",
   );
+  expect(preview).toHaveTextContent("Your profile has 2 marked skills.");
   expect(preview).toHaveTextContent("47.5% coverage, from 1,000 postings.");
   expect(preview).toHaveTextContent(
     "You have at least half the named skills in 10% of these postings.",
@@ -332,6 +339,31 @@ test("a failed download says why and the page stays usable", async () => {
   expect(
     screen.getByRole("button", { name: /Download full report/ }),
   ).toBeEnabled();
+});
+
+test("an empty comparison does not imply saved skills are missing", async () => {
+  mockApi("data_ai", {
+    ...gap,
+    filters: { ...gap.filters, country: "Kenya" },
+    profile: { ...gap.profile, total_postings: 44 },
+    coverage: {
+      covered: 0,
+      top_n: 0,
+      minimum_skill_postings: 7,
+      pct: null,
+      share_weighted_pct: null,
+    },
+    top_skills: [],
+    gaps: [],
+  });
+  renderGap("/gap?country=Kenya");
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("No comparable skills in this view");
+  expect(alert).toHaveTextContent("You have 2 marked skills");
+  expect(screen.queryByText(/0 of 0/)).toBeNull();
+  expect(
+    within(alert).getByRole("button", { name: "Use all locations" }),
+  ).toBeInTheDocument();
 });
 
 test("a small location sample is withheld with a way back to all locations", async () => {

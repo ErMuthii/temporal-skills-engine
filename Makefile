@@ -63,6 +63,12 @@ help:
 	@echo "  make nearest-eval       Compare nearest-profile and logistic-regression pathway guesses"
 	@echo "  make pathway-model      Train the per-request pathway classifier for a batch"
 	@echo "  make cv-eval            Score the CV model on labelled CVs (LABELS, BATCH_ID)"
+	@echo "  make tech-filter-label  Groq labels for a mixed raw-source sample (SAMPLE)"
+	@echo "  make tech-filter-train  Train the broad CPU eligibility filter (SAMPLE, LABELS)"
+	@echo "  make tech-filter-chat-export Pasteable eligibility batches (SAMPLE; optional LABELS, PER_BATCH, LIMIT, AGAIN=1)"
+	@echo "  make tech-filter-chat-import Import eligibility chat replies (SAMPLE, MODEL_NAME; optional LABELS)"
+	@echo "  make tech-filter-policy Choose a recall-oriented cutoff (MODEL_DIR, SAMPLE, LABELS)"
+	@echo "  make tech-filter-archive Resume raw archive filtering (MODEL_DIR, POLICY, PLAN; optional MAX_FILES)"
 	@echo "  make openjob-plan    Prepare a pinned, bounded multi-period coverage audit"
 	@echo "  make openjob-fetch   Fetch checksum-verified files (PLAN required)"
 	@echo "  make openjob-audit   Measure paired text/date/lifecycle coverage (PLAN required)"
@@ -257,6 +263,47 @@ eligibility-audit:
 		--model "$(abspath $(MODEL))" --corpus "$(abspath $(SILVER_CORPUS_DIR))" \
 		--output "$(abspath $(OUTPUT))" \
 		$(foreach dir,$(SILVER_RUNS),--skip-silver-run "$(abspath $(dir))")
+
+.PHONY: tech-filter-label tech-filter-train tech-filter-chat-export tech-filter-chat-import
+.PHONY: tech-filter-policy tech-filter-archive
+tech-filter-policy:
+	@test -n "$(MODEL_DIR)" -a -n "$(SAMPLE)" -a -n "$(LABELS)" || (echo "Set MODEL_DIR, SAMPLE and LABELS" >&2; exit 2)
+	$(UV) run --project backend python -m skillgap.market.eligibility_policy \
+		--model-dir "$(abspath $(MODEL_DIR))" --sample "$(abspath $(SAMPLE))" \
+		--labels-dir "$(abspath $(LABELS))" --output-root "$(abspath data/processed/eligibility_policy)"
+
+tech-filter-archive:
+	@test -n "$(MODEL_DIR)" -a -n "$(POLICY)" -a -n "$(PLAN)" || (echo "Set MODEL_DIR, POLICY and PLAN" >&2; exit 2)
+	$(UV) run --project backend --extra global-data python -m skillgap.market.eligibility_filter \
+		--model-dir "$(abspath $(MODEL_DIR))" --policy "$(abspath $(POLICY))" --plan "$(abspath $(PLAN))" \
+		--output-root "$(abspath $(or $(OUTPUT_ROOT),data/processed/eligibility_filter/archive))" \
+		--scratch-root "$(abspath $(or $(SCRATCH_ROOT),data/staging/eligibility_filter))" \
+		--source-mode "$(or $(SOURCE_MODE),origin)" $(if $(DRIVE_ROOT),--drive-root "$(abspath $(DRIVE_ROOT))",) \
+		$(if $(MAX_FILES),--max-files "$(MAX_FILES)",) --batch-size "$(or $(BATCH_SIZE),128)" \
+		$(if $(RESUME_RUN),--resume-run "$(abspath $(RESUME_RUN))",)
+
+tech-filter-label:
+	@test -n "$(SAMPLE)" || (echo "Set SAMPLE to the mixed raw-source sample folder" >&2; exit 2)
+	$(UV) run --project backend python -m skillgap.market.eligibility_training label \
+		--sample "$(abspath $(SAMPLE))" $(if $(TOKENS),--token-budget "$(TOKENS)",)
+
+tech-filter-train:
+	@test -n "$(SAMPLE)" -a -n "$(LABELS)" || (echo "Set SAMPLE and LABELS" >&2; exit 2)
+	$(UV) run --project backend python -m skillgap.market.eligibility_training train \
+		--sample "$(abspath $(SAMPLE))" --labels-dir "$(abspath $(LABELS))" \
+		--output-root "$(abspath models/artifacts/eligibility_filter)"
+
+tech-filter-chat-export:
+	@test -n "$(SAMPLE)" || (echo "Set SAMPLE to the mixed raw-source sample folder" >&2; exit 2)
+	$(UV) run --project backend python -m skillgap.market.eligibility_chat export \
+		--sample "$(abspath $(SAMPLE))" $(if $(LABELS),--labels-dir "$(abspath $(LABELS))",) \
+		--per-batch "$(or $(PER_BATCH),20)" $(if $(LIMIT),--limit "$(LIMIT)",) $(if $(AGAIN),--again,)
+
+tech-filter-chat-import:
+	@test -n "$(SAMPLE)" -a -n "$(MODEL_NAME)" || (echo "Set SAMPLE and MODEL_NAME to the chat model you used" >&2; exit 2)
+	$(UV) run --project backend python -m skillgap.market.eligibility_chat import \
+		--sample "$(abspath $(SAMPLE))" $(if $(LABELS),--labels-dir "$(abspath $(LABELS))",) \
+		--model-name "$(MODEL_NAME)"
 
 extractor-data:
 	@test -n "$(SILVER_RUNS)" || (echo "Set SILVER_RUNS=\"/abs/run-one /abs/run-two\"" >&2; exit 2)

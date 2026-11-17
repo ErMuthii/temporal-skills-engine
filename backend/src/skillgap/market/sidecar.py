@@ -8,7 +8,7 @@ from itertools import batched, zip_longest
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from skillgap.annotation.taxonomy import SKILL_IDS, TAXONOMY_VERSION
@@ -145,7 +145,7 @@ async def import_cloud_sidecar(
                 )
             )
             extraction_values = []
-            evidence_values = []
+            evidence_values: list[dict[str, Any]] = []
             for posting, result in chunk:
                 if posting.posting_key in completed:
                     continue
@@ -175,9 +175,9 @@ async def import_cloud_sidecar(
                     for mention in mentions
                 )
             if extraction_values:
-                await session.execute(MarketExtraction.__table__.insert(), extraction_values)
+                await session.execute(insert(MarketExtraction), extraction_values)
                 if evidence_values:
-                    await session.execute(MarketSkillEvidence.__table__.insert(), evidence_values)
+                    await session.execute(insert(MarketSkillEvidence), evidence_values)
                 inserted += len(extraction_values)
         if inserted and inserted % 1000 == 0:
             print(f"Imported {inserted} additional frozen extractions", flush=True)

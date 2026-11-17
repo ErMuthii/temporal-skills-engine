@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from clerk_backend_api import AuthenticateRequestOptions, authenticate_request
+from clerk_backend_api.security import AuthenticateRequestOptions, authenticate_request
 from fastapi import Depends, HTTPException, Request
 
 from skillgap.core.config import settings

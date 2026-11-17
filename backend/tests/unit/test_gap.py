@@ -20,17 +20,21 @@ SKILLS = {
 }
 
 
-def _trend(processed_last: int | None = None, totals: int = 100) -> dict[str, Any]:
+def _trend(
+    processed_last: int | None = None,
+    totals: int = 100,
+    skills: dict[str, tuple[str, str, dict[str, int]]] = SKILLS,
+) -> dict[str, Any]:
     last = totals if processed_last is None else processed_last
     stats = assemble_statistics(
         PERIODS, Counter({period: totals for period in PERIODS}),
         Counter({"2026-08": totals, "2026-09": last}),
-        {sid: Counter(by) for sid, (_, _, by) in SKILLS.items()},
-        Counter({(sid, period): n for sid, (_, _, by) in SKILLS.items()
+        {sid: Counter(by) for sid, (_, _, by) in skills.items()},
+        Counter({(sid, period): n for sid, (_, _, by) in skills.items()
                  for period, n in by.items()}), 0,
-        {sid: name for sid, (name, _, _) in SKILLS.items()},
-        Counter({period: 90 for period in PERIODS}),
-        kinds={sid: kind for sid, (_, kind, _) in SKILLS.items()},
+        {sid: name for sid, (name, _, _) in skills.items()},
+        Counter({period: min(90, totals) for period in PERIODS}),
+        kinds={sid: kind for sid, (_, kind, _) in skills.items()},
     )
     return {"filters": {"role": "data_ai", "country": None}, **stats}
 
@@ -87,6 +91,20 @@ def test_skills_with_too_few_postings_and_other_kinds_are_left_out():
     tools = assemble_gap(_trend(), ["skill:docker"], "tool")
     assert [item["name"] for item in tools["top_skills"]] == ["Docker"]
     assert tools["coverage"]["pct"] == 100.0
+
+
+def test_narrow_complete_cohort_keeps_supported_skills_and_saved_matches():
+    skills = {
+        "skill:python": ("Python", "language", {"2026-08": 12, "2026-09": 11}),
+        "skill:sql": ("SQL", "language", {"2026-08": 9, "2026-09": 9}),
+        "skill:git": ("Git", "tool", {"2026-08": 4, "2026-09": 4}),
+        "skill:rare": ("Rare", "tool", {"2026-08": 2, "2026-09": 3}),
+    }
+    gap = assemble_gap(_trend(totals=22, skills=skills), ["skill:python"], "all")
+    assert gap["profile"]["total_postings"] == 44
+    assert gap["coverage"]["minimum_skill_postings"] == 7
+    assert gap["coverage"]["covered"] == 1
+    assert [item["name"] for item in gap["top_skills"]] == ["Python", "SQL", "Git"]
 
 
 def test_the_latest_valid_monthly_change_is_kept_as_context():

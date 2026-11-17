@@ -1,22 +1,22 @@
 # Temporal Skills Engine
 
-A final-year Computer Science prototype for **evidence-backed skill-gap analysis**: which technical skills a bounded set of dated tech job postings name, and how a student's own skills compare. The student-facing analysis uses an international OpenJobData cohort pooled over June–September 2026; month-to-month change is shown as secondary context. The Kenyan university job-alert workflow is a separate, private development track.
+A final-year Computer Science prototype for **evidence-backed skill-gap analysis**: which technical skills a bounded set of dated tech job postings name, and how a student's own skills compare. The student-facing analysis uses a versioned international OpenJobData cohort dated January 2025–October 2026; month-to-month change is shown as secondary context. October coverage is partial, ending on 13 October. The Kenyan university job-alert workflow is a separate, private development track.
 
 The system reports what appears in the selected postings. It does not measure all vacancies, verified employer requirements, hires, readiness, or a person's competence.
 
-## Current status (24 October 2026)
+## Current status (17 November 2026)
 
 | Area | Status |
 | --- | --- |
 | Public source | Pinned OpenJobData revision; 438 of 438 source files verified |
-| Frozen analysis cohort | 109,814 deduplicated observed postings dated June–September 2026 |
-| Skill extraction | Dictionary and alias batch over every posting with the reviewed v5 vocabulary (`local-skills/v5-reviewed-2892fb67927d`, 426 terms, each with a skill kind) |
+| Published analysis cohort | 194,004 unique postings dated January 2025–October 2026; 23,575 additions, 12,889 LLM updates and 618 non-tech exclusions from the 171,047-posting baseline |
+| Skill extraction | 36,464 postings use accepted LLM extractions; 157,540 retain dictionary extraction. Full structured JSON and source evidence remain versioned in PostgreSQL; one-off discovered phrases stay outside the reporting vocabulary |
 | Student application | Clerk sign-in; Explore, Skills, My skills and My gap report pages; CV upload with confirmation; a downloadable PDF gap report |
-| Specific roles | 31 roles under the six pathways, assigned from titles by rules and pinned JobBERT-v2 (`title-roles/v1-4b904103ea48`); not yet checked against a reviewed sample |
+| Specific roles | 31 roles under the six selectable pathways; the merged batch uses title rules. Pinned JobBERT-v2 remains available for offline role assignment; title labels still need independent review |
 | Evaluation | Functional, integrity and PostgreSQL integration tests; held-out checks for learn-alongside (hit@5) and pathway similarity (macro-F1); the disjoint 200-posting skill test set and a role sample still await independent labels |
-| Deployment | Local development prototype; no public production deployment |
+| Deployment | Azure production configuration, HTTPS, public-market export and deployment checks prepared; public rollout and cloud performance checks pending |
 
-A skill's **pooled share** is **distinct eligible postings naming it across every complete month ÷ all eligible postings in those months and filters × 100**. A posting counts once however often it names a skill, and the 7,783 postings (7.1%) with no tracked skill stay in the denominators. Shares are withheld unless extraction finished for every month and the filter has at least 30 postings. Monthly shares and adjacent-month changes use the same rules per month, and comparisons are withheld when either month is incomplete or under 30 postings.
+A skill's **pooled share** is **distinct eligible postings naming it across every complete month ÷ all eligible postings in those months and filters × 100**. A posting counts once however often it names a skill, and postings with no tracked skill stay in the denominators. Shares are withheld unless extraction finished for every month and the filter has at least 30 postings. Monthly shares and adjacent-month changes use the same rules per month, and comparisons are withheld when either month is incomplete or under 30 postings.
 
 These are provisional, source-specific observations. Role eligibility and labels, geography, vocabulary coverage, and extraction accuracy still need independent evaluation. Coverage in the gap report is overlap with the skills postings name most often, not readiness; the "closest pathways and roles" ranking says which postings a student's skills resemble, not which career fits them. The scope change from monthly trends to pooled profiles and gap analysis, with its evaluation results and open questions, is recorded in [ADR 0002](docs/decisions/0002-pooled-cohort-skill-profiles.md). See also the [frozen corpus audit](docs/global-corpus-audit.md), the [v5 skill kinds review](docs/skill-kinds-v5-review.md) and the [product boundaries](PRODUCT.md).
 
@@ -32,7 +32,8 @@ A CV is read in memory for one request and never stored; only the skills a stude
 ## Architecture
 
 ```text
-OpenJobData files -> verified posting lifecycles -> PostgreSQL
+OpenJobData files -> TF-IDF screening -> offline LLM extraction
+                  -> merge with baseline dictionary extraction -> PostgreSQL
                   -> versioned skill extraction -> monthly aggregates and pooled profiles
                   -> posting skill sets, skill pairs, role profiles (derived per batch)
                   -> FastAPI (incl. CV matching and the PDF report) -> signed-in React explorer
@@ -52,7 +53,7 @@ These steps run the application and its database. **A fresh clone starts without
 
 - Git and Docker with the Compose plugin.
 - A Clerk development application for sign-in. Allow `http://localhost:5173` and `http://127.0.0.1:5173` as local frontend origins. Enable the sign-in methods you intend to test.
-- Access to this repository's **`development` branch**. The `main` branch is the earlier environment bootstrap.
+- Access to this repository's **`development` branch**. The `main` branch receives reviewed releases from `development`.
 
 ### Docker setup
 
@@ -86,9 +87,14 @@ make migrate
 
 Run `make dev-backend` and `make dev-frontend` in **separate terminals**. Use one backend and one frontend on ports 8000 and 5173; stop a full Compose app stack before using these host processes.
 
-## Reproduce the current market analysis
+## Reproduce the market analysis
 
-The exact 109,814-posting result cannot be recreated from GitHub alone. The repository excludes approximately 52 GB of source files, the frozen corpus and extraction outputs, the generated v4 taxonomy snapshot, and private review artifacts. The manifest records checksums and the pinned source revision so an authorised collaborator can verify matching artifacts.
+For the current merged cohort, see the [merge policy](docs/llm-cohort-merge.md),
+[report performance](docs/market-report-performance.md) and [Azure deployment guide](docs/deploy-azure.md).
+The deployment guide transfers the published data and stored models separately from code.
+A fresh clone does not contain the 194,004-posting database.
+
+The historical 109,814-posting result cannot be recreated from GitHub alone. The repository excludes approximately 52 GB of source files, the frozen corpus and extraction outputs, the generated v4 taxonomy snapshot, and private review artifacts. The manifest records checksums and the pinned source revision so an authorised collaborator can verify matching artifacts.
 
 **If the project team supplies the complete frozen corpus and the v4 taxonomy snapshot:**
 
@@ -125,6 +131,10 @@ The private Kenyan email ingestion, boundary review, skill annotation, and devel
 
 ## Experiments and comparison features
 
+- [Broad first-pass tech classifier](docs/broad-tech-classifier.md): mixed raw-source training
+  data, resumable Groq labels with inclusive tech scope, and a CPU TF-IDF/logistic model.
+- [Broad tech extraction plan](docs/tech-extraction-plan.md): inclusive JSON contract,
+  measured archive text volume, and offline batch API/GPU cost scenarios.
 - [Learned role-eligibility classifier](docs/eligibility-classifier.md): scored on human gold
   against the title rules; nothing changes the frozen corpus.
 - [Curriculum gap analysis](docs/curriculum-gap.md): compares course outlines with the skills named

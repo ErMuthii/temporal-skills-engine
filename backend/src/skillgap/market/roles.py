@@ -225,7 +225,9 @@ def assign_roles(
             pending[(title, family)] = normalised
     if encoder is None or not pending:
         return result
-    labels = [(role.role_id, role.family, text) for role in ROLES for text in role.prototypes]
+    labels: list[tuple[str | None, str | None, str]] = [
+        (role.role_id, role.family, text) for role in ROLES for text in role.prototypes
+    ]
     labels += [(None, None, text) for text in NON_SOFTWARE_PROTOTYPES]
     prototypes = [_unit(vector) for vector in encoder([text for _, _, text in labels])]
     keys = list(pending)

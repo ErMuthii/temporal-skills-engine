@@ -58,6 +58,7 @@ import {
   formatShortMonth,
 } from "./careerFormat";
 import { latestCompletePeriod, pooledSkills } from "./careerPooled";
+import { readTrendReport } from "./trendReport";
 import CvImport from "./CvImport";
 import { ExcerptText, safeExternalUrl, type Evidence } from "./ExcerptText";
 import SkillUsage from "./SkillUsage";
@@ -1103,7 +1104,7 @@ function MarketExplorer({
     const query = new URLSearchParams();
     if (activeRole) query.set("role", activeRole);
     if (country) query.set("country", country);
-    void readApi<TrendReport>(
+    void readTrendReport<TrendReport>(
       apiFetch,
       `${apiBaseUrl}/market/batches/${batch.batch_id}/trends?${query}`,
     )
@@ -1139,7 +1140,7 @@ function MarketExplorer({
       return;
     }
     let active = true;
-    void readApi<TrendReport>(
+    void readTrendReport<TrendReport>(
       apiFetch,
       `${apiBaseUrl}/market/batches/${batch.batch_id}/trends?`,
     )

@@ -154,6 +154,7 @@ def predict(model: dict[str, Any], known_ids: list[str],
 async def build_pathway_model(session: AsyncSession, batch_id: str, *,
                               rebuild: bool = False) -> dict[str, Any]:
     """Train once per batch from the stored skill sets; rows and metrics in one transaction."""
+    from skillgap.market.explanations import ROLE_LABELS
     from skillgap.market.skill_sets import ensure_skill_sets
 
     existing = await session.get(MarketPathwayModel, (batch_id, MODEL_VERSION))
@@ -164,7 +165,8 @@ async def build_pathway_model(session: AsyncSession, batch_id: str, *,
     rows = (await session.execute(
         select(MarketPostingSkillSet.posting_key, MarketPostingSkillSet.role_family,
                MarketPostingSkillSet.skill_ids)
-        .where(MarketPostingSkillSet.batch_id == batch_id)
+        .where(MarketPostingSkillSet.batch_id == batch_id,
+               MarketPostingSkillSet.role_family.in_(tuple(ROLE_LABELS)))
     )).all()
     fitted = train([(key, family, list(skills)) for key, family, skills in rows])
     if existing is not None:

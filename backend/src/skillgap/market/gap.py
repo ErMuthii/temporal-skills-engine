@@ -6,6 +6,7 @@ role; the postings are dated and may be closed, so they are never presented as o
 """
 
 from datetime import UTC, datetime
+from math import ceil
 from typing import Any
 
 from sqlalchemy import String, case, cast, func, select
@@ -26,6 +27,7 @@ from skillgap.taxonomy.wikidata_store import broader_map
 GAP_VERSION = "skills-gap/v2"
 TOP_N = 30
 MIN_SKILL_POSTINGS = 30
+SMALL_COHORT_SKILL_SHARE = 0.15
 COVERAGE_THRESHOLDS = (50, 70, 90)
 EXAMPLE_POSTINGS = 3
 # An example that names one skill the student knows is "100% covered" but says little.
@@ -57,6 +59,13 @@ def assemble_gap(
     profile = pooled_profile(trend)
     known = set(known_ids)
     narrower_of = narrower_of or {}
+    # An absolute floor of 30 excludes every skill in a valid but narrow cohort
+    # (for example, 44 Kenya postings). Keep 30 for larger cohorts and require
+    # roughly 15% support when fewer than 200 postings are selected.
+    minimum_skill_postings = min(
+        MIN_SKILL_POSTINGS,
+        max(1, ceil(profile["total_postings"] * SMALL_COHORT_SKILL_SHARE)),
+    )
     changes = {skill["skill_id"]: latest_change(skill) for skill in trend["skills"]}
     names = {skill["skill_id"]: skill["name"] for skill in trend["skills"]}
     rows = [
@@ -71,7 +80,8 @@ def assemble_gap(
             ],
         }
         for item in profile["skills"]
-        if (kind == "all" or item["kind"] == kind) and item["postings"] >= MIN_SKILL_POSTINGS
+        if (kind == "all" or item["kind"] == kind)
+        and item["postings"] >= minimum_skill_postings
     ]
     measured = profile["state"] == "complete"
     top = rows[:top_n] if measured else []
@@ -92,6 +102,7 @@ def assemble_gap(
         "coverage": {
             "covered": len(covered),
             "top_n": len(top),
+            "minimum_skill_postings": minimum_skill_postings,
             "pct": round(100 * len(covered) / len(top), 2) if top else None,
             "share_weighted_pct": (
                 round(100 * sum(item["share_pct"] for item in covered) / top_share, 2)
@@ -276,7 +287,8 @@ async def build_gap(
         names = {skill["skill_id"]: skill["name"] for skill in trend["skills"]}
         match = await posting_match(
             session, batch_id, trend["corpus_id"], role, country, known_ids, names,
-            target_role=specific and specific.role_id, role_version=trend.get("role_version"))
+            target_role=specific.role_id if specific else None,
+            role_version=trend.get("role_version"))
         alongside = await related_skills(session, batch_id, role, known_ids)
     inputs = {"version": GAP_VERSION, "batch_id": batch_id, "role": role, "country": country,
               "target_role": target_role, "role_version": trend.get("role_version"),
@@ -304,6 +316,9 @@ async def build_gap(
             *CAVEATS,
             "Coverage compares your marked skills with the skills these postings name most "
             "often; it does not measure readiness or competence.",
+            *(["A skill enters this comparison when at least "
+               f"{body['coverage']['minimum_skill_postings']} postings in the selected view "
+               "name it."] if body["coverage"] is not None else []),
             *(["A gap marked as related is a broader skill that a skill you marked belongs to, "
                "according to Wikidata; it still counts as a gap in the main coverage figure."]
               if relations else []),

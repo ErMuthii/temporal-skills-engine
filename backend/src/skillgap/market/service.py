@@ -114,7 +114,7 @@ async def import_corpus(session: AsyncSession, path: Path) -> dict[str, Any]:
                     continue
                 pending.append(values)
             if pending:
-                await session.execute(MarketPosting.__table__.insert(), pending)
+                await session.execute(insert(MarketPosting), pending)
                 inserted += len(pending)
                 if inserted % 5000 == 0:
                     print(f"Imported {inserted} frozen postings (transaction pending)", flush=True)

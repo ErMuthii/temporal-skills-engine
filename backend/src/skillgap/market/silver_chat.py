@@ -184,15 +184,15 @@ def parse_result(item: dict[str, Any]) -> LabelOut:
         if not surface:
             continue
         category = _clean(mention.get("category", ""))
-        mentions.append(MentionOut(
-            surface=surface,
-            category=category if category in categories else "other_technical",
-        ))
-    return LabelOut(
-        role_category=_clean(item.get("role_category", "")),
-        role_reason=str(item.get("role_reason", "")).strip()[:300],
-        mentions=mentions[:200],
-    )
+        mentions.append(MentionOut.model_validate({
+            "surface": surface,
+            "category": category if category in categories else "other_technical",
+        }))
+    return LabelOut.model_validate({
+        "role_category": _clean(item.get("role_category", "")),
+        "role_reason": str(item.get("role_reason", "")).strip()[:300],
+        "mentions": mentions[:200],
+    })
 
 
 def import_chat_responses(corpus: Path, run_dir: Path, *, model_name: str) -> dict[str, Any]:

@@ -144,7 +144,7 @@ class CoverageBar(Flowable):
 
 def _table(rows: list[list[Any]], widths: list[float], *, zebra: bool = True) -> Table:
     table = Table(rows, colWidths=widths, repeatRows=1)
-    style = [
+    style = TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LINEBELOW", (0, 0), (-1, 0), 0.8, SECONDARY),
         ("LINEBELOW", (0, 1), (-1, -1), 0.4, RULE),
@@ -152,10 +152,11 @@ def _table(rows: list[list[Any]], widths: list[float], *, zebra: bool = True) ->
         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ("LEFTPADDING", (0, 0), (-1, -1), 4),
         ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-    ]
+    ])
     if zebra:
-        style += [("BACKGROUND", (0, row), (-1, row), SURFACE) for row in range(2, len(rows), 2)]
-    table.setStyle(TableStyle(style))
+        for row in range(2, len(rows), 2):
+            style.add("BACKGROUND", (0, row), (-1, row), SURFACE)
+    table.setStyle(style)
     return table
 
 
@@ -182,7 +183,8 @@ class NumberedCanvas(Canvas):
 
     def showPage(self) -> None:  # noqa: N802 (ReportLab's name)
         self._pages.append(dict(self.__dict__))
-        self._startPage()
+        # ReportLab omits this private pagination hook from its public type stubs.
+        self._startPage()  # type: ignore[attr-defined]
 
     def save(self) -> None:
         total = len(self._pages)
@@ -196,7 +198,7 @@ class NumberedCanvas(Canvas):
             self.setFillColor(MUTED)
             self.drawString(MARGIN, A4[1] - 10 * mm, self._header)
             self.drawString(MARGIN, 8 * mm, self._footer)
-            self.drawRightString(A4[0] - MARGIN, 8 * mm, f"Page {self._pageNumber} of {total}")
+            self.drawRightString(A4[0] - MARGIN, 8 * mm, f"Page {self.getPageNumber()} of {total}")
             super().showPage()
         super().save()
 

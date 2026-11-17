@@ -178,14 +178,14 @@ def build_name_only_bulk_plan(
         decision_kind = ("merge_alias" if proposal["decision"] == "approve_new" and alias_target
                          else proposal["decision"])
         try:
-            payload = DecisionInput(
-                candidate_sha256=candidate_hash(candidate), decision=decision_kind,
-                target_skill_id=alias_target if decision_kind == "merge_alias" else None,
-                approved_name=(
+            payload = DecisionInput.model_validate({
+                "candidate_sha256": candidate_hash(candidate), "decision": decision_kind,
+                "target_skill_id": alias_target if decision_kind == "merge_alias" else None,
+                "approved_name": (
                     candidate["example"] if decision_kind == "approve_new" else None
                 ),
-                note=note,
-            )
+                "note": note,
+            })
             validate_decision(candidate, payload)
         except ValueError:
             continue

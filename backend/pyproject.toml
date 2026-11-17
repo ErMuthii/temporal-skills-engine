@@ -25,6 +25,7 @@ skillgap-ingest = "skillgap.ingestion.cli:main"
 skillgap-annotate = "skillgap.annotation.cli:main"
 
 [project.optional-dependencies]
+extraction-gpu = ["jsonschema==4.23.0"]
 global-data = ["pyarrow==26.0.0"]
 suggestions = [
     "gliner==0.2.24",
@@ -44,11 +45,14 @@ curriculum = [
 
 [dependency-groups]
 dev = [
+    "jsonschema==4.23.0",
     "mypy>=1.17,<2",
     "pytest>=8.4,<9",
     "pytest-asyncio>=1.1,<2",
     "ruff>=0.12,<1",
     "scikit-learn>=1.5,<2",
+    "types-jsonschema>=4.26.0.20261006",
+    "types-reportlab>=5.1.0.20261104",
 ]
 
 [build-system]

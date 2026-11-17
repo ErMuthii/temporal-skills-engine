@@ -353,7 +353,7 @@ def freeze_corpus(
 
 
 def verified_corpus_manifest(path: Path) -> dict[str, Any]:
-    manifest = json.loads((path / "manifest.json").read_text())
+    manifest: dict[str, Any] = json.loads((path / "manifest.json").read_text())
     if sha256_file(path / "postings.jsonl") != manifest["postings_sha256"]:
         raise ValueError("Frozen corpus checksum mismatch")
     identity = {key: manifest[key] for key in ("postings_sha256", "parameters", "archive_sha256")}

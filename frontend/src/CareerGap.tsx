@@ -64,6 +64,7 @@ export type SkillsGap = {
   coverage: {
     covered: number;
     top_n: number;
+    minimum_skill_postings?: number;
     pct: number | null;
     share_weighted_pct: number | null;
     via_related?: number;
@@ -654,6 +655,39 @@ export default function CareerGap() {
             .
           </AlertDescription>
         </Alert>
+      ) : gap.coverage.top_n === 0 ? (
+        <Alert>
+          <AlertTitle>No comparable skills in this view</AlertTitle>
+          <AlertDescription>
+            You have {known} marked {known === 1 ? "skill" : "skills"}, but no
+            {" "}{kindNote} meet the support threshold among these{" "}
+            {gap.profile.total_postings.toLocaleString()} postings.
+            {gap.filters.country && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="career-link-button"
+                  onClick={() => setCountry("")}
+                >
+                  Use all locations
+                </button>
+              </>
+            )}
+            {kind !== "all" && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="career-link-button"
+                  onClick={() => setKind("all")}
+                >
+                  Show all skill types
+                </button>
+              </>
+            )}
+          </AlertDescription>
+        </Alert>
       ) : (
         <section
           className="career-mygap-preview"
@@ -662,6 +696,11 @@ export default function CareerGap() {
           <div className="career-mygap-preview-main">
             <span className="career-eyebrow">Report preview</span>
             <h2 id="career-mygap-preview-title">{name}</h2>
+            <p className="career-mygap-note">
+              Your profile has {known} marked {known === 1 ? "skill" : "skills"}.
+              {gap.coverage.minimum_skill_postings &&
+                ` Compared skills appear in at least ${gap.coverage.minimum_skill_postings} postings in this view.`}
+            </p>
             <p className="career-mygap-metric">
               <strong>
                 {gap.coverage.covered} of {gap.coverage.top_n}

@@ -72,11 +72,12 @@ async def store_roles(
 
 
 async def active_role_version(session: AsyncSession, corpus_id: str) -> str | None:
-    return await session.scalar(
+    version: str | None = await session.scalar(
         select(MarketRoleVersion.role_version)
         .where(MarketRoleVersion.corpus_id == corpus_id)
         .order_by(MarketRoleVersion.created_at.desc()).limit(1)
     )
+    return version
 
 
 async def ensure_role_profiles(session: AsyncSession, batch_id: str) -> str | None:
