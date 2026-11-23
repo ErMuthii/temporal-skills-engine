@@ -22,6 +22,7 @@ from skillgap.database.models import (
     MarketExtraction,
     MarketPathwayModel,
     MarketPosting,
+    MarketPostingSkillSet,
     MarketSkillEvidence,
 )
 from skillgap.database.session import get_session
@@ -566,18 +567,26 @@ async def test_learning_tasks_use_every_matching_posting(market_factory, tmp_pat
 async def test_cybersecurity_retirement_publishes_a_new_version(
     market_factory, tmp_path, monkeypatch,
 ):
-    from skillgap.market import llm_merge
+    from skillgap.market import learning_task_store, llm_merge
+    from skillgap.market.learning_task_bundle import project_learning_tasks
+    from skillgap.market.learning_task_store import (
+        build_learning_task_snapshot,
+        learning_task_report,
+    )
 
+    monkeypatch.setattr(learning_task_store, "MIN_MATCHING_POSTINGS", 1)
+    monkeypatch.setattr(learning_task_store, "MIN_SUPPORT", 1)
     source, corpus_id = synthetic_corpus(tmp_path, descriptions=(
         "Work in Cybersecurity and triage alerts in SIEM.",
         "Cybersecurity experience requested.",
-        "Maintain detection rules in SIEM.",
-        "Use Python for data analysis.",
+        "Maintain detection rules in SIEM. Build REST APIs using Python.",
+        "Build REST APIs using Python.",
     ))
     async with market_factory() as session:
         await import_corpus(session, source)
         parent = await batch_extract(session, corpus_id, "dictionary")
-        await session.commit()
+        assert await ensure_skill_sets(session, parent["batch_id"]) == 4
+        await build_learning_task_snapshot(session, parent["batch_id"])
         schema = session.bind.get_execution_options()["schema_translate_map"][None]
 
     # The publication CLI uses psycopg directly. Point it at the same disposable schema.
@@ -591,11 +600,22 @@ async def test_cybersecurity_retirement_publishes_a_new_version(
     )
     manifest = tmp_path / "published.json"
     manifest.write_text(json.dumps({"batch_id": parent["batch_id"]}))
-    llm_merge.curate_reports(tmp_path, parent["batch_id"], retire_cybersecurity=True, publish=False)
+    candidate = llm_merge.curate_reports(
+        tmp_path, parent["batch_id"], retire_cybersecurity=True, publish=False,
+    )
     assert json.loads(manifest.read_text())["batch_id"] == parent["batch_id"]
-    llm_merge.curate_reports(tmp_path, parent["batch_id"], retire_cybersecurity=True, publish=True)
+    with pytest.raises(ValueError, match="does not match the release pin"):
+        llm_merge.curate_reports(
+            tmp_path, parent["batch_id"], retire_cybersecurity=True, expected_batch_id="0" * 64,
+        )
+    llm_merge.curate_reports(
+        tmp_path, parent["batch_id"], retire_cybersecurity=True, expected_batch_id=candidate,
+    )
     child = json.loads(manifest.read_text())["batch_id"]
     assert child != parent["batch_id"]
+    assert child == llm_merge.curate_reports(
+        tmp_path, parent["batch_id"], retire_cybersecurity=True, expected_batch_id=candidate,
+    )
     async with market_factory() as session:
         old = await trend_report(session, parent["batch_id"])
         new = await trend_report(session, child)
@@ -606,3 +626,26 @@ async def test_cybersecurity_retirement_publishes_a_new_version(
         new_names = {row["name"] for row in new["skills"]}
         assert old_names - new_names == {"Cybersecurity"}
         assert "SIEM" in new_names
+        await session.commit()
+        assert await ensure_skill_sets(session, child) == 4
+        sets = MarketPostingSkillSet
+        before = dict((await session.execute(select(sets.posting_key, sets.skill_ids)
+                     .where(sets.batch_id == parent["batch_id"]))).tuples().all())
+        after = dict((await session.execute(select(sets.posting_key, sets.skill_ids)
+                    .where(sets.batch_id == child))).tuples().all())
+        assert after == {
+            key: [skill for skill in skills if skill != "skill:cybersecurity"]
+            for key, skills in before.items()
+        }
+        prepared = await project_learning_tasks(session, parent["batch_id"], child)
+        assert prepared["state"] == "ready"
+        assert prepared["postings_with_mentions"] == 3
+        old_tasks = await learning_task_report(
+            session, parent["batch_id"], "skill:python", role="software_engineering",
+        )
+        new_tasks = await learning_task_report(
+            session, child, "skill:python", role="software_engineering",
+        )
+        assert old_tasks["items"] and new_tasks["items"] == old_tasks["items"]
+        rerun = await project_learning_tasks(session, parent["batch_id"], child)
+        assert rerun["state"] == "ready"

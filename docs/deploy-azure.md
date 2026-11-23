@@ -540,3 +540,9 @@ to the verified batch ID and recreate the backend through the production release
 Open the app in a fresh signed-in session and check a learning task, change its filters, and
 download a gap PDF. The next monthly update can be built and checked independently before
 changing the pin.
+
+For the Cybersecurity taxonomy revision, the release manifest records the parent batch in
+`retire_cybersecurity_from`. Azure creates the revised batch, reuses verified learning-task
+evidence for the retained skills, and trains the pathway classifier on the VM. The deployment
+checks that the posting totals and counts for retained skills match before restarting the app.
+The parent remains available for rollback.

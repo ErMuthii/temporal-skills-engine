@@ -608,8 +608,9 @@ def cybersecurity_domain_term(term: dict[str, Any]) -> bool:
 
 
 def curate_reports(
-    root: Path, parent_id: str, *, retire_cybersecurity: bool = False, publish: bool = True
-) -> None:
+    root: Path, parent_id: str, *, retire_cybersecurity: bool = False, publish: bool = True,
+    expected_batch_id: str | None = None,
+) -> str:
     url = settings.database_url.replace("postgresql+psycopg://", "postgresql://")
     with psycopg.connect(url, row_factory=dict_row) as conn:
         cur = conn.cursor()
@@ -662,9 +663,22 @@ def curate_reports(
         if retire_cybersecurity:
             config["reporting_retired_domain_ids"] = retired
         bid = digest_json({"corpus_id": parent["corpus_id"], "config": config})
+        if expected_batch_id is not None and bid != expected_batch_id:
+            raise ValueError("The curated reporting batch does not match the release pin")
         if not publish:
             print("Preview only. Candidate batch:", bid, "vocabulary:", version, flush=True)
-            return
+            return bid
+        if expected_batch_id is not None:
+            existing = cur.execute(
+                "SELECT status,corpus_id,config FROM market_extraction_batches WHERE batch_id=%s",
+                (bid,),
+            ).fetchone()
+            if existing is not None:
+                if (existing["status"], existing["corpus_id"], existing["config"]) != (
+                    "completed", parent["corpus_id"], config,
+                ):
+                    raise ValueError("The existing reporting batch does not match the release")
+                return bid
         now = datetime.now(UTC)
         manifest_path = root / "published.json"
         manifest = json.loads(manifest_path.read_text())
@@ -731,6 +745,7 @@ def curate_reports(
         )
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
         print("REPORTING BATCH", bid, flush=True)
+        return bid
 
 
 def main() -> None:

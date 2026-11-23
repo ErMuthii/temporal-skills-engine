@@ -3,22 +3,76 @@
 import gzip
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from sqlalchemy import Integer, String, and_, any_, bindparam, column, func, select
 from sqlalchemy.dialects.postgresql import ARRAY, JSON, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from skillgap.database.models import MarketBatch, MarketSkillEvidence, MarketTrendCache, Skill
+from skillgap.database.models import (
+    MarketBatch,
+    MarketPostingSkillSet,
+    MarketSkillEvidence,
+    MarketTrendCache,
+    Skill,
+)
 from skillgap.market.learning_task_store import (
     INDEX_FORMAT,
     _index_key,
     _pathway_counts_key,
     _publish_index_key,
+    learning_snapshot_ready,
+    prepare_learning_task_pathways,
 )
 from skillgap.market.learning_tasks import VERSION
+from skillgap.market.skill_sets import ensure_skill_sets
 
 BUNDLE_FORMAT = "learning-task-bundle/v1"
+
+
+async def project_learning_tasks(
+    session: AsyncSession, parent_id: str, batch_id: str,
+) -> dict[str, Any]:
+    """Keep the parent's task evidence for a batch that only retires skill IDs."""
+    parent, parent_skills = await _catalogue(session, parent_id)
+    batch, skills = await _catalogue(session, batch_id)
+    retired = set(batch.config.get("reporting_retired_domain_ids", []))
+    if (batch.config.get("raw_parent_batch_id") != parent_id
+            or batch.corpus_id != parent.corpus_id or not retired
+            or skills != parent_skills - retired):
+        raise ValueError("The reporting batch is not a skill retirement of this parent")
+    if await learning_snapshot_ready(session, batch_id):
+        return await prepare_learning_task_pathways(session, batch_id)
+
+    await ensure_skill_sets(session, batch_id)
+    sets = MarketPostingSkillSet
+    postings_with_mentions = await session.scalar(select(func.count()).select_from(sets).where(
+        sets.batch_id == batch_id, func.cardinality(sets.skill_ids) > 0,
+    ))
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "learning-tasks.json.gz"
+        await export_learning_tasks(session, parent_id, path)
+        with gzip.open(path, "rt", encoding="utf-8") as stream:
+            bundle = json.load(stream)
+        bundle.update(batch_id=batch_id, taxonomy=batch.config["taxonomy_version"])
+        entries = {key: row for key, row in bundle["entries"].items() if key in skills}
+        bundle["entries"] = entries
+        bundle["references"] = [row for row in bundle["references"] if row["skill_id"] in skills]
+        if bundle["pathways"] is not None:
+            counts = bundle["pathways"]["counts"]
+            bundle["pathways"]["counts"] = {
+                key: row for key, row in counts.items() if key in skills
+            }
+        bundle["summary"].update(
+            batch_id=batch_id, indexed_skills=len(entries),
+            postings_with_mentions=postings_with_mentions,
+            skills_with_task_matches=sum(bool(row["matches"]) for row in entries.values()),
+        )
+        with gzip.open(path, "wt", encoding="utf-8") as stream:
+            json.dump(bundle, stream, separators=(",", ":"), ensure_ascii=False)
+        ready = await import_learning_tasks(session, batch_id, path)
+    return {**ready, **await prepare_learning_task_pathways(session, batch_id)}
 
 
 async def _catalogue(session: AsyncSession, batch_id: str) -> tuple[MarketBatch, set[str]]:

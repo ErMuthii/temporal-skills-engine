@@ -30,20 +30,27 @@ if [[ ! -d "$release" ]]; then
 fi
 snapshot="$release/deploy/presentation-snapshot.json"
 bundle_file=""
+retirement_parent="-"
 if [[ -f "$snapshot" ]]; then
-  read -r MARKET_PRESENTATION_BATCH_ID asset_id asset_sha < <(python3 - "$snapshot" <<'PYDATA'
+  read -r MARKET_PRESENTATION_BATCH_ID asset_id asset_sha retirement_parent < <(python3 - "$snapshot" <<'PYDATA'
 import json
 import re
 import sys
 
 with open(sys.argv[1], encoding="utf-8") as stream:
     snapshot = json.load(stream)
-batch, asset, sha = snapshot["batch_id"], snapshot["asset_id"], snapshot["sha256"]
-if not re.fullmatch("[a-f0-9]{64}", batch) or not re.fullmatch("[a-f0-9]{64}", sha):
-    raise SystemExit("Invalid presentation batch or checksum")
-if not isinstance(asset, int) or asset < 1:
-    raise SystemExit("Invalid presentation asset ID")
-print(batch, asset, sha)
+batch = snapshot["batch_id"]
+parent = snapshot.get("retire_cybersecurity_from")
+if not re.fullmatch("[a-f0-9]{64}", batch):
+    raise SystemExit("Invalid presentation batch")
+if parent is not None and (parent == batch or not re.fullmatch("[a-f0-9]{64}", parent)):
+    raise SystemExit("Invalid Cybersecurity retirement parent batch")
+asset, sha = "-", "-"
+if parent is None:
+    asset, sha = snapshot["asset_id"], snapshot["sha256"]
+    if not isinstance(asset, int) or asset < 1 or not re.fullmatch("[a-f0-9]{64}", sha):
+        raise SystemExit("Invalid presentation asset ID or checksum")
+print(batch, asset, sha, parent or "-")
 PYDATA
   )
   export MARKET_PRESENTATION_BATCH_ID
@@ -67,6 +74,11 @@ backend_image=temporal-skills-engine-production-backend:latest
 frontend_image=temporal-skills-engine-production-frontend:latest
 old_backend="$(docker inspect --format '{{.Image}}' temporal-skills-engine-production-backend-1)"
 old_frontend="$(docker inspect --format '{{.Image}}' temporal-skills-engine-production-frontend-1)"
+old_batch_pin="$(docker inspect --format '{{json .Config.Env}}' temporal-skills-engine-production-backend-1 | python3 -c '
+import json, sys
+print(next((value.split("=", 1)[1] for value in json.load(sys.stdin)
+            if value.startswith("MARKET_PRESENTATION_BATCH_ID=")), ""))
+')"
 # Keep image references alive while building their replacements.
 docker image tag "$old_backend" "temporal-skills-rollback-backend:$revision"
 docker image tag "$old_frontend" "temporal-skills-rollback-frontend:$revision"
@@ -80,10 +92,11 @@ rollback() {
     docker image tag "$old_backend" "$backend_image"
     docker image tag "$old_frontend" "$frontend_image"
     if [[ "$restarting" == true ]]; then
-      docker compose --project-name temporal-skills-engine-production \
-        --project-directory "$previous" --env-file "$shared/.env.production" \
-        -f "$previous/compose.production.yaml" -f "$previous/deploy/compose.https.yaml" \
-        up -d --no-build --force-recreate --wait --wait-timeout 180 backend frontend edge || true
+      MARKET_PRESENTATION_BATCH_ID="$old_batch_pin" \
+        docker compose --project-name temporal-skills-engine-production \
+          --project-directory "$previous" --env-file "$shared/.env.production" \
+          -f "$previous/compose.production.yaml" -f "$previous/deploy/compose.https.yaml" \
+          up -d --no-build --force-recreate --wait --wait-timeout 180 backend frontend edge || true
     fi
     echo 'Database migrations are not automatically reversed. The pre-deploy backup is retained.' >&2
   fi
@@ -95,7 +108,30 @@ dc build backend
 dc build frontend
 "$state/backup-production.sh"
 dc run --rm --no-deps backend uv run --no-sync alembic upgrade head
-if [[ -f "$snapshot" ]]; then
+if [[ "$retirement_parent" != "-" ]]; then
+  dc run --rm --no-deps -T backend uv run --no-sync python - \
+    "$retirement_parent" "$MARKET_PRESENTATION_BATCH_ID" <<'PYDATA'
+import json
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from skillgap.market.llm_merge import curate_reports
+
+parent, candidate = sys.argv[1:]
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    (root / "published.json").write_text(json.dumps({"batch_id": parent}), encoding="utf-8")
+    batch = curate_reports(root, parent, retire_cybersecurity=True, expected_batch_id=candidate)
+    print(f"Verified curated batch {batch}")
+PYDATA
+  dc run --rm --no-deps -T backend uv run --no-sync python -m skillgap.market.cli \
+    warm-reports --batch-id "$MARKET_PRESENTATION_BATCH_ID"
+  # Train with the version in backend/uv.lock in a temporary uv environment.
+  dc run --rm --no-deps -T -e OPENBLAS_NUM_THREADS=1 backend \
+    uv run --no-sync --with 'scikit-learn==1.9.1' python -m skillgap.market.cli \
+    pathway-model --batch-id "$MARKET_PRESENTATION_BATCH_ID"
+elif [[ -f "$snapshot" ]]; then
   : "${PRESENTATION_ASSET_TOKEN:?The GitHub runner token is needed to fetch the snapshot}"
   bundle_file="$(mktemp "$state/.learning-tasks.XXXXXX")"
   curl --fail --silent --show-error --location --retry 3 \
@@ -109,6 +145,41 @@ if [[ -f "$snapshot" ]]; then
     --import-snapshot /dev/stdin < "$bundle_file"
   rm -f -- "$bundle_file"
   bundle_file=""
+fi
+if [[ "$retirement_parent" != "-" ]]; then
+  dc run --rm --no-deps -T backend uv run --no-sync python - \
+    "$retirement_parent" "$MARKET_PRESENTATION_BATCH_ID" <<'PYDATA'
+import asyncio
+import sys
+
+from skillgap.database.session import SessionFactory
+from skillgap.market.learning_task_bundle import project_learning_tasks
+from skillgap.market.learning_task_store import learning_snapshot_ready
+from skillgap.market.pathway_model import load_pathway_model
+from skillgap.market.statistics import trend_report
+
+async def verify(parent, candidate):
+    async with SessionFactory() as session:
+        prepared = await project_learning_tasks(session, parent, candidate)
+        print(f"Learning tasks prepared: {prepared['state']}")
+        assert await learning_snapshot_ready(session, candidate)
+        assert await load_pathway_model(session, candidate) is not None
+        for role in (None, "cybersecurity"):
+            old = await trend_report(session, parent, role=role)
+            new = await trend_report(session, candidate, role=role)
+            assert new["corpus_id"] == old["corpus_id"]
+            assert new["total_postings"] == old["total_postings"] > 0
+            old_counts = {item["skill_id"]: item["unique_postings"] for item in old["skills"]}
+            new_counts = {item["skill_id"]: item["unique_postings"] for item in new["skills"]}
+            retired = set(new["extraction_config"]["reporting_retired_domain_ids"])
+            assert "skill:cybersecurity" in retired
+            assert new_counts == {key: val for key, val in old_counts.items() if key not in retired}
+            assert new_counts["skill:siem"] and new_counts["skill:cissp"]
+            print(f"{role or 'All postings'}: {new['total_postings']:,} postings, "
+                  f"{len(retired)} umbrella skill IDs removed")
+
+asyncio.run(verify(*sys.argv[1:]))
+PYDATA
 fi
 restarting=true
 dc up -d --no-build --wait --wait-timeout 180 db backend frontend edge
