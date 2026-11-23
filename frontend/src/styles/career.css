@@ -119,42 +119,205 @@
   color: var(--primary-ink);
 }
 .career-auth-screen {
+  --auth-gutter: clamp(1.75rem, 4vw, 5rem);
+  --auth-panel-width: min(43rem, calc(100% - 2 * var(--auth-gutter)));
+  --auth-carbon: #20251d;
+  --auth-paper: #f4f6eb;
+  --auth-muted: #b9c3ac;
+  --auth-rule: #59634d;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(360px, 0.9fr);
+  grid-template-areas: ". widget" "intro widget" "preview widget" ". widget";
+  grid-template-columns: minmax(0, 1.3fr) minmax(360px, 1fr);
+  grid-template-rows: minmax(2rem, 1fr) auto auto minmax(2rem, 1fr);
+  isolation: isolate;
+}
+.career-auth-backdrop {
+  position: relative;
+  z-index: -1;
+  grid-area: 1 / 1 / -1 / 2;
+  min-inline-size: 0;
+  min-block-size: 0;
+  background: radial-gradient(ellipse at 82% 58%, #39432a, var(--auth-carbon) 73%);
+}
+.career-auth-backdrop canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  pointer-events: none;
+}
+.career-auth-intro,
+.career-auth-trend {
+  justify-self: center;
+  inline-size: var(--auth-panel-width);
 }
 .career-auth-intro {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  padding: clamp(2rem, 7vw, 7rem);
-  border-right: 1px solid var(--border);
-  background: var(--accent);
+  grid-area: intro;
+  color: var(--auth-paper);
+}
+.career-auth-intro .career-brand { color: inherit; }
+.career-auth-intro .career-brand-mark {
+  inline-size: 2rem;
+  block-size: 2rem;
 }
 .career-auth-intro h1 {
-  max-width: 14ch;
-  margin-top: 2rem;
+  max-inline-size: 19ch;
+  margin-block: 1.125rem 0.375rem;
   font-family: var(--font-display);
-  font-size: var(--type-display);
+  font-size: clamp(2.375rem, 3.6vw, 3.75rem);
   font-weight: 450;
   line-height: var(--leading-display);
   letter-spacing: var(--tracking-display);
+  text-wrap: balance;
 }
 .career-auth-intro > p {
-  max-width: 53ch;
-  color: var(--ink-secondary);
-  font-size: var(--type-subheading);
-}
-.career-auth-intro .career-auth-note {
-  margin-top: 2rem;
-  color: var(--foreground);
-  font-size: var(--type-body);
+  max-inline-size: 50ch;
+  color: var(--auth-muted);
+  font-size: var(--type-body-lg);
 }
 .career-auth-widget {
+  grid-area: widget;
   display: grid;
   place-items: center;
+  min-inline-size: 0;
   padding: 2rem 1rem;
+  background: var(--background);
 }
+.career-auth-trend {
+  --trend-columns: 3.4ch 10ch minmax(0, 1fr) 5ch 1ch;
+  --trend-gap: clamp(0.375rem, 1.05vw, 0.9375rem);
+  --trend-row-height: 1.625rem;
+  grid-area: preview;
+  margin-block-start: 1.5rem;
+  padding: 0.875rem clamp(0.875rem, 2vw, 1.5rem) 0;
+  border: 1px solid var(--auth-rule);
+  border-radius: var(--radius-panel);
+  background-color: color-mix(in srgb, var(--auth-carbon) 94%, transparent);
+  color: var(--auth-paper);
+  font: 400 var(--type-small) / 1.45 var(--font-data);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+}
+.career-auth-trend-header,
+.career-auth-trend-caption,
+.career-auth-trend-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.career-auth-trend-header,
+.career-auth-trend-footer { justify-content: space-between; }
+.career-auth-trend-caption > svg { flex: none; color: var(--primary); }
+.career-auth-trend-header h2 {
+  margin: 0;
+  font: 600 var(--type-subheading) / 1.35 var(--font-ui);
+}
+.career-auth-trend-header p {
+  margin-block-start: 0.125rem;
+  color: var(--auth-muted);
+  font-family: var(--font-ui);
+}
+.career-auth-trend-sample {
+  flex: none;
+  padding: 0.1875rem 0.5rem;
+  border: 1px solid var(--auth-rule);
+  border-radius: var(--radius-mark);
+  color: var(--primary);
+  font-size: var(--type-micro);
+}
+.career-auth-trend-axis,
+.career-auth-trend-rows > li {
+  display: grid;
+  grid-template-columns: var(--trend-columns);
+  column-gap: var(--trend-gap);
+  align-items: center;
+}
+.career-auth-trend-axis {
+  margin-block-start: 0.75rem;
+  padding-block: 0.3125rem;
+  border-block: 1px solid var(--auth-rule);
+  color: var(--auth-muted);
+  font-size: 0.875em;
+}
+.career-auth-trend-axis > span:last-child,
+.career-auth-trend-share { text-align: end; }
+.career-auth-trend-scale { display: flex; justify-content: space-between; }
+.career-auth-trend-rows {
+  display: grid;
+  grid-template-rows: var(--trend-row-height);
+  align-content: start;
+  block-size: calc(var(--trend-row-height) * var(--row-count));
+  margin: 0.3125rem 0;
+  padding: 0;
+  list-style: none;
+  isolation: isolate;
+}
+.career-auth-trend-rows > li {
+  --trend-tone: var(--primary);
+  grid-area: 1 / 1;
+  min-inline-size: 0;
+  translate: 0 calc(var(--rank) * var(--trend-row-height));
+}
+.career-auth-trend-rows > li[data-direction="up"] { z-index: 1; }
+.career-auth-trend-rows > li[data-crossing] { background: var(--auth-carbon); }
+.career-auth-trend-rows > li[data-tone="sky"] { --trend-tone: #9bd4f3; }
+.career-auth-trend-rows > li[data-tone="iris"] { --trend-tone: #d0c1f3; }
+.career-auth-trend-rows > li[data-tone="amber"] { --trend-tone: #f2cf96; }
+.career-auth-trend-rows > li[data-tone="mint"] { --trend-tone: #9fe1bf; }
+.career-auth-trend-rank { color: var(--trend-tone); }
+.career-auth-trend-skill { font-weight: 500; }
+.career-auth-trend-bar {
+  display: grid;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+.career-auth-trend-bar > span {
+  display: grid;
+  grid-template-columns: repeat(26, minmax(0, 1fr));
+  grid-area: 1 / 1;
+  font-size: clamp(0.625rem, 0.88vw, 0.8125rem);
+  line-height: 1.15;
+  color: #778369;
+}
+.career-auth-trend-bar > span:last-child {
+  color: var(--trend-tone);
+  background: var(--auth-carbon);
+  clip-path: inset(0 calc(100% - var(--bar-share)) 0 0);
+}
+.career-auth-trend-bar > span > span { text-align: center; }
+.career-auth-trend-direction { color: var(--auth-muted); text-align: center; }
+.career-auth-trend-rows > li[data-direction="up"] .career-auth-trend-direction { color: var(--primary); }
+.career-auth-trend-rows > li[data-direction="down"] .career-auth-trend-direction { color: #f1bcb2; }
+.career-auth-trend-footer {
+  min-block-size: 2.75rem;
+  border-block-start: 1px solid var(--auth-rule);
+}
+.career-auth-trend-months {
+  display: flex;
+  gap: clamp(0.4375rem, 1.3vw, 1.25rem);
+  padding: 0;
+  list-style: none;
+  color: var(--auth-muted);
+  font-size: var(--type-micro);
+}
+.career-auth-trend-months [aria-current] { color: var(--primary); }
+.career-auth-trend-months [aria-current] > span {
+  padding-block-end: 0.1875rem;
+  border-block-end: 1px solid currentColor;
+}
+.career-auth-trend-footer button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+  min-block-size: 2.75rem;
+  padding-inline: 0.25rem;
+  color: var(--auth-paper);
+  font-family: var(--font-ui);
+}
+.career-auth-trend-footer button:hover { color: var(--primary); }
+.career-auth-trend-footer button:focus-visible { outline-color: var(--primary); }
 
 /* ---- Top bar and navigation -------------------------------------------------------- */
 .career-topbar {
@@ -175,7 +338,7 @@
   align-items: center;
 }
 .career-brand { gap: 0.5rem; width: fit-content; color: var(--foreground); text-decoration: none; }
-.career-brand-mark { width: 36px; height: 36px; padding: 7px; border-radius: 10px; background: var(--foreground); color: var(--primary); }
+.career-brand-mark { flex: none; }
 .career-wordmark { font: 500 var(--type-heading) / 1.2 var(--font-display); letter-spacing: -0.025em; white-space: nowrap; }
 .career-nav { display: grid; grid-template-columns: subgrid; grid-column: 2 / 4; align-items: center; }
 .career-destinations, .career-utilities { gap: 0.25rem; }
@@ -1838,17 +2001,44 @@
 }
 @media (max-width: 900px) {
   .career-auth-screen {
-    grid-template-columns: 1fr;
+    --auth-gutter: clamp(0.75rem, 3vw, 1.5rem);
+    grid-template-areas: "intro" "widget" "preview";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    align-content: center;
   }
+  .career-auth-backdrop { grid-area: preview; }
   .career-auth-intro {
-    padding: 2.5rem 1.5rem;
+    padding-block-start: 1.75rem;
+    color: var(--foreground);
+    text-align: center;
   }
+  .career-auth-intro .career-brand { margin-inline: auto; }
   .career-auth-intro h1 {
-    margin-top: 1.5rem;
+    max-inline-size: none;
+    margin-block: 0.75rem 0.375rem;
+    font-size: clamp(1.875rem, 5vw, 2.875rem);
   }
-  .career-auth-widget {
-    padding: 2rem 1rem 3rem;
+  .career-auth-intro > p {
+    margin-inline: auto;
+    color: var(--ink-secondary);
+    font-size: var(--type-body);
   }
+  .career-auth-widget { padding-block: 1.5rem 1.75rem; }
+  .career-auth-trend {
+    --trend-columns: 2.3ch 10ch minmax(0, 1fr) 5ch 1ch;
+    --trend-gap: clamp(0.25rem, 1.4vw, 0.75rem);
+    --trend-row-height: 1.875rem;
+    margin-block: 1.5rem;
+    font-size: 0.75rem;
+  }
+  .career-auth-trend-caption { gap: 0.5rem; }
+  .career-auth-trend-header h2 { font-size: var(--type-body); }
+  .career-auth-trend-header p { font-size: var(--type-micro); }
+  .career-auth-trend-axis > span:first-child { visibility: hidden; }
+  .career-auth-trend-bar > span { grid-template-columns: repeat(15, minmax(0, 1fr)); }
+  .career-auth-trend-bar > span > span:nth-child(n + 16) { display: none; }
+  .career-auth-trend-months { font-size: 0.6875rem; }
   .career-my-skills-layout,
   .career-mover-grid,
   .career-gap-columns,
