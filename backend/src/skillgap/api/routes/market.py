@@ -2,6 +2,7 @@
 
 import re
 from typing import Annotated, Any, Literal
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, select
@@ -314,6 +315,7 @@ async def gap(
 @router.get("/batches/{batch_id}/gap.pdf")
 async def gap_pdf(
     batch_id: str,
+    request: Request,
     session: DatabaseSession,
     user_id: UserId,
     background: BackgroundTasks,
@@ -331,7 +333,7 @@ async def gap_pdf(
         known = preference.known_skill_ids if preference else []
         report = await build_gap(
             session, batch_id, role=role, country=country, kind=kind, known_ids=known,
-            target_role=target_role,
+            target_role=target_role, include_skill_groups=True,
         )
         nearest_roles = await nearest_targets(session, batch_id, known)
         learning = []
@@ -350,11 +352,23 @@ async def gap_pdf(
                 learning.append({
                     **tasks["items"][0],
                     "skill_name": skill["name"],
+                    "skill_share_pct": skill["share_pct"],
                     "matching_postings": tasks["matching_postings"],
                 })
         report["learning_tasks"] = learning
         report["learning_tasks_preparing"] = learning_preparing
-        document = render_gap_pdf(report, nearest_roles)
+        comparison = urlencode({
+            "role": filters["role"], "kind": filters["kind"],
+            "country": filters["country"] or "", "target_role": filters["target_role"] or "",
+        })
+        # A downloadable link should only point to a frontend configured for this instance.
+        origins = [value.rstrip("/") for value in settings.clerk_authorized_parties
+                   if value.startswith(("http://", "https://"))]
+        source = request.headers.get("origin") or request.headers.get("referer", "")
+        origin = next((value for value in origins if source == value
+                       or source.startswith(f"{value}/")), origins[0] if origins else "")
+        document = render_gap_pdf(
+            report, nearest_roles, app_url=f"{origin}/gap?{comparison}" if origin else None)
     except SQLAlchemyError as error:
         raise database_error() from error
     except ValueError as error:

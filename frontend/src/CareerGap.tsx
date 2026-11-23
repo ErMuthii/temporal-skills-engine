@@ -1,6 +1,7 @@
 import { LearningTaskShortlist } from "./LearningTasks";
+import RoleSkillRadar, { type RoleSkillCoverage } from "./RoleSkillRadar";
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Download } from "lucide-react";
 import { apiBaseUrl } from "./apiBaseUrl";
 import { readApi, useApiFetch } from "./authApi";
@@ -138,6 +139,7 @@ type NearestTarget = {
   similarity: number;
   shared_skills: string[];
   shared_count: number;
+  skill_coverage?: RoleSkillCoverage[];
 };
 type ClassifierSkill = { skill_id: string; name: string; weight: number };
 type ClassifierPathway = {
@@ -180,7 +182,9 @@ function windowLabel(gap: SkillsGap): string {
  */
 export default function CareerGap() {
   const apiFetch = useApiFetch();
+  const navigate = useNavigate();
   const requested = new URLSearchParams(useLocation().search);
+  const linkedRole = requested.get("target_role");
   const [scope, setScope] = useSharedFilter(
     "scope",
     "all",
@@ -204,7 +208,7 @@ export default function CareerGap() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [catalogue, setCatalogue] = useState<RoleCatalogue | null>(null);
+  const [catalogue, setCatalogue] = useState<RoleCatalogue | null>();
   const [nearest, setNearest] = useState<Nearest | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -212,13 +216,14 @@ export default function CareerGap() {
     ? (scope as RoleFamily)
     : null;
   const target = focus ?? preferences?.role_family ?? null;
-  const savedRole = catalogue?.roles.find(
-    (item) => item.role_id === preferences?.target_role,
+  const selectedRole = catalogue?.roles.find(
+    (item) => item.role_id === (linkedRole ?? preferences?.target_role),
   );
-  // A saved role only applies inside its own pathway.
+  // Links can pick a specific role or explicitly open the whole pathway.
+  const waitingForLinkedRole = Boolean(linkedRole) && catalogue === undefined;
   const targetRole =
-    savedRole && savedRole.family === target && savedRole.has_profile
-      ? savedRole.role_id
+    selectedRole && selectedRole.family === target && selectedRole.has_profile
+      ? selectedRole.role_id
       : null;
 
   useEffect(() => {
@@ -271,7 +276,7 @@ export default function CareerGap() {
   }, [apiFetch, retry]);
 
   useEffect(() => {
-    if (!batch || !target) return;
+    if (!batch || !target || waitingForLinkedRole) return;
     let active = true;
     setGap(null);
     setError(null);
@@ -296,6 +301,7 @@ export default function CareerGap() {
     batch,
     target,
     targetRole,
+    waitingForLinkedRole,
     country,
     kind,
     retry,
@@ -321,6 +327,11 @@ export default function CareerGap() {
         },
       );
       setPreferences(saved);
+      if (linkedRole !== null) {
+        requested.delete("target_role");
+        requested.delete("role");
+        navigate({ search: requested.toString() }, { replace: true });
+      }
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "Could not save your focus.",
@@ -398,9 +409,25 @@ export default function CareerGap() {
 
   const classifier =
     nearest?.classifier?.state === "ready" ? nearest.classifier : null;
-  const similarTargets = (nearest?.targets ?? []).filter(
-    (item) => !classifier || item.kind === "role",
+  const ranked = nearest?.targets ?? [];
+  const [firstRadarRole, ...otherRadarRoles] = ranked.flatMap((item) =>
+    item.kind === "role" && item.target_role && item.skill_coverage
+      ? [{
+          id: item.target_role,
+          label: item.label,
+          family: item.family,
+          pathway: pathwayName(item.family),
+          postings: item.postings,
+          similarity: item.similarity,
+          sharedSkills: item.shared_skills,
+          sharedCount: item.shared_count,
+          coverage: item.skill_coverage,
+        }]
+      : [],
   );
+  const similarTargets = ranked.filter((item) =>
+    item.kind === "pathway" ? !classifier : !firstRadarRole || !item.skill_coverage,
+  ).slice(0, 3);
   const compareButton = (family: RoleFamily, role: string | null) =>
     family === target && role === targetRole ? (
       <span className="career-mygap-current">Comparing now</span>
@@ -414,7 +441,7 @@ export default function CareerGap() {
         Compare with this
       </button>
     );
-  const closest = nearest && (classifier || similarTargets.length > 0) && (
+  const closest = nearest && (firstRadarRole || classifier || similarTargets.length > 0) && (
     <section
       className="career-mygap-list-card"
       aria-labelledby="career-mygap-closest"
@@ -422,6 +449,17 @@ export default function CareerGap() {
       <h2 id="career-mygap-closest">
         {target ? "Closest to your skills" : "Not sure? Closest to your skills"}
       </h2>
+      {firstRadarRole && (
+        <>
+          <RoleSkillRadar
+            roles={[firstRadarRole, ...otherRadarRoles]}
+            currentRole={targetRole}
+            saving={saving}
+            onUseRole={(family, roleId) => void chooseTarget(family, roleId)}
+          />
+          <p className="career-mygap-note">{nearest.method}</p>
+        </>
+      )}
       {classifier && (
         <>
           <h3 className="career-mygap-subhead">Pathways, by a trained model</h3>
@@ -458,7 +496,9 @@ export default function CareerGap() {
       )}
       {similarTargets.length > 0 && (
         <>
-          {classifier ? (
+          {firstRadarRole && !classifier ? (
+            <h3 className="career-mygap-subhead">Other matches, by shared skills</h3>
+          ) : classifier ? (
             <h3 className="career-mygap-subhead">Roles, by shared skills</h3>
           ) : (
             <p>
@@ -467,7 +507,7 @@ export default function CareerGap() {
             </p>
           )}
           <ol className="career-mygap-closest">
-            {similarTargets.slice(0, 3).map((item) => (
+            {similarTargets.map((item) => (
               <li key={`${item.kind}:${item.target_role ?? item.family}`}>
                 <div>
                   <strong>
@@ -492,7 +532,7 @@ export default function CareerGap() {
               </li>
             ))}
           </ol>
-          <p className="career-mygap-note">{nearest.method}</p>
+          {!firstRadarRole && <p className="career-mygap-note">{nearest.method}</p>}
         </>
       )}
     </section>
@@ -549,6 +589,7 @@ export default function CareerGap() {
     (band) => band.at_least_pct === 50,
   );
   const includes = [
+    "Skill overlap radar and exact counts by group",
     `All ${gap.gaps.length} gaps, with each skill's latest monthly change`,
     gap.alongside?.items.length
       ? `${gap.alongside.items.length} ${gap.alongside.items.length === 1 ? "skill" : "skills"} often named alongside yours`

@@ -13,6 +13,7 @@ from skillgap.api.routes import market
 from skillgap.database.session import get_session
 from skillgap.market.gap import assemble_gap
 from skillgap.market.gap_pdf import clean, month_range, render_gap_pdf
+from skillgap.market.skill_coverage import group_skill_coverage
 
 
 def _report(**filters: Any) -> dict[str, Any]:
@@ -53,6 +54,11 @@ def _report(**filters: Any) -> dict[str, Any]:
 
 def _text(document: bytes) -> str:
     return " ".join(page.extract_text() for page in PdfReader(io.BytesIO(document)).pages)
+
+
+def _links(page: Any) -> set[str]:
+    return {annotation.get_object()["/A"]["/URI"] for annotation in page.get("/Annots", [])
+            if annotation.get_object().get("/A", {}).get("/URI")}
 
 
 def test_the_pdf_explains_the_pathway_classifier_and_lists_roles_apart():
@@ -127,17 +133,25 @@ def test_text_is_cleaned_for_the_standard_fonts():
 
 def test_the_download_is_a_private_attachment(client, monkeypatch):
     async def fake_build(_session: Any, _batch: str, **kwargs: Any) -> dict[str, Any]:
+        assert kwargs["include_skill_groups"]
         if kwargs["role"] == "cybersecurity":
             raise ValueError("Extraction batch not found")
-        return _report(target_role=kwargs["target_role"])
+        report = _report(target_role=kwargs["target_role"])
+        report["skill_coverage"] = group_skill_coverage(
+            ((item["skill_id"], item["known"]) for item in report["top_skills"]),
+            {"skill:python": "Languages", "skill:sql": "Databases",
+             "skill:docker": "Cloud and systems"},
+        )
+        return report
 
     async def fake_nearest(*_: Any) -> dict[str, Any]:
         return {"targets": []}
 
-    async def fake_learning(_session, _batch, _skill, **kwargs):
+    async def fake_learning(_session, _batch, skill, **kwargs):
         assert kwargs["role"] == "data_ai"
         return {"state": "available", "matching_postings": 120, "items": [{
-            "title": "Package containers with Docker",
+            "title": {"skill:sql": "Query data with SQL",
+                      "skill:docker": "Package containers with Docker"}[skill],
             "practice": "Package a sample service.",
             "postings": 7,
             "examples": [{
@@ -152,22 +166,42 @@ def test_the_download_is_a_private_attachment(client, monkeypatch):
     monkeypatch.setattr(market, "build_gap", fake_build)
     monkeypatch.setattr(market, "nearest_targets", fake_nearest)
     monkeypatch.setattr(market, "learning_task_report", fake_learning)
+    monkeypatch.setattr(market.settings, "clerk_authorized_parties",
+                        ["https://skills.example", "https://preview.example"])
     app.dependency_overrides[get_session] = fake_session
     try:
-        response = client.get("/api/v1/market/batches/b1/gap.pdf?role=data_ai")
+        response = client.get("/api/v1/market/batches/b1/gap.pdf?role=data_ai",
+                              headers={"Referer": "https://preview.example/gap"})
         assert response.status_code == 200
         assert response.headers["content-type"] == "application/pdf"
         assert response.headers["cache-control"] == "private, no-store"
         assert response.headers["content-disposition"] == (
             'attachment; filename="skills-gap-data-ai-abc123def4567890.pdf"')
         assert response.content.startswith(b"%PDF-")
-        pdf_text = " ".join(_text(response.content).split())
-        assert "What to learn next" in pdf_text
-        assert "7 of 120 postings" in pdf_text
-        assert "Build containers using Docker." in pdf_text
+        pages = PdfReader(io.BytesIO(response.content)).pages
+        summary = " ".join(pages[0].extract_text().split())
+        assert "Skill overlap by group" in summary
+        assert "Programming 1 of 1" in summary
+        assert "Data 0 of 1" in summary
+        assert "Networks & security No comparable skills" in summary
+        assert "Start here" in summary
+        assert "Query data with SQL" in summary
+        assert "7 of 120 postings" in summary
+        assert "Package containers with Docker" not in summary
+        assert {"https://example.org/job?a=1&b=2",
+                "https://preview.example/gap?role=data_ai&kind=all&country=&target_role="} <= (
+            _links(pages[0]))
+        details = " ".join(page.extract_text() for page in pages[1:])
+        assert "What to learn next" in details
+        assert "Package containers with Docker" in details
+        assert "Method and sources" in details
         role = client.get("/api/v1/market/batches/b1/gap.pdf?role=data_ai"
-                          "&target_role=data_engineer")
+                          "&target_role=data_engineer",
+                          headers={"Referer": "https://preview.example.attacker.example/gap"})
         assert "skills-gap-data-engineer-" in role.headers["content-disposition"]
+        summary_page = PdfReader(io.BytesIO(role.content)).pages[0]
+        assert ("https://skills.example/gap?role=data_ai&kind=all&country="
+                "&target_role=data_engineer") in _links(summary_page)
         assert client.get("/api/v1/market/batches/b1/gap.pdf").status_code == 422
         assert client.get(
             "/api/v1/market/batches/b1/gap.pdf?role=cybersecurity").status_code == 404

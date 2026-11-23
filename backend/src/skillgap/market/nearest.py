@@ -16,13 +16,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from skillgap.database.models import MarketRoleProfile
 from skillgap.market.cooccurrence import is_test_posting
 from skillgap.market.explanations import ROLE_LABELS
+from skillgap.market.gap import TOP_N, minimum_skill_support
 from skillgap.market.pathway_model import classify, load_pathway_model
 from skillgap.market.profiles import pooled_profile
 from skillgap.market.role_store import ensure_role_profiles
 from skillgap.market.roles import MIN_ROLE_POSTINGS, ROLE_BY_ID
+from skillgap.market.skill_coverage import (
+    SkillGroupCoverage,
+    group_skill_coverage,
+    skill_categories,
+)
 from skillgap.market.statistics import trend_report
 
 SHARED_SHOWN = 5
+
+
+def role_skill_coverage(
+    known: set[str], counts: Counter[str], total: int, categories: dict[str, str]
+) -> list[SkillGroupCoverage]:
+    """Group the same all-types, top-N role skills used in the gap report."""
+    minimum = minimum_skill_support(total)
+    top = sorted((skill for skill in counts if counts[skill] >= minimum),
+                 key=lambda skill: (-counts[skill], skill))[:TOP_N]
+    return group_skill_coverage(((skill, skill in known) for skill in top), categories)
 
 
 def similarity(known: set[str], shares: dict[str, float]) -> float:
@@ -57,8 +73,11 @@ async def nearest_targets(
 ) -> dict[str, Any]:
     profiles: list[dict[str, Any]] = []
     names: dict[str, str] = {}
+    taxonomy_version = None
     for family in ROLE_LABELS:
-        profile = pooled_profile(await trend_report(session, batch_id, role=family))
+        trend = await trend_report(session, batch_id, role=family)
+        taxonomy_version = trend["extraction_config"].get("taxonomy_version")
+        profile = pooled_profile(trend)
         if profile["state"] != "complete":
             continue
         names.update({item["skill_id"]: item["name"] for item in profile["skills"]})
@@ -71,6 +90,8 @@ async def nearest_targets(
     await session.commit()
     version = await ensure_role_profiles(session, batch_id)
     if version:
+        known = set(known_ids)
+        categories = await skill_categories(session, taxonomy_version) if known else {}
         totals: Counter[str] = Counter()
         counts: dict[str, Counter[str]] = defaultdict(Counter)
         for row in await session.scalars(
@@ -87,6 +108,7 @@ async def nearest_targets(
                 "kind": "role", "family": role.family, "target_role": role_id,
                 "label": role.name, "postings": total,
                 "shares": {skill: count / total for skill, count in counts[role_id].items()},
+                "skill_coverage": role_skill_coverage(known, counts[role_id], total, categories),
             })
     classifier = classify(await load_pathway_model(session, batch_id), known_ids, names,
                           dict(ROLE_LABELS))

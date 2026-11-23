@@ -1,11 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
-import { AdminGate, SignedInGate } from "../CareerApp";
+import { AdminGate, SignedInGate, SignInScreen } from "../CareerApp";
 import { AuthenticatedApiProvider, useApiFetch } from "../authApi";
 
+let isSignedIn = false;
+
 vi.mock("@clerk/react", () => ({
-  useAuth: () => ({ isLoaded: true, isSignedIn: false, getToken: async () => "synthetic-token" }),
+  useAuth: () => ({ isLoaded: true, isSignedIn, getToken: async () => "synthetic-token" }),
   SignIn: () => null,
   SignUp: () => null,
   UserButton: () => null,
@@ -14,6 +16,7 @@ vi.mock("@clerk/react", () => ({
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  isSignedIn = false;
 });
 
 test("a guest is redirected to sign-in before the student dashboard renders", async () => {
@@ -29,6 +32,29 @@ test("a guest is redirected to sign-in before the student dashboard renders", as
   );
   expect(await screen.findByText("Sign-in page")).toBeInTheDocument();
   expect(screen.queryByText("Private skill trends")).not.toBeInTheDocument();
+});
+
+test("a PDF link restores its report filters after sign-in", async () => {
+  const report = "/gap?role=data_ai&kind=tool&country=&target_role=data_engineer";
+  function LocationDetails() {
+    const { pathname, search } = useLocation();
+    return <p>{pathname + search}</p>;
+  }
+  const view = () => (
+    <MemoryRouter initialEntries={[report]}>
+      <Routes>
+        <Route element={<SignedInGate />}>
+          <Route path="/gap" element={<LocationDetails />} />
+        </Route>
+        <Route path="/sign-in" element={<SignInScreen mode="sign-in" />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  const { rerender } = render(view());
+  await screen.findByRole("heading", { name: "See where your skills fit." });
+  isSignedIn = true;
+  rerender(view());
+  expect(await screen.findByText(report)).toBeInTheDocument();
 });
 
 test("a signed-in non-admin cannot render the private workbench", async () => {

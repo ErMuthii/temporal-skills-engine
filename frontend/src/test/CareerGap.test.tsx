@@ -173,11 +173,11 @@ const nearest = {
 function mockApi(
   roleFamily: string | null,
   body: SkillsGap = gap,
-  options: { pdfStatus?: number; nearestBody?: unknown } = {},
+  options: { pdfStatus?: number; nearestBody?: unknown; savedRole?: string } = {},
 ) {
   let preferences = {
     role_family: roleFamily,
-    target_role: null as string | null,
+    target_role: options.savedRole ?? null,
     known_skill_ids: ["python", "rust"],
   };
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
@@ -254,6 +254,26 @@ test("without a focus the student picks a target, which is saved and compared", 
   );
   expect(gapUrl).toContain("role=data_ai");
   expect(gapUrl).toContain("kind=all");
+});
+
+test("a report link opens the specific role without saving it as the user's target", async () => {
+  const fetcher = mockApi("mobile_development");
+  renderGap("/gap?role=data_ai&kind=tool&country=&target_role=data_engineer");
+  await screen.findByRole("region", { name: "Data & AI" });
+  const requests = fetcher.mock.calls.filter(([url]) => url.includes("/gap?"));
+  expect(requests).toHaveLength(1);
+  expect(requests[0][0]).toContain("role=data_ai&kind=tool&target_role=data_engineer");
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+});
+
+test("a whole-pathway report link clears the role and restores its country", async () => {
+  const fetcher = mockApi("data_ai", gap, { savedRole: "data_engineer" });
+  renderGap("/gap?role=data_ai&kind=tool&country=United+Kingdom&target_role=");
+  await screen.findByRole("region", { name: "Data & AI" });
+  const requests = fetcher.mock.calls.filter(([url]) => url.includes("/gap?"));
+  expect(requests).toHaveLength(1);
+  expect(requests[0][0]).toContain("role=data_ai&kind=tool&country=United+Kingdom");
+  expect(requests[0][0]).not.toContain("target_role");
 });
 
 test("the page previews the report and the PDF download is the main action", async () => {
@@ -502,6 +522,69 @@ test("a trained model ranks pathways with its reasons while roles keep shared sk
     expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
       role_family: "data_ai",
       target_role: null,
+    });
+  });
+});
+
+test("the radar searches beyond the top three and only saves on request", async () => {
+  const fetcher = mockApi(null, gap, {
+    nearestBody: {
+      ...nearest,
+      targets: [
+        {
+          ...nearest.targets[0],
+          skill_coverage: [{ group: "programming", marked: 2, total: 5 }],
+        },
+        {
+          ...nearest.targets[0],
+          target_role: "ios_developer",
+          label: "iOS developer",
+          skill_coverage: [{ group: "programming", marked: 1, total: 4 }],
+        },
+        {
+          ...nearest.targets[0],
+          target_role: "mobile_developer",
+          label: "Mobile developer",
+          skill_coverage: [{ group: "programming", marked: 3, total: 6 }],
+        },
+        {
+          ...nearest.targets[0],
+          target_role: "data_engineer",
+          family: "data_ai",
+          label: "Data engineer",
+          skill_coverage: [
+            { group: "programming", marked: 0, total: 3 },
+            { group: "data", marked: 3, total: 5 },
+          ],
+        },
+      ],
+    },
+  });
+  renderGap();
+  const radar = await screen.findByRole("region", { name: "Skill overlap by group" });
+  const programming = within(radar).getByText("Programming", { selector: "dt" });
+  expect(programming.parentElement).toHaveTextContent("2 of 5");
+  expect(within(radar).getByText("Data", { selector: "dt" }).parentElement)
+    .toHaveTextContent("No comparable skills");
+  const shortcuts = within(radar).getByRole("group", { name: "Top matching roles" });
+  expect(within(shortcuts).getAllByRole("button")).toHaveLength(3);
+  fireEvent.click(within(shortcuts).getByRole("button", { name: "iOS developer" }));
+  expect(programming.parentElement).toHaveTextContent("1 of 4");
+  const search = within(radar).getByRole("combobox", { name: "Search 4 roles" });
+  fireEvent.click(within(radar).getByRole("button", { name: "Show all roles" }));
+  expect(await screen.findAllByRole("option")).toHaveLength(4);
+  fireEvent.change(search, { target: { value: "Data" } });
+  fireEvent.click(await screen.findByRole("option", { name: "Data engineer" }));
+  expect(programming.parentElement).toHaveTextContent("0 of 3");
+  expect(within(radar).getByText("Data", { selector: "dt" }).parentElement)
+    .toHaveTextContent("3 of 5");
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+  fireEvent.click(within(radar).getByRole("button", { name: "Use as report target" }));
+  await waitFor(() => {
+    const put = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
+      role_family: "data_ai",
+      target_role: "data_engineer",
     });
   });
 });

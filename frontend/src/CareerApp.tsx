@@ -263,8 +263,15 @@ export function LoadingPage({
 
 export function SignedInGate() {
   const { isLoaded, isSignedIn } = useAuth();
+  const { pathname, search } = useLocation();
   if (!isLoaded) return <LoadingPage label="Checking sign-in" standalone />;
-  if (!isSignedIn) return <Navigate to="/sign-in" replace />;
+  if (!isSignedIn) {
+    const signInSearch =
+      pathname === "/gap" && new URLSearchParams(search).has("target_role")
+        ? "?" + new URLSearchParams({ report: pathname + search })
+        : "";
+    return <Navigate to={{ pathname: "/sign-in", search: signInSearch }} replace />;
+  }
   return <Outlet />;
 }
 
@@ -283,8 +290,12 @@ const authFormAppearance = {
 
 export function SignInScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   const { isLoaded, isSignedIn } = useAuth();
+  const { search } = useLocation();
+  const requestedReport = new URLSearchParams(search).get("report");
+  const report = requestedReport?.startsWith("/gap?") ? requestedReport : undefined;
+  const reportSearch = report ? "?" + new URLSearchParams({ report }) : "";
   if (!isLoaded) return <LoadingPage label="Loading sign-in" standalone />;
-  if (isSignedIn) return <Navigate to="/" replace />;
+  if (isSignedIn) return <Navigate to={report ?? "/"} replace />;
   return (
     <main className="career-auth-screen">
       <SkillTrendBackdrop />
@@ -301,9 +312,21 @@ export function SignInScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
       </header>
       <div className="career-auth-widget">
         {mode === "sign-in" ? (
-          <SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" appearance={authFormAppearance} />
+          <SignIn
+            routing="path"
+            path="/sign-in"
+            signUpUrl={"/sign-up" + reportSearch}
+            fallbackRedirectUrl={report}
+            appearance={authFormAppearance}
+          />
         ) : (
-          <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" appearance={authFormAppearance} />
+          <SignUp
+            routing="path"
+            path="/sign-up"
+            signInUrl={"/sign-in" + reportSearch}
+            fallbackRedirectUrl={report}
+            appearance={authFormAppearance}
+          />
         )}
       </div>
       <SkillTrendPreview />
