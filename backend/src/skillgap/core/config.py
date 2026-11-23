@@ -5,6 +5,8 @@ from typing import Literal
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+MAX_KNOWN_SKILLS = 100
+
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
@@ -42,6 +44,7 @@ class Settings(BaseSettings):
         default_factory=lambda: Path(__file__).resolve().parents[4] / "data"
     )
     candidate_discovery_id: str | None = None
+    market_presentation_batch_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     skill_taxonomy_file: Path | None = None
     # The fine-tuned GLiNER folder run on uploaded CVs; unset keeps CV reading dictionary-only.
     # The threshold is fixed on the development sample before the test run.

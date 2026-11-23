@@ -125,7 +125,7 @@ test("a CV's skills are proposed, interests start unticked and only ticked ones 
   expect(screen.getByRole("checkbox", { name: /Git/ })).toBeChecked();
   expect(screen.getByRole("checkbox", { name: /Rust/ })).not.toBeChecked();
   expect(
-    screen.getByText(/found only under Interests start unticked/),
+    screen.getByText(/Select any additional skills you can use today/),
   ).toBeInTheDocument();
   // Already-known skills are not offered again.
   expect(screen.queryByRole("checkbox", { name: /Python/ })).toBeNull();
@@ -151,6 +151,22 @@ test("a CV's skills are proposed, interests start unticked and only ticked ones 
   expect(
     screen.getByRole("link", { name: "Review them on My skills" }),
   ).toHaveAttribute("href", "/my-skills");
+});
+
+test("the CV review fits within the profile's remaining capacity", async () => {
+  const { upload, onAddSkills } = setup(
+    vi.fn(async () => ok({ ...proposal, selection_limit: 1 })),
+  );
+  upload(cv());
+  const docker = await screen.findByRole("checkbox", { name: /Docker/ });
+  const git = screen.getByRole("checkbox", { name: /Git/ });
+  expect(docker).toBeChecked();
+  expect(git).toBeDisabled();
+  fireEvent.click(docker);
+  expect(git).toBeEnabled();
+  fireEvent.click(git);
+  fireEvent.click(screen.getByRole("button", { name: "Add 1 skill to my profile" }));
+  expect(onAddSkills).toHaveBeenCalledWith(["git"]);
 });
 
 test("an oversized file is refused before anything is sent", async () => {
@@ -237,7 +253,7 @@ test("model-found skills are marked and untracked names are listed but cannot be
   const terraform = screen.getByText("Terraform").closest("li")!;
   expect(terraform).toHaveTextContent("Found by the skill model");
   const untracked = screen.getByRole("note");
-  expect(untracked).toHaveTextContent("Skills we don’t track yet");
+  expect(untracked).toHaveTextContent("Skills without a profile match");
   expect(untracked).toHaveTextContent("Dagster · found under Experience");
   expect(within(untracked).queryByRole("checkbox")).not.toBeInTheDocument();
 });

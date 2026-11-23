@@ -41,6 +41,7 @@ export type CvProposal = {
   taxonomy_version: string;
   sections_found: string[];
   detections: CvDetection[];
+  selection_limit?: number;
   method: string;
   untracked?: CvUntracked[];
   model?: { state: CvModelState; elapsed_ms: number | null };
@@ -142,6 +143,7 @@ export default function CvImport({
         new Set(
           result.detections
             .filter((row) => row.suggested && !row.already_known)
+            .slice(0, result.selection_limit)
             .map((row) => row.skill_id),
         ),
       );
@@ -168,14 +170,15 @@ export default function CvImport({
     setTicked((current) => {
       const next = new Set(current);
       if (next.has(skillId)) next.delete(skillId);
-      else next.add(skillId);
+      else if (next.size < (proposal?.selection_limit ?? Infinity)) next.add(skillId);
       return next;
     });
   }
 
   const fresh = proposal?.detections.filter((row) => !row.already_known) ?? [];
   const known = proposal?.detections.filter((row) => row.already_known) ?? [];
-  const interestsOnly = fresh.some((row) => !row.suggested);
+  const needsReview = fresh.some((row) => !row.suggested);
+  const selectionFull = ticked.size >= (proposal?.selection_limit ?? Infinity);
 
   return (
     <section className="career-cv" aria-labelledby="career-cv-title">
@@ -227,8 +230,16 @@ export default function CvImport({
           ) : (
             <p>
               Untick anything you can&rsquo;t use today.
-              {interestsOnly &&
-                " Skills found only under Interests start unticked."}
+              {needsReview && " Select any additional skills you can use today."}
+            </p>
+          )}
+          {fresh.some((row) => !ticked.has(row.skill_id)) && selectionFull && (
+            <p>
+              {proposal.selection_limit === 0 ? (
+                <>Your profile is full. Remove a skill on <Link to="/my-skills">My skills</Link> to make room.</>
+              ) : (
+                <>You’ve selected as many skills as your profile can hold. Untick one to select another.</>
+              )}
             </p>
           )}
           {fresh.length > 0 && (
@@ -239,6 +250,7 @@ export default function CvImport({
                     <input
                       type="checkbox"
                       checked={ticked.has(row.skill_id)}
+                      disabled={saving || (selectionFull && !ticked.has(row.skill_id))}
                       onChange={() => toggle(row.skill_id)}
                     />
                     <span className="career-cv-name">{row.name}</span>
@@ -266,11 +278,9 @@ export default function CvImport({
           )}
           {(proposal.untracked?.length ?? 0) > 0 && (
             <div className="career-cv-untracked" role="note">
-              <h3>Skills we don&rsquo;t track yet</h3>
+              <h3>Skills without a profile match</h3>
               <p>
-                The skill model also found these names. They are not in our
-                vocabulary, so they cannot be added to your profile or counted in
-                your gap report.
+                These names need a reviewed match before they can count toward your gap report.
               </p>
               <ul>
                 {proposal.untracked!.map((row) => (
