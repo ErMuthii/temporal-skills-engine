@@ -138,6 +138,38 @@ function mockApi(
         if (init?.method === "PUT") preferences = JSON.parse(String(init.body));
         return { ok: true, json: async () => preferences };
       }
+      if (url.endsWith("/market/github-repositories")) {
+        if (JSON.parse(String(init?.body)).source === "rate-limited") {
+          return { ok: false, status: 429, json: async () => ({ detail: "GitHub’s request limit was reached." }) };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            repositories: [
+              { full_name: "example/portfolio", url: "https://github.com/example/portfolio", fork: false },
+              { full_name: "example/tutorial", url: "https://github.com/example/tutorial", fork: true },
+            ],
+            unavailable: [],
+          }),
+        };
+      }
+      if (url.endsWith("/market/batches/batch-1/github-skills")) {
+        const repositories = [
+          { full_name: "example/portfolio", url: "https://github.com/example/portfolio", fork: false },
+        ];
+        return {
+          ok: true,
+          json: async () => ({
+            suggestions: [
+              { skill_id: "python", name: "Python", repositories },
+              { skill_id: "typescript", name: "TypeScript", repositories },
+              { skill_id: "css", name: "CSS", repositories },
+              { skill_id: null, name: "Jupyter Notebook", repositories },
+            ],
+            unavailable: [],
+          }),
+        };
+      }
       if (url.endsWith("/market/batches"))
         return {
           ok: true,
@@ -466,6 +498,58 @@ test("skills already on your list are marked in the most named list", async () =
   expect(top).toHaveTextContent(
     "1 of these 2 are on your list. Your gap report compares you with the 30 most named.",
   );
+});
+
+test.each(["/", "/my-skills"])("GitHub skills are reviewed and saved from %s", async (page) => {
+  const fetcher = mockApi({ role_family: null, known_skill_ids: ["python"] });
+  renderPages(page);
+  const panel = within(await screen.findByRole("region", { name: "Import from GitHub" }));
+  fireEvent.click(panel.getByRole("button", { name: "Choose repositories" }));
+  const githubSource = page === "/" ? "example" : "https://github.com/example/portfolio";
+  fireEvent.change(panel.getByRole("textbox", { name: "GitHub username or repository links" }), {
+    target: { value: githubSource },
+  });
+  fireEvent.click(panel.getByRole("button", { name: "Find repositories" }));
+  const repo = await panel.findByRole("checkbox", { name: "example/portfolio" });
+  expect(repo).not.toBeChecked();
+  fireEvent.click(repo);
+  fireEvent.click(panel.getByRole("button", { name: "Check selected repositories" }));
+
+  const typescript = await panel.findByRole("checkbox", { name: "TypeScript" });
+  expect(typescript).not.toBeChecked();
+  expect(panel.getByRole("checkbox", { name: "CSS" })).not.toBeChecked();
+  expect(panel.queryByRole("checkbox", { name: "Python" })).not.toBeInTheDocument();
+  expect(panel.queryByRole("checkbox", { name: "Jupyter Notebook" })).not.toBeInTheDocument();
+  expect(within(typescript.closest("li")!).getByRole("link", { name: "example/portfolio" }))
+    .toHaveAttribute("href", "https://github.com/example/portfolio");
+  expect(panel.getByRole("button", { name: "Add skills to my profile" })).toBeDisabled();
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+
+  fireEvent.click(typescript);
+  fireEvent.click(panel.getByRole("button", { name: "Add 1 skill to my profile" }));
+  expect(await panel.findByText("Added 1 skill from GitHub.")).toBeInTheDocument();
+  const lookup = fetcher.mock.calls.find(([url]) => url.endsWith("/github-repositories"));
+  const scan = fetcher.mock.calls.find(([url]) => url.endsWith("/github-skills"));
+  const save = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+  expect(JSON.parse(String(lookup?.[1]?.body))).toEqual({ source: githubSource });
+  expect(JSON.parse(String(scan?.[1]?.body))).toEqual({ repositories: ["example/portfolio"] });
+  expect(JSON.parse(String(save?.[1]?.body))).toEqual({
+    role_family: null,
+    known_skill_ids: ["python", "typescript"],
+  });
+});
+
+test("a GitHub rate limit keeps the original source input available", async () => {
+  mockApi();
+  renderPages();
+  const panel = within(await screen.findByRole("region", { name: "Import from GitHub" }));
+  fireEvent.click(panel.getByRole("button", { name: "Choose repositories" }));
+  const input = panel.getByRole("textbox", { name: "GitHub username or repository links" });
+  fireEvent.change(input, { target: { value: "rate-limited" } });
+  fireEvent.click(panel.getByRole("button", { name: "Find repositories" }));
+  expect(await panel.findByRole("alert")).toHaveTextContent("GitHub’s request limit was reached.");
+  expect(input).toHaveValue("rate-limited");
+  expect(panel.getByRole("button", { name: "Find repositories" })).toBeEnabled();
 });
 
 test("skills confirmed from a CV on the first page join the ones already marked", async () => {

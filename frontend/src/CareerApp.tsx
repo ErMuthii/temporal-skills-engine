@@ -62,6 +62,7 @@ import {
 import { latestCompletePeriod, pooledSkills } from "./careerPooled";
 import { readTrendReport } from "./trendReport";
 import CvImport from "./CvImport";
+import GitHubImport from "./GitHubImport";
 import { ExcerptText, safeExternalUrl, type Evidence } from "./ExcerptText";
 import SkillUsage from "./SkillUsage";
 import LearningTasks, { LearningTaskLinks, LearningTaskShortlist } from "./LearningTasks";
@@ -615,7 +616,7 @@ export function CareerDashboard({ page = "explore" }: { page?: CareerPage }) {
       }
       onResetSession={() => save({ role_family: null, known_skill_ids: [] })}
       onAddSkills={async (skillIds) => {
-        // Confirmed CV skills join the ones marked by hand; nothing is removed.
+        // Imports join the skills already on the profile.
         const known = [...new Set([...preferences.known_skill_ids, ...skillIds])];
         if (known.length > MAX_KNOWN_SKILLS) {
           setProfileError(
@@ -1955,6 +1956,18 @@ function MarketExplorer({
       )}
     </section>
   );
+  const githubImport = batch && (
+    <GitHubImport
+      key={batch.batch_id}
+      apiFetch={apiFetch}
+      batchId={batch.batch_id}
+      knownSkillIds={preferences.known_skill_ids}
+      selectionLimit={Math.max(0, MAX_KNOWN_SKILLS - preferences.known_skill_ids.length)}
+      saving={saving}
+      onAddSkills={onAddSkills}
+    />
+  );
+
   return (
     <div className="career-dashboard career-page" data-page={page}>
       <header className="career-page-head">
@@ -2102,6 +2115,7 @@ function MarketExplorer({
                   onAddSkills={onAddSkills}
                 />
               )}
+              {githubImport}
               <p className="career-start-hint">
                 Prefer to add skills by hand?{" "}
                 <Link to="/my-skills">Mark them on My skills</Link>.
@@ -2150,6 +2164,7 @@ function MarketExplorer({
         </>
       )}
       {page !== "explore" && batch && filterBar}
+      {page === "my-skills" && githubImport}
       {page === "my-skills" && <LearningTaskLinks />}
       {page !== "explore" &&
         (marketLoading ? (
