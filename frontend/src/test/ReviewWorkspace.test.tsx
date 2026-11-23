@@ -71,7 +71,12 @@ test("loads a fallback alert, picks source lines, and saves an independent label
   expect(await screen.findByText("Synthetic job alert")).toBeInTheDocument();
   expect(screen.queryByText(/predicted/i)).not.toBeInTheDocument();
   fireEvent.click(screen.getByLabelText("One or more vacancies"));
-  fireEvent.change(screen.getByPlaceholderText("As stated in the alert"), {
+  fireEvent.click(screen.getByRole("button", { name: "Save label & next" }));
+  const title = screen.getByPlaceholderText("As stated in the alert");
+  expect(title).toHaveFocus();
+  expect(title).toHaveAttribute("aria-invalid", "true");
+  expect(title).toHaveAccessibleDescription(/enter a title/);
+  fireEvent.change(title, {
     target: { value: "Backend Developer" },
   });
   fireEvent.change(screen.getByLabelText("Market scope"), {

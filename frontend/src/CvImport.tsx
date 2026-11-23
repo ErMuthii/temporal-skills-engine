@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
 import { FileText } from "lucide-react";
-import { apiBaseUrl } from "./DashboardLayout";
+import { apiBaseUrl } from "./apiBaseUrl";
 import { readApi, type ApiFetch } from "./authApi";
 import { KIND_SINGULAR, type SkillKind } from "./skillKinds";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";

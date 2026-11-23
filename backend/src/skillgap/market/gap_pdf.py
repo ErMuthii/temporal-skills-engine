@@ -10,6 +10,7 @@ import io
 import re
 from datetime import UTC, date, datetime
 from typing import Any
+from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -278,6 +279,41 @@ def render_gap_pdf(gap: dict[str, Any], nearest: dict[str, Any] | None = None) -
                   Paragraph(change(item.get("latest_change")), CELL_MUTED)]
                  for index, item in enumerate(gap["gaps"], start=1)]
         story.append(_table(rows, [WIDTH * w for w in (0.06, 0.3, 0.22, 0.14, 0.12, 0.16)]))
+
+    learning = gap.get("learning_tasks") or []
+    learning_preparing = gap.get("learning_tasks_preparing", False)
+    if learning or learning_preparing:
+        story += [
+            CondPageBreak(50 * mm),
+            Paragraph("What to learn next", HEADING),
+            Paragraph("Tasks explicitly described in postings for your top gaps.", SMALL),
+        ]
+        if learning_preparing:
+            story.append(Paragraph(
+                "Some evidence is still being prepared. Reopen the web report for those tasks.",
+                SMALL,
+            ))
+        for item in learning:
+            example: dict[str, Any] = next(iter(item["examples"]), {})
+            title = clean(example.get("title", ""))
+            url = example.get("source_url") or ""
+            try:
+                parts = urlsplit(url)
+                if parts.scheme in {"http", "https"} and parts.netloc:
+                    href = escape(url, {'"': "&quot;"})
+                    title = f'<link href="{href}">{title}</link>'
+            except ValueError:
+                pass
+            task_story = [
+                Spacer(1, 6),
+                Paragraph(f"<b>{clean(item['title'])}</b>", CELL),
+                Paragraph(f"{item['postings']:,} of {item['matching_postings']:,} postings "
+                          f"naming {clean(item['skill_name'])} support this task.", SMALL),
+                Paragraph(f"<b>Practice suggestion</b> {clean(item['practice'])}", CELL),
+            ]
+            if example:
+                task_story.append(Paragraph(f'"{clean(example["excerpt"])}" ({title})', SMALL))
+            story.append(KeepTogether(task_story))
 
     alongside = (gap.get("alongside") or {}).get("items") or []
     if alongside:

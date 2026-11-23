@@ -37,6 +37,7 @@ def main() -> None:
             "nearest-eval",
             "pathway-model",
             "usage-clusters",
+            "learning-tasks",
             "openjob-plan",
             "openjob-fetch",
             "openjob-audit",
@@ -47,6 +48,12 @@ def main() -> None:
     parser.add_argument("--corpus", type=Path)
     parser.add_argument("--corpus-id")
     parser.add_argument("--batch-id")
+    parser.add_argument("--skill-id", action="append", help="Skill to index for learning tasks")
+    snapshot = parser.add_mutually_exclusive_group()
+    snapshot.add_argument("--all-skills", action="store_true", help="Build a learning snapshot")
+    snapshot.add_argument("--prepare-pathways", action="store_true", help="Warm pathway totals")
+    snapshot.add_argument("--export-snapshot", type=Path, help="Export learning results")
+    snapshot.add_argument("--import-snapshot", type=Path, help="Import learning results")
     parser.add_argument("--rebuild", action="store_true",
                         help="pathway-model: train again even if this batch has a model")
     parser.add_argument("--start", type=date.fromisoformat, default=date(2024, 7, 1))
@@ -331,6 +338,42 @@ async def database_command(args: argparse.Namespace) -> dict[str, Any]:
                                                  rebuild=args.rebuild)
             if args.command == "nearest-eval":
                 return await nearest_evaluation(session, args.batch_id, args.data_root)
+            if args.command == "learning-tasks":
+                from skillgap.market.learning_task_store import (
+                    build_learning_task_index,
+                    build_learning_task_snapshot,
+                    prepare_learning_task_pathways,
+                )
+
+                if args.export_snapshot or args.import_snapshot:
+                    from skillgap.market.learning_task_bundle import (
+                        export_learning_tasks,
+                        import_learning_tasks,
+                    )
+
+                    if args.export_snapshot:
+                        return await export_learning_tasks(
+                            session, args.batch_id, args.export_snapshot,
+                        )
+                    return await import_learning_tasks(session, args.batch_id, args.import_snapshot)
+                if args.prepare_pathways:
+                    return await prepare_learning_task_pathways(session, args.batch_id)
+                if args.all_skills:
+                    result = await build_learning_task_snapshot(
+                        session, args.batch_id,
+                        progress=lambda count: print(
+                            f"{count:,} postings scanned", file=sys.stderr, flush=True,
+                        ),
+                    )
+                    if result["state"] == "ready":
+                        result.update(await prepare_learning_task_pathways(session, args.batch_id))
+                    return result
+                if not args.skill_id:
+                    raise ValueError("Use --skill-id at least once to build learning task evidence")
+                return {
+                    skill_id: await build_learning_task_index(session, args.batch_id, skill_id)
+                    for skill_id in args.skill_id
+                }
             if args.command == "usage-clusters":
                 from skillgap.market.usage_clusters import UsageEncoder
                 from skillgap.market.usage_store import build_usage_clusters

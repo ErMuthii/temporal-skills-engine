@@ -27,7 +27,10 @@
     color: var(--primary-foreground);
   }
   input {
-    caret-color: var(--primary);
+    caret-color: var(--primary-ink);
+  }
+  table, dl, output {
+    font-variant-numeric: tabular-nums;
   }
   h1,
   h2,
@@ -54,14 +57,14 @@
     font-weight: 600;
   }
   p {
-    margin-block: 0.6rem;
+    margin-block: 0.5rem;
   }
   code {
     font-family: var(--font-data);
     font-size: 0.86em;
     overflow-wrap: anywhere;
     background: var(--muted);
-    padding: 0.12rem 0.3rem;
+    padding: 0 0.25rem;
     border-radius: var(--radius-sm);
   }
 }
@@ -96,4 +99,29 @@ details[open]::details-content {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+.action-toast {
+  position: fixed;
+  z-index: 40;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  max-width: calc(100% - 2rem);
+  padding: 0.75rem 1rem;
+  border-inline-start: 3px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--foreground);
+  color: var(--background);
+  font-size: var(--type-body);
+  pointer-events: none;
+}
+.action-toast:empty { padding: 0; border: 0; }
+.action-toast:not(:empty) { animation: feedback-arrive var(--duration-base) var(--ease-out); }
+@keyframes feedback-arrive {
+  from { opacity: 0; transform: translateY(4px); }
+}
+@media (pointer: coarse) {
+  [data-slot="button"], [data-slot="input"], [data-slot="native-select"],
+  .career-focus-chips button, .career-kind-options button, .career-view-toggle button,
+  .line-picker button, .decision-option, .career-link-button { min-height: 44px; }
 }

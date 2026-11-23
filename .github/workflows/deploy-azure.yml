@@ -36,4 +36,5 @@ jobs:
       - name: Deploy and verify
         env:
           DEPLOY_REVISION: ${{ github.sha }}
+          PRESENTATION_ASSET_TOKEN: ${{ github.token }}
         run: bash deploy/update-production.sh "$DEPLOY_REVISION"

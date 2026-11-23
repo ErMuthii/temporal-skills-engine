@@ -1,6 +1,8 @@
 import { SignIn, SignUp, UserButton, useAuth } from "@clerk/react";
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -21,6 +23,7 @@ import {
   ArrowRight,
   BriefcaseBusiness,
   BrainCircuit,
+  ChartNoAxesColumnIncreasing,
   ChevronDown,
   Cloud,
   Code2,
@@ -32,7 +35,7 @@ import {
   ShieldCheck,
   Smartphone,
 } from "lucide-react";
-import { apiBaseUrl } from "./DashboardLayout";
+import { apiBaseUrl } from "./apiBaseUrl";
 import { readApi, useApiFetch, type ApiFetch } from "./authApi";
 import { computeMovers, MOVER_MIN_POSTINGS, type MoverRow } from "./careerMovers";
 import {
@@ -62,12 +65,13 @@ import { readTrendReport } from "./trendReport";
 import CvImport from "./CvImport";
 import { ExcerptText, safeExternalUrl, type Evidence } from "./ExcerptText";
 import SkillUsage from "./SkillUsage";
+import LearningTasks, { LearningTaskLinks, LearningTaskShortlist } from "./LearningTasks";
 import SkillKindSwitcher from "./SkillKindSwitcher";
 import SkillRanking, { type RankedSkill } from "./SkillRanking";
-import SkillUniverse, {
-  type BubbleColor,
-  type BubbleSize,
-  type UniverseSkill,
+import type {
+  BubbleColor,
+  BubbleSize,
+  UniverseSkill,
 } from "./SkillUniverse";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -93,6 +97,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
+import { ActionToast } from "./components/WorkspaceFeedback";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export const pathways = [
@@ -207,12 +212,18 @@ type Explanation = {
   /** Who worded the sentences; numbers are always checked against the data first. */
   writer?: { provider: string; model: string | null };
 };
-function LoadingPage({
+const SkillUniverse = lazy(() => import("./SkillUniverse"));
+
+export function LoadingPage({
   label,
   standalone = false,
+  layout = "list",
+  rows = 5,
 }: {
   label: string;
   standalone?: boolean;
+  rows?: number;
+  layout?: "list" | "skills" | "my-skills";
 }) {
   // Skeletons follow the shape of what replaces them: a title, a filter bar, then rows.
   const blocks = (
@@ -223,11 +234,16 @@ function LoadingPage({
           <Skeleton className="h-4 w-96 max-w-full" />
         </>
       )}
-      <Skeleton className="h-12 w-full" />
+      {standalone && <Skeleton className="h-12 w-full" />}
+      <div className="career-loading__panels" data-layout={layout} aria-hidden="true">
       <div className="career-loading__rows">
-        {[0, 1, 2, 3, 4].map((row) => (
+        {Array.from({ length: rows }, (_, row) => (
           <Skeleton key={row} className="h-10 w-full" />
         ))}
+      </div>
+      {layout !== "list" && <div className="career-loading__rows">
+        <Skeleton className="h-8 w-2/3" /><Skeleton className="h-32 w-full" />
+      </div>}
       </div>
     </>
   );
@@ -352,8 +368,10 @@ export function useSharedFilter(key: string, initial: string, queryValue: string
   const update = shared?.update;
   useEffect(() => {
     // A link such as /skills?role=... wins once, then the shared value takes over.
-    if (update && queryValue !== null) update(key, () => queryValue);
-  }, []);
+    if (queryValue === null) return;
+    if (update) update(key, () => queryValue);
+    else setLocal(queryValue);
+  }, [update, key, queryValue]);
   const set = useCallback(
     (next: string | ((current: string) => string)) => {
       if (!update) {
@@ -392,29 +410,45 @@ export function CareerLayout() {
     };
   }, [apiFetch]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
-  useEffect(() => setMenuOpen(false), [pathname]);
+  useEffect(() => {
+    setMenuOpen(false);
+    const titles: Record<string, string> = {
+      "/": "Explore", "/skills": "Skills", "/my-skills": "My skills",
+      "/gap": "My gap report", "/curriculum": "Curriculum gap",
+    };
+    document.title = `${titles[pathname] ?? "Explore"} · Temporal Skills`;
+  }, [pathname]);
   return (
     <SharedFiltersProvider>
     <div className="career-shell">
       <a className="skip-link" href="#career-main">
         Skip to content
       </a>
-      <header className="career-topbar">
+      <header
+        className="career-topbar"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && menuOpen && !event.defaultPrevented) {
+            event.preventDefault();
+            setMenuOpen(false);
+            menuTrigger.current?.focus();
+          }
+        }}
+      >
         <Link className="career-brand" to="/" aria-label="Temporal Skills home">
+          <ChartNoAxesColumnIncreasing className="career-brand-mark" aria-hidden="true" />
           <span className="career-wordmark" aria-hidden="true">
             Temporal Skills
           </span>
         </Link>
         <button
           type="button"
+          ref={menuTrigger}
           className="career-menu-button"
           aria-expanded={menuOpen}
           aria-controls="career-nav"
           onClick={() => setMenuOpen((open) => !open)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setMenuOpen(false);
-          }}
         >
           {menuOpen ? "Close" : "Menu"}
         </button>
@@ -424,18 +458,18 @@ export function CareerLayout() {
           className="career-nav"
           data-open={menuOpen}
         >
-          <NavLink to="/" end>
-            Explore
-          </NavLink>
-          <NavLink to="/skills">Skills</NavLink>
-          <NavLink to="/my-skills">My skills</NavLink>
-          <NavLink to="/gap">My gap report</NavLink>
+          <div className="career-destinations">
+            <NavLink to="/" end>Explore</NavLink>
+            <NavLink to="/skills">Skills</NavLink>
+            <NavLink to="/my-skills">My skills</NavLink>
+            <NavLink to="/gap">My gap report</NavLink>
+          </div>
           {isAdmin && (
-            <NavLink to="/curriculum" className="career-nav-admin">
-              Curriculum gap
-            </NavLink>
+            <div className="career-utilities">
+              <NavLink to="/curriculum">Curriculum gap</NavLink>
+              <Link to="/admin">Admin workbench</Link>
+            </div>
           )}
-          {isAdmin && <Link to="/admin">Admin workbench</Link>}
         </nav>
         <div className="career-account">
           <UserButton />
@@ -464,6 +498,8 @@ export function CareerDashboard({ page = "explore" }: { page?: CareerPage }) {
   const [profileError, setProfileError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState("");
+  const dismissNotice = useCallback(() => setSaveNotice(""), []);
   const [profileRetry, setProfileRetry] = useState(0);
   useEffect(() => {
     let active = true;
@@ -486,6 +522,7 @@ export function CareerDashboard({ page = "explore" }: { page?: CareerPage }) {
 
   async function save(next: Preferences): Promise<boolean> {
     setSaving(true);
+    setSaveNotice("");
     setProfileError(null);
     try {
       const result = await readApi<Preferences>(
@@ -527,6 +564,8 @@ export function CareerDashboard({ page = "explore" }: { page?: CareerPage }) {
     );
   if (!preferences) return null;
   return (
+    <>
+    <ActionToast message={saveNotice} dismiss={dismissNotice} />
     <MarketExplorer
       page={page}
       preferences={preferences}
@@ -548,7 +587,7 @@ export function CareerDashboard({ page = "explore" }: { page?: CareerPage }) {
         }
         return save({ ...preferences, known_skill_ids: known });
       }}
-      onToggleSkill={(skillId) => {
+      onToggleSkill={(skillId, name) => {
         const known = new Set(preferences.known_skill_ids);
         if (known.has(skillId)) known.delete(skillId);
         else known.add(skillId);
@@ -558,10 +597,12 @@ export function CareerDashboard({ page = "explore" }: { page?: CareerPage }) {
         setPreferences(next);
         void save(next).then((saved) => {
           if (!saved) setPreferences(previous);
+          else setSaveNotice(known.has(skillId) ? `${name} added to your skills.` : `${name} removed from your skills.`);
         });
       }}
       apiFetch={apiFetch}
     />
+    </>
   );
 }
 
@@ -864,6 +905,13 @@ function SkillTrendChart({
             )}
           </g>
         ))}
+        {selectedIndex >= 0 && (
+          <text className="career-trend-selected-label"
+            x={xFor(selectedIndex)} y={yFor(months[selectedIndex].share_pct!) - 12}
+            textAnchor={selectedIndex === 0 ? "start" : selectedIndex === months.length - 1 ? "end" : "middle"}>
+            {formatShortMonth(months[selectedIndex].period)} · {formatShare(months[selectedIndex].share_pct!)}
+          </text>
+        )}
         {months.map((item, index) => (
           // A full-height strip per month makes hovering easy; mouse only, the table is the
           // keyboard and screen-reader route.
@@ -982,7 +1030,7 @@ function MarketExplorer({
   ) => Promise<boolean>;
   onResetSession: () => Promise<boolean>;
   onAddSkills: (skillIds: string[]) => Promise<boolean>;
-  onToggleSkill: (skillId: string) => void;
+  onToggleSkill: (skillId: string, name: string) => void;
   apiFetch: ApiFetch;
 }) {
   const location = useLocation();
@@ -1015,7 +1063,7 @@ function MarketExplorer({
   const [windowValue, setWindowValue] = useSharedFilter(
     "window",
     "all",
-    requested.get("period") ? "month" : null,
+    requested.get("period") ? "month" : requested.get("window") === "all" ? "all" : null,
   );
   // Explore always leads with every month combined; Skills does unless a month is chosen.
   const pooledView =
@@ -1031,7 +1079,11 @@ function MarketExplorer({
   const [showAll, setShowAll] = useState(false);
   const [knownSearch, setKnownSearch] = useState("");
   const [justAddedSkill, setJustAddedSkill] = useState<string | null>(null);
-  const [skillId, setSkillId] = useState<string | null>(requested.get("skill"));
+  const requestedSkill = requested.get("skill");
+  const [skillId, setSkillId] = useState<string | null>(requestedSkill);
+  useEffect(() => {
+    if (requestedSkill) setSkillId(requestedSkill);
+  }, [requestedSkill]);
   const [showAllBubbles, setShowAllBubbles] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [landscapeView, setLandscapeView] = useState<"ranked" | "bubbles">(
@@ -1637,6 +1689,17 @@ function MarketExplorer({
             ` In ${formatMonth(activeMetric.changePeriod)} it was ${formatChangeVersusPrior(activeMetric.change)}.`}
         </p>
       )}
+      {batch && focusId && (
+        <LearningTasks
+          apiFetch={apiFetch}
+          batchId={batch.batch_id}
+          skillId={focusId}
+          skillName={activeSkill.name}
+          role={activeRole}
+          country={country}
+          period={pooledView ? null : period}
+        />
+      )}
       <h3>Month by month</h3>
       <SkillTrendChart
         skill={activeSkill}
@@ -1665,17 +1728,18 @@ function MarketExplorer({
   ) : null;
   const pageTitle =
     page === "explore"
-      ? "Start with the skills you have"
+      ? "Which skills do employers name?"
       : page === "skills"
         ? "Skills"
         : "My skills";
   const pageIntro =
     page === "explore"
-      ? `Add your skills from a CV, choose the pathway you're aiming for, and see which skills ${windowLabel} tech postings name most often.`
+      ? `Explore the skills ${windowLabel} tech postings name most often. Choose a pathway to see how the ranking changes.`
       : page === "skills"
         ? "Every skill these postings name, ranked across all months combined. Pick one for its monthly pattern and real postings."
         : "Mark what you already know to see what is common but still unfamiliar.";
   const activePeriods = report?.periods.filter((item) => item.total_postings > 0) ?? [];
+  const marketLoading = batchLoading || reportLoading || Boolean(batch && !report && !error);
   const facts =
     report &&
     (pooledView
@@ -1764,7 +1828,7 @@ function MarketExplorer({
         <p className="career-top-summary">
           {knownInTop} of these {topSkills.length} are on your list.
           {scope === "all"
-            ? " Choose a pathway above to compare yourself with it."
+            ? " Choose a pathway to compare yourself with it."
             : " Your gap report compares you with the 30 most named."}
         </p>
       )}
@@ -1829,6 +1893,7 @@ function MarketExplorer({
         </p>
         <div className="career-filter-actions">
           <Button
+            id="career-edit-filters"
             variant="outline"
             size="sm"
             aria-expanded={filtersOpen}
@@ -1856,7 +1921,7 @@ function MarketExplorer({
       <header className="career-page-head">
         <h1>{pageTitle}</h1>
         <p>{pageIntro}</p>
-        {facts && (
+        {facts ? (
           <dl className="career-fact-strip">
             {facts.map((fact) => (
               <div key={fact.label}>
@@ -1865,7 +1930,16 @@ function MarketExplorer({
               </div>
             ))}
           </dl>
-        )}
+        ) : (page === "explore" || page === "skills") && marketLoading ? (
+          <dl className="career-fact-strip" aria-hidden="true">
+            {["Postings combined", "Skills observed", "Months covered"].map((label) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd><Skeleton className="inline-block h-[1em] w-[3ch] align-middle" /></dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
       </header>
       {profileError && (
         <Alert variant="destructive">
@@ -1875,119 +1949,126 @@ function MarketExplorer({
       )}
       {page === "explore" && (
         <>
-          {batch && (
-            <CvImport
-              apiFetch={apiFetch}
-              batchId={batch.batch_id}
-              saving={saving}
-              onAddSkills={onAddSkills}
-            />
-          )}
-          <section className="career-focus" aria-labelledby="career-focus-title">
-            <h2 id="career-focus-title">Which pathway are you aiming for?</h2>
-            <div
-              className="career-focus-chips"
-              role="group"
-              aria-labelledby="career-focus-title"
-            >
-              {[
-                { id: "all" as const, name: "All digital tech", Icon: Database },
-                ...pathways.map((item) => ({
-                  id: item.id,
-                  name: item.name,
-                  Icon: pathwayIcons[item.id],
-                })),
-              ].map(({ id, name, Icon }) => (
-                <button
-                  type="button"
-                  key={id}
-                  aria-pressed={scope === id}
-                  disabled={saving}
-                  onClick={() => {
-                    changeScope(id);
-                    void onSaveSession(
-                      id === "all" ? null : id,
-                      preferences.known_skill_ids,
-                    );
-                  }}
-                >
-                  <Icon aria-hidden="true" />
-                  {name}
-                </button>
-              ))}
+          <a className="career-jump" href="#career-focus-title">Change pathway or add skills</a>
+          <div className="career-explore-layout">
+            <div className="career-explore-results">
+              {marketLoading ? (
+                <LoadingPage label="Loading skills" rows={TOP_NAMED} />
+              ) : error ? (
+                <Alert variant="destructive">
+                  <AlertTitle>Market analysis unavailable</AlertTitle>
+                  <AlertDescription>{error}</AlertDescription>
+                  <Button
+                    variant="outline"
+                    onClick={() => setMarketRetry((value) => value + 1)}
+                  >
+                    Try again
+                  </Button>
+                </Alert>
+              ) : !batch || !report ? (
+                <Empty className="career-empty">
+                  <EmptyHeader>
+                    <EmptyTitle>Market data is being prepared</EmptyTitle>
+                    <EmptyDescription>
+                      The analysed postings are not available yet.
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              ) : viewEmpty ? (
+                <Empty className="career-empty">
+                  <EmptyHeader>
+                    <EmptyTitle>No postings for this focus</EmptyTitle>
+                    <EmptyDescription>
+                      <a href="#career-focus-title">Choose another pathway</a> to see its results.
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              ) : viewPartial || viewSmall ? (
+                <Alert>
+                  <AlertTitle>
+                    {viewPartial ? "Analysis in progress" : "Small sample"}
+                  </AlertTitle>
+                  <AlertDescription>
+                    {viewPartial
+                      ? "Percentages are withheld until extraction finishes for every month."
+                      : "Fewer than 30 postings across these months: shares are not reported."}
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <>
+                  {topNamed}
+                  {chosenPeriod?.state === "complete" && (
+                    <WhatsChanging
+                      report={report}
+                      skills={kindSkills}
+                      kind={kind}
+                      period={period}
+                      scope={scope}
+                      scopeName={scopeName}
+                      country={country}
+                    />
+                  )}
+                </>
+              )}
             </div>
-            {hasSession && (
-              <p className="career-focus-note">
-                Saved to your profile.
-                {preferences.role_family &&
-                  " Your gap report compares you with this pathway."}{" "}
-                <Link to="/?restart=1">Reset my choices</Link>
-              </p>
-            )}
-          </section>
-          {kindSwitcher}
-          {batchLoading || reportLoading ? (
-            <LoadingPage label="Loading skills" />
-          ) : error ? (
-            <Alert variant="destructive">
-              <AlertTitle>Market analysis unavailable</AlertTitle>
-              <AlertDescription>{error}</AlertDescription>
-              <Button
-                variant="outline"
-                onClick={() => setMarketRetry((value) => value + 1)}
-              >
-                Try again
-              </Button>
-            </Alert>
-          ) : !batch || !report ? (
-            <Empty className="career-empty">
-              <EmptyHeader>
-                <EmptyTitle>Market data is being prepared</EmptyTitle>
-                <EmptyDescription>
-                  The analysed postings are not available yet.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : viewEmpty ? (
-            <Empty className="career-empty">
-              <EmptyHeader>
-                <EmptyTitle>No postings for this focus</EmptyTitle>
-                <EmptyDescription>
-                  Choose another area above.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : viewPartial || viewSmall ? (
-            <Alert>
-              <AlertTitle>
-                {viewPartial ? "Analysis in progress" : "Small sample"}
-              </AlertTitle>
-              <AlertDescription>
-                {viewPartial
-                  ? "Percentages are withheld until extraction finishes for every month."
-                  : "Fewer than 30 postings across these months: shares are not reported."}
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <>
-              {topNamed}
-              {chosenPeriod?.state === "complete" && (
-                <WhatsChanging
-                  report={report}
-                  skills={kindSkills}
-                  kind={kind}
-                  period={period}
-                  scope={scope}
-                  scopeName={scopeName}
-                  country={country}
+            <aside className="career-explore-tools" aria-label="Personalize your results">
+              <section className="career-focus" aria-labelledby="career-focus-title">
+                <h2 id="career-focus-title" tabIndex={-1}>Which pathway are you aiming for?</h2>
+                <div
+                  className="career-focus-chips"
+                  role="group"
+                  aria-labelledby="career-focus-title"
+                >
+                  {[
+                    { id: "all" as const, name: "All digital tech", Icon: Database },
+                    ...pathways.map((item) => ({
+                      id: item.id,
+                      name: item.name,
+                      Icon: pathwayIcons[item.id],
+                    })),
+                  ].map(({ id, name, Icon }) => (
+                    <button
+                      type="button"
+                      key={id}
+                      aria-pressed={scope === id}
+                      disabled={saving}
+                      onClick={() => {
+                        changeScope(id);
+                        void onSaveSession(
+                          id === "all" ? null : id,
+                          preferences.known_skill_ids,
+                        );
+                      }}
+                    >
+                      <Icon aria-hidden="true" />
+                      {name}
+                    </button>
+                  ))}
+                </div>
+                {hasSession && (
+                  <p className="career-focus-note">
+                    Saved to your profile.
+                    {preferences.role_family &&
+                      " Your gap report compares you with this pathway."}{" "}
+                    <Link to="/?restart=1">Reset my choices</Link>
+                  </p>
+                )}
+              </section>
+              {kindSwitcher}
+              {batch && (
+                <CvImport
+                  apiFetch={apiFetch}
+                  batchId={batch.batch_id}
+                  saving={saving}
+                  onAddSkills={onAddSkills}
                 />
               )}
-            </>
-          )}
-          <p className="career-start-hint">
-            Prefer to add skills by hand?{" "}
-            <Link to="/my-skills">Mark them on My skills</Link>.
-          </p>
+              <p className="career-start-hint">
+                Prefer to add skills by hand?{" "}
+                <Link to="/my-skills">Mark them on My skills</Link>.
+              </p>
+            </aside>
+          </div>
           <AlertDialog
             open={requested.get("restart") === "1"}
             onOpenChange={(open) => {
@@ -2009,6 +2090,7 @@ function MarketExplorer({
                   Keep my choices
                 </AlertDialogCancel>
                 <AlertDialogAction
+                  variant="destructive"
                   disabled={saving}
                   onClick={(event) => {
                     event.preventDefault();
@@ -2028,9 +2110,11 @@ function MarketExplorer({
           </AlertDialog>
         </>
       )}
+      {page !== "explore" && batch && filterBar}
+      {page === "my-skills" && <LearningTaskLinks />}
       {page !== "explore" &&
-        (batchLoading || reportLoading ? (
-          <LoadingPage label="Loading market analysis" />
+        (marketLoading ? (
+          <LoadingPage label="Loading market analysis" layout={page} />
         ) : error ? (
           <Alert variant="destructive">
             <AlertTitle>Market analysis unavailable</AlertTitle>
@@ -2053,7 +2137,6 @@ function MarketExplorer({
           </Empty>
         ) : (
           <>
-            {filterBar}
             {kindSwitcher}
             <p className="career-points-note">
               {pooledView
@@ -2067,6 +2150,10 @@ function MarketExplorer({
                   <EmptyDescription>
                     Choose another period or geography.
                   </EmptyDescription>
+                  <Button variant="outline" onClick={() => {
+                    setFiltersOpen(true);
+                    requestAnimationFrame(() => document.getElementById("career-scope")?.focus());
+                  }}>Adjust filters</Button>
                 </EmptyHeader>
               </Empty>
             ) : (
@@ -2185,8 +2272,11 @@ function MarketExplorer({
                             </>
                           ) : (
                             <p className="career-ranking-empty">
-                              No matching measurable skills. Try a broader
-                              search.
+                              No matching measurable skills.{" "}
+                              {search.trim() && <button type="button" className="career-link-button"
+                                onClick={() => { setSearch(""); document.getElementById("career-skills-search")?.focus(); }}>
+                                Clear search
+                              </button>}
                             </p>
                           )}
                         </section>
@@ -2237,13 +2327,15 @@ function MarketExplorer({
                           className="career-universe-section"
                           aria-label="Interactive skill landscape"
                         >
-                          <SkillUniverse
-                            skills={chartSkills}
-                            selectedId={activeSkill?.skill_id ?? null}
-                            onSelect={setSkillId}
-                            sizeBy={sizeBy}
-                            colorBy={colorBy}
-                          />
+                          <Suspense fallback={<div role="status" aria-label="Loading skill chart"><Skeleton className="h-[460px] w-full" /></div>}>
+                            <SkillUniverse
+                              skills={chartSkills}
+                              selectedId={activeSkill?.skill_id ?? null}
+                              onSelect={setSkillId}
+                              sizeBy={sizeBy}
+                              colorBy={colorBy}
+                            />
+                          </Suspense>
                           <div className="career-universe-legend">
                             {colorBy === "change" ? (
                               <>
@@ -2286,7 +2378,6 @@ function MarketExplorer({
                 {page === "my-skills" && (
                   <div className="career-my-skills-layout">
                     <section className="career-my-skills-card">
-                      <span className="career-eyebrow">Your skills</span>
                       <h2>
                         {preferences.known_skill_ids.length === 0
                           ? "You haven't marked any skills yet"
@@ -2322,7 +2413,7 @@ function MarketExplorer({
                                 variant="outline"
                                 disabled={saving}
                                 onClick={() => {
-                                  onToggleSkill(skill.skill_id);
+                                  onToggleSkill(skill.skill_id, skill.name);
                                   setJustAddedSkill(skill.skill_id);
                                   setKnownSearch("");
                                 }}
@@ -2335,7 +2426,7 @@ function MarketExplorer({
                           )}
                         </div>
                       )}
-                      {namedKnownSkills.length ? (
+                      {namedKnownSkills.length > 0 && (
                         <ul className="career-known-list">
                           {namedKnownSkills.map((skill) => (
                             <li
@@ -2348,7 +2439,7 @@ function MarketExplorer({
                                 size="sm"
                                 variant="ghost"
                                 disabled={saving}
-                                onClick={() => onToggleSkill(skill.skill_id)}
+                                onClick={() => onToggleSkill(skill.skill_id, skill.name)}
                                 aria-label={
                                   "Remove " + skill.name + " from my skills"
                                 }
@@ -2358,10 +2449,6 @@ function MarketExplorer({
                             </li>
                           ))}
                         </ul>
-                      ) : (
-                        <p className="career-known-note">
-                          Nothing marked yet. Search above to add a skill.
-                        </p>
                       )}
                     </section>
                     <aside className="career-next-skills">
@@ -2374,6 +2461,14 @@ function MarketExplorer({
                         appear often in these postings and that you have not
                         marked.
                       </p>
+                      {batch && <LearningTaskShortlist
+                        apiFetch={apiFetch}
+                        batchId={batch.batch_id}
+                        skills={priorities}
+                        role={activeRole}
+                        country={country}
+                        period={period}
+                      />}
                       {priorities.length ? (
                         <ol>
                           {priorities.map((skill) => {
