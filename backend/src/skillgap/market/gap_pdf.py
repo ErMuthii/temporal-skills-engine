@@ -9,6 +9,8 @@ in posting titles are dropped rather than drawn as empty boxes.
 import io
 import re
 from datetime import UTC, date, datetime
+from math import cos, pi, sin
+from textwrap import shorten
 from typing import Any
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
@@ -33,14 +35,16 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-INK = colors.HexColor("#172438")
-SECONDARY = colors.HexColor("#3f5069")
-MUTED = colors.HexColor("#53627a")
-COBALT = colors.HexColor("#245ad1")
-COBALT_SOFT = colors.HexColor("#dce9f8")
-RULE = colors.HexColor("#e6edf6")
-SURFACE = colors.HexColor("#f6f8fc")
-SUCCESS = colors.HexColor("#126546")
+from skillgap.market.skill_coverage import SKILL_GROUPS, SkillGroupCoverage
+
+INK = colors.HexColor("#20251d")
+SECONDARY = colors.HexColor("#414b39")
+MUTED = colors.HexColor("#535d4b")
+CITRON = colors.HexColor("#c3e84f")
+CITRON_SOFT = colors.HexColor("#e2efb4")
+RULE = colors.HexColor("#d2d8c7")
+SURFACE = colors.HexColor("#f2f4ea")
+ACCENT_INK = colors.HexColor("#455721")
 
 MARGIN = 18 * mm
 WIDTH = A4[0] - 2 * MARGIN
@@ -75,6 +79,7 @@ CELL_HEAD = _style("cell_head", fontName="Helvetica-Bold", fontSize=8, leading=1
                    textColor=SECONDARY)
 FIGURE = _style("figure", fontName="Helvetica-Bold", fontSize=20, leading=24)
 FIGURE_LABEL = _style("figure_label", fontSize=8, leading=11, textColor=SECONDARY)
+LINK = _style("link", fontName="Helvetica-Bold", textColor=ACCENT_INK)
 
 
 def drawable(text: str) -> str:
@@ -135,12 +140,99 @@ class CoverageBar(Flowable):
 
     def draw(self) -> None:
         canvas = self.canv
-        canvas.setFillColor(COBALT_SOFT)
+        canvas.setFillColor(SURFACE)
         canvas.roundRect(0, 0, self.width, self.height, self.height / 2, stroke=0, fill=1)
         if self.fraction:
-            canvas.setFillColor(COBALT)
+            canvas.setFillColor(CITRON)
             canvas.roundRect(0, 0, max(self.height, self.width * self.fraction), self.height,
                              self.height / 2, stroke=0, fill=1)
+
+
+def _polygon(
+    canvas: Canvas, points: list[tuple[float, float]], *, stroke: int = 1, fill: int = 0
+) -> None:
+    path = canvas.beginPath()
+    path.moveTo(*points[0])
+    for point in points[1:]:
+        path.lineTo(*point)
+    path.close()
+    canvas.drawPath(path, stroke=stroke, fill=fill)
+
+
+def _brand_mark(canvas: Canvas, x: float, y: float) -> None:
+    # Match the two shapes and corner radius of frontend/public/brand/temporal-skills.svg.
+    canvas.saveState()
+    canvas.translate(x, y)
+    canvas.scale(0.22, 0.22)
+    canvas.setFillColor(CITRON)
+    canvas.roundRect(0, 0, 64, 64, 15, stroke=0, fill=1)
+    canvas.setFillColor(INK)
+    for points in (
+        [(11, 22), (30, 22), (39, 13), (53, 13), (53, 21), (42, 21), (33, 30), (11, 30)],
+        [(27, 34), (36, 34), (36, 44), (27, 53)],
+    ):
+        _polygon(canvas, [(px, 64 - py) for px, py in points], stroke=0, fill=1)
+    canvas.restoreState()
+
+
+class SkillRadar(Flowable):
+    """Six fixed axes with no vertex or adjoining edge for an unmeasured group."""
+
+    def __init__(self, counts: list[SkillGroupCoverage], width: float) -> None:
+        super().__init__()
+        self.counts = {item["group"]: item for item in counts}
+        self.width, self.height = width, 186
+
+    def draw(self) -> None:
+        canvas = self.canv
+        center = (self.width / 2, self.height / 2)
+
+        def point(axis: int, radius: float) -> tuple[float, float]:
+            angle = pi / 2 - 2 * pi * axis / len(SKILL_GROUPS)
+            return center[0] + radius * cos(angle), center[1] + radius * sin(angle)
+
+        radius = 64
+        canvas.setFillColor(SURFACE)
+        canvas.roundRect(0, 0, self.width, self.height, 8, stroke=0, fill=1)
+        canvas.setStrokeColor(MUTED)
+        canvas.setLineWidth(0.5)
+        canvas.setDash(1, 2)
+        for scale in (0.25, 0.5, 0.75, 1):
+            _polygon(canvas, [point(axis, radius * scale) for axis in range(len(SKILL_GROUPS))])
+        for axis in range(len(SKILL_GROUPS)):
+            canvas.line(*center, *point(axis, radius))
+        canvas.setDash()
+
+        vertices = []
+        for axis, (group, _) in enumerate(SKILL_GROUPS):
+            count = self.counts.get(group)
+            vertices.append(point(axis, radius * count["marked"] / count["total"])
+                            if count and count["total"] else None)
+
+        canvas.setFillColor(CITRON_SOFT)
+        canvas.setStrokeColor(ACCENT_INK)
+        canvas.setLineWidth(1.25)
+        for axis, vertex in enumerate(vertices):
+            neighbor = vertices[(axis + 1) % len(vertices)]
+            if vertex is not None and neighbor is not None:
+                _polygon(canvas, [center, vertex, neighbor], stroke=0, fill=1)
+                canvas.line(*vertex, *neighbor)
+        canvas.setFillColor(ACCENT_INK)
+        for vertex in vertices:
+            if vertex is not None:
+                canvas.circle(*vertex, 2.6, stroke=0, fill=1)
+
+        labels = ("Programming", "Data", "Infrastructure", "Security", "Delivery", "Other")
+        canvas.setFont("Helvetica", 8)
+        for axis, label in enumerate(labels):
+            x, y = point(axis, radius + 11)
+            canvas.setFillColor(INK if vertices[axis] is not None else MUTED)
+            if axis in (0, 3):
+                canvas.drawCentredString(x, y - 2, label)
+            elif axis < 3:
+                canvas.drawString(x + 2, y - 2, label)
+            else:
+                canvas.drawRightString(x - 2, y - 2, label)
 
 
 def _table(rows: list[list[Any]], widths: list[float], *, zebra: bool = True) -> Table:
@@ -195,9 +287,10 @@ class NumberedCanvas(Canvas):
             self.setLineWidth(0.6)
             self.line(MARGIN, A4[1] - 12 * mm, A4[0] - MARGIN, A4[1] - 12 * mm)
             self.line(MARGIN, 12 * mm, A4[0] - MARGIN, 12 * mm)
+            _brand_mark(self, MARGIN, A4[1] - 10 * mm - 3)
             self.setFont("Helvetica", 7.5)
             self.setFillColor(MUTED)
-            self.drawString(MARGIN, A4[1] - 10 * mm, self._header)
+            self.drawString(MARGIN + 20, A4[1] - 10 * mm, self._header)
             self.drawString(MARGIN, 8 * mm, self._footer)
             self.drawRightString(A4[0] - MARGIN, 8 * mm, f"Page {self.getPageNumber()} of {total}")
             super().showPage()
@@ -221,7 +314,81 @@ def _summary(gap: dict[str, Any], target: str) -> str:
     return f"{lead} The most named skills not yet on your list are {named}."
 
 
-def render_gap_pdf(gap: dict[str, Any], nearest: dict[str, Any] | None = None) -> bytes:
+def _radar_summary(counts: list[SkillGroupCoverage]) -> Table:
+    by_group = {item["group"]: item for item in counts}
+    rows = [[Paragraph("Skill group", CELL_HEAD), Paragraph("Marked", CELL_HEAD)]]
+    for group, label in SKILL_GROUPS:
+        item = by_group.get(group)
+        value = f"{item['marked']} of {item['total']}" if item else "No comparable skills"
+        rows.append([Paragraph(clean(label), CELL), Paragraph(value, CELL)])
+    chart_width = WIDTH * 0.53 - 12
+    count_width = WIDTH * 0.47
+    layout = Table([[SkillRadar(counts, chart_width), [
+        _table(rows, [count_width * 0.56, count_width * 0.44], zebra=False),
+        Spacer(1, 5),
+        Paragraph("The outer ring means you marked every comparable skill in the group.", SMALL),
+    ]]], colWidths=[WIDTH * 0.53, count_width], hAlign="LEFT")
+    layout.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (0, 0), 12),
+        ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    return layout
+
+
+def _linked(label: str, url: str) -> str:
+    try:
+        parts = urlsplit(url)
+        if parts.scheme in {"http", "https"} and parts.netloc:
+            href = escape(url, {'"': "&quot;"})
+            return f'<link href="{href}"><u>{label}</u></link>'
+    except ValueError:
+        pass
+    return label
+
+
+def _practice_task(item: dict[str, Any], *, summary: bool = False) -> list[Paragraph]:
+    skill = clean(item["skill_name"])
+    frequency = item.get("skill_share_pct")
+    evidence = (f"{item['postings']:,} of {item['matching_postings']:,} postings "
+                f"naming {skill} support this task.")
+    if summary and frequency is not None:
+        evidence = (f"{skill} appears in {share(frequency)} of postings in this comparison. "
+                    f"{evidence}")
+    rows = [
+        Paragraph(f"<b>{clean(item['title'])}</b>", BODY if summary else CELL),
+        Paragraph(evidence, SMALL),
+        Paragraph(f"<b>Practice suggestion</b> {clean(item['practice'])}",
+                  BODY if summary else CELL),
+    ]
+    example = next(iter(item["examples"]), None)
+    if example:
+        excerpt = example["excerpt"]
+        if summary:
+            excerpt = shorten(excerpt, width=210, placeholder="...")
+        title = _linked(clean(example.get("title") or "Source posting"),
+                        example.get("source_url") or "")
+        rows.append(Paragraph(f'"{clean(excerpt)}" ({title})', SMALL))
+    return rows
+
+
+def _start_here(item: dict[str, Any]) -> Table:
+    card = Table([[_practice_task(item, summary=True)]], colWidths=[WIDTH], hAlign="LEFT")
+    card.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), SURFACE),
+        ("LINEBEFORE", (0, 0), (0, -1), 3, CITRON),
+        ("LEFTPADDING", (0, 0), (-1, -1), 12),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+        ("TOPPADDING", (0, 0), (-1, -1), 9),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
+    ]))
+    return card
+
+
+def render_gap_pdf(
+    gap: dict[str, Any], nearest: dict[str, Any] | None = None, *, app_url: str | None = None
+) -> bytes:
     """A4 PDF bytes for a complete gap report (coverage must be measured)."""
     if gap.get("coverage") is None:
         raise ValueError("This comparison has no measured coverage to report")
@@ -231,26 +398,44 @@ def render_gap_pdf(gap: dict[str, Any], nearest: dict[str, Any] | None = None) -
     months = month_range(profile["window"])
     place = filters.get("country") or "every location"
     generated = datetime.fromisoformat(gap["generated_at"]).astimezone(UTC)
+    learning = gap.get("learning_tasks") or []
+    learning_preparing = gap.get("learning_tasks_preparing", False)
+    counts = gap.get("skill_coverage") or []
     story: list[Any] = [
         Paragraph("SKILLS GAP REPORT", _style("eyebrow", fontName="Helvetica-Bold", fontSize=8,
-                                              textColor=COBALT, leading=11)),
+                                              textColor=ACCENT_INK, leading=11)),
         Spacer(1, 4),
         Paragraph(clean(target), TITLE),
         Paragraph(
             clean(f"{pathway} pathway" if filters.get("target_role_label") else "Whole pathway")
-            + f" &middot; {clean(place)} &middot; postings from {clean(months)}", SUBTITLE),
+            + f" &middot; {clean(place)} &middot; postings from {clean(months)}"
+            + (" &middot; " + clean(KIND_NAMES.get(filters["kind"], "All skill types"))
+               if filters.get("kind") not in (None, "all") else ""), SUBTITLE),
         Spacer(1, 12),
         _figures([
             (f"{gap['coverage']['covered']} of {gap['coverage']['top_n']}",
              "most named skills on your list"),
             (share(gap["coverage"]["share_weighted_pct"]), "coverage, weighted by how often named"),
-            (f"{profile['total_postings']:,}", f"postings analysed, {months}"),
+            (f"{profile['total_postings']:,}", "postings analysed"),
         ]),
         Spacer(1, 10),
         CoverageBar((gap["coverage"]["share_weighted_pct"] or 0) / 100),
         Spacer(1, 10),
         Paragraph(_summary(gap, target), BODY),
     ]
+    if counts:
+        story += [Paragraph("Skill overlap by group", HEADING), Spacer(1, 5),
+                  _radar_summary(counts)]
+    if learning:
+        story += [KeepTogether([Paragraph("Start here", HEADING), _start_here(learning[0])])]
+    elif gap["gaps"]:
+        message = ("Practice evidence is still being prepared."
+                   if learning_preparing else "No supported practice task is available yet.")
+        story += [Paragraph("Start here", HEADING), Paragraph(message, BODY)]
+    if app_url:
+        story += [Spacer(1, 12), Paragraph(_linked("Open this comparison in Temporal Skills",
+                                                  app_url), LINK)]
+    details_start = len(story)
 
     covered = [item for item in gap["top_skills"] if item["known"]]
     if covered:
@@ -280,9 +465,7 @@ def render_gap_pdf(gap: dict[str, Any], nearest: dict[str, Any] | None = None) -
                  for index, item in enumerate(gap["gaps"], start=1)]
         story.append(_table(rows, [WIDTH * w for w in (0.06, 0.3, 0.22, 0.14, 0.12, 0.16)]))
 
-    learning = gap.get("learning_tasks") or []
-    learning_preparing = gap.get("learning_tasks_preparing", False)
-    if learning or learning_preparing:
+    if len(learning) > 1 or (learning_preparing and learning):
         story += [
             CondPageBreak(50 * mm),
             Paragraph("What to learn next", HEADING),
@@ -293,27 +476,8 @@ def render_gap_pdf(gap: dict[str, Any], nearest: dict[str, Any] | None = None) -
                 "Some evidence is still being prepared. Reopen the web report for those tasks.",
                 SMALL,
             ))
-        for item in learning:
-            example: dict[str, Any] = next(iter(item["examples"]), {})
-            title = clean(example.get("title", ""))
-            url = example.get("source_url") or ""
-            try:
-                parts = urlsplit(url)
-                if parts.scheme in {"http", "https"} and parts.netloc:
-                    href = escape(url, {'"': "&quot;"})
-                    title = f'<link href="{href}">{title}</link>'
-            except ValueError:
-                pass
-            task_story = [
-                Spacer(1, 6),
-                Paragraph(f"<b>{clean(item['title'])}</b>", CELL),
-                Paragraph(f"{item['postings']:,} of {item['matching_postings']:,} postings "
-                          f"naming {clean(item['skill_name'])} support this task.", SMALL),
-                Paragraph(f"<b>Practice suggestion</b> {clean(item['practice'])}", CELL),
-            ]
-            if example:
-                task_story.append(Paragraph(f'"{clean(example["excerpt"])}" ({title})', SMALL))
-            story.append(KeepTogether(task_story))
+        for item in learning[1:]:
+            story.append(KeepTogether([Spacer(1, 6), *_practice_task(item)]))
 
     alongside = (gap.get("alongside") or {}).get("items") or []
     if alongside:
@@ -348,7 +512,7 @@ def render_gap_pdf(gap: dict[str, Any], nearest: dict[str, Any] | None = None) -
             for example in match["examples"]:
                 posted = day(datetime.fromisoformat(example["posted_at"]))
                 rows.append([
-                    Paragraph(f"<b>{clean(example['title'])}</b><br/><font color='#53627a'>"
+                    Paragraph(f"<b>{clean(example['title'])}</b><br/><font color='#535d4b'>"
                               + (f"{clean(example['company'])} &middot; "
                                  if clean(example["company"]) else "")
                               + f"posted {posted}; may be closed</font>", CELL),
@@ -406,6 +570,8 @@ def render_gap_pdf(gap: dict[str, Any], nearest: dict[str, Any] | None = None) -
             for item in gap["other_known"])
         story += [Paragraph("Your other marked skills", HEADING), Paragraph(names, BODY)]
 
+    if len(story) > details_start:
+        story.insert(details_start, PageBreak())
     story += [PageBreak(), Paragraph("Method and sources", HEADING)]
     for text in [
         f"<b>What is counted.</b> {clean(profile['percentage_definition'])}. A posting counts once "
@@ -417,6 +583,10 @@ def render_gap_pdf(gap: dict[str, Any], nearest: dict[str, Any] | None = None) -
         "<b>Coverage.</b> The share of the 30 most named skills that you marked, and the same "
         "weighted by how often each is named. It compares your list with what postings name; it "
         "does not measure readiness or competence.",
+        *(["<b>Skill overlap by group.</b> The radar sorts the same skills by their taxonomy "
+           "category and gives each skill equal weight within its group. An axis has a dot "
+           "when the comparison contains skills from that group. A dot at the centre means "
+           "you marked zero of them."] if counts else []),
         "<b>Your skills.</b> Skills you marked by hand or confirmed from a CV. Nothing else about "
         "you is used, and no CV is stored.",
     ]:

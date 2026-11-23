@@ -1,8 +1,10 @@
 """Specific roles come from title rules first, then JobBERT within the posting's family."""
 
+from collections import Counter
+
 import pytest
 
-from skillgap.market.nearest import rank_targets, similarity
+from skillgap.market.nearest import rank_targets, role_skill_coverage, similarity
 from skillgap.market.roles import (
     JOBBERT_FAMILIES,
     ROLES,
@@ -100,3 +102,21 @@ def test_targets_are_ranked_with_the_shared_skills_behind_them():
     ranked = rank_targets(["python", "git"], profiles, {"python": "Python", "git": "Git"})
     assert [item["label"] for item in ranked] == ["data and AI", "Android developer"]
     assert ranked[0]["shared_skills"] == ["Python"] and "shares" not in ranked[0]
+
+
+def test_role_coverage_uses_common_skills_and_distinguishes_zero_from_no_group():
+    counts = Counter({"python": 34, "sql": 24, "git": 16, "other": 15, "rare": 14})
+    groups = role_skill_coverage({"python", "rare"}, counts, 100, {
+        "python": "Languages", "sql": "Databases", "git": "Delivery and testing",
+        "rare": "Cloud and systems",
+    })
+    assert {item["group"]: (item["marked"], item["total"]) for item in groups} == {
+        "programming": (1, 1), "data": (0, 1), "delivery": (0, 1), "other": (0, 1),
+    }
+
+
+def test_role_coverage_caps_the_skill_set_and_breaks_count_ties_by_id():
+    counts = Counter({f"skill:{index:02}": 40 for index in reversed(range(32))})
+    assert role_skill_coverage({"skill:29", "skill:30"}, counts, 200, {}) == [
+        {"group": "other", "marked": 1, "total": 30},
+    ]

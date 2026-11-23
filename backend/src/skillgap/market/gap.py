@@ -20,6 +20,7 @@ from skillgap.market.explanations import CAVEATS, ROLE_LABELS
 from skillgap.market.profiles import pooled_profile
 from skillgap.market.role_store import role_trend
 from skillgap.market.roles import MIN_ROLE_POSTINGS, ROLE_BY_ID
+from skillgap.market.skill_coverage import group_skill_coverage, skill_categories
 from skillgap.market.skill_sets import ensure_skill_sets
 from skillgap.market.statistics import trend_report
 from skillgap.taxonomy.wikidata_store import broader_map
@@ -32,6 +33,11 @@ COVERAGE_THRESHOLDS = (50, 70, 90)
 EXAMPLE_POSTINGS = 3
 # An example that names one skill the student knows is "100% covered" but says little.
 MIN_EXAMPLE_SKILLS = 3
+
+
+def minimum_skill_support(total_postings: int) -> int:
+    # Keep the floor at 30 for large cohorts and use roughly 15% for small ones.
+    return min(MIN_SKILL_POSTINGS, max(1, ceil(total_postings * SMALL_COHORT_SKILL_SHARE)))
 
 
 def latest_change(skill: dict[str, Any]) -> dict[str, Any] | None:
@@ -62,10 +68,7 @@ def assemble_gap(
     # An absolute floor of 30 excludes every skill in a valid but narrow cohort
     # (for example, 44 Kenya postings). Keep 30 for larger cohorts and require
     # roughly 15% support when fewer than 200 postings are selected.
-    minimum_skill_postings = min(
-        MIN_SKILL_POSTINGS,
-        max(1, ceil(profile["total_postings"] * SMALL_COHORT_SKILL_SHARE)),
-    )
+    minimum_skill_postings = minimum_skill_support(profile["total_postings"])
     changes = {skill["skill_id"]: latest_change(skill) for skill in trend["skills"]}
     names = {skill["skill_id"]: skill["name"] for skill in trend["skills"]}
     rows = [
@@ -263,6 +266,7 @@ async def build_gap(
     kind: str,
     known_ids: list[str],
     target_role: str | None = None,
+    include_skill_groups: bool = False,
 ) -> dict[str, Any]:
     specific = ROLE_BY_ID.get(target_role or "")
     if target_role and (specific is None or specific.family != role):
@@ -279,6 +283,10 @@ async def build_gap(
         await broader_map(session, taxonomy_version) if taxonomy_version else (None, {})
     )
     body = assemble_gap(trend, known_ids, kind, narrower_of=narrower_of)
+    if include_skill_groups and body["top_skills"]:
+        measured = [(item["skill_id"], item["known"]) for item in body["top_skills"]]
+        categories = await skill_categories(session, taxonomy_version, (key for key, _ in measured))
+        body["skill_coverage"] = group_skill_coverage(measured, categories)
     if specific and body["profile"]["total_postings"] < MIN_ROLE_POSTINGS:
         raise ValueError(f"{specific.name} has fewer than {MIN_ROLE_POSTINGS} postings")
     match = None
