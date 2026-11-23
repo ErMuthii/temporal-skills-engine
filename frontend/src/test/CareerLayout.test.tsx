@@ -52,7 +52,10 @@ test("the menu button controls the links, and the account menu never hides insid
   expect(within(nav).getByRole("link", { name: "My skills" })).toBeInTheDocument();
   // Resetting is an action, not a destination: it lives beside the filters, not in the menu.
   expect(within(nav).queryByRole("link", { name: "Reset my choices" })).toBeNull();
-  fireEvent.keyDown(screen.getByRole("button", { name: "Close" }), { key: "Escape" });
+  const link = within(nav).getByRole("link", { name: "My skills" });
+  link.focus();
+  fireEvent.keyDown(link, { key: "Escape" });
+  expect(menu).toHaveFocus();
   expect(nav).toHaveAttribute("data-open", "false");
 });
 

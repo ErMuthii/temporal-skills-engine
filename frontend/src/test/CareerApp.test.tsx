@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -121,7 +122,7 @@ function mockApi(
     role_family: null as string | null,
     known_skill_ids: [] as string[],
   },
-  options: { roleReport?: unknown; report?: unknown; usage?: unknown } = {},
+  options: { roleReport?: unknown; report?: unknown; usage?: unknown; learningTasks?: unknown } = {},
 ) {
   let preferences = initial;
   const fetcher = vi.fn(
@@ -170,6 +171,8 @@ function mockApi(
             ],
           }),
         };
+      if (url.includes("/learning-tasks?") && options.learningTasks)
+        return { ok: true, json: async () => options.learningTasks };
       if (url.includes("/trends?"))
         return {
           ok: true,
@@ -343,21 +346,21 @@ const moversReport = {
   })),
 };
 
-test("the landing page starts from your skills and leads with every month combined", async () => {
+test("Explore leads with pooled evidence and keeps pathway and CV tools available", async () => {
   const fetcher = mockApi(undefined, { roleReport: moversReport });
   renderPages();
   expect(
     await screen.findByRole("heading", {
       level: 1,
-      name: "Start with the skills you have",
+      name: "Which skills do employers name?",
     }),
   ).toBeInTheDocument();
   expect(
     await screen.findByText(
-      /see which skills Aug–Sep 2026 tech postings name most often/,
+      /the skills Aug–Sep 2026 tech postings name most often/,
     ),
   ).toBeInTheDocument();
-  // CV first, then the pathway, then the pooled list; no setup form blocks the page.
+  // Reading and keyboard order follow the ranking, then the pathway and optional CV.
   const cv = await screen.findByRole("region", {
     name: "Find the skills your CV already names",
   });
@@ -368,10 +371,10 @@ test("the landing page starts from your skills and leads with every month combin
     name: "Most named in digital tech postings",
   });
   expect(
-    cv.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING,
+    top.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(
-    target.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING,
+    target.compareDocumentPosition(cv) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(top).toHaveTextContent("Aug–Sep 2026 combined, from 80 postings.");
   expect(
@@ -572,7 +575,7 @@ test("a failed profile request remains an error with a retry", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(
     await screen.findByRole("heading", {
-      name: "Start with the skills you have",
+      name: "Which skills do employers name?",
     }),
   ).toBeInTheDocument();
 });
@@ -803,6 +806,7 @@ test("the bubble overview stays available beside the same detail panel", async (
   fireEvent.click(
     await screen.findByRole("button", { name: "Bubble overview" }),
   );
+  await act(() => vi.dynamicImportSettled());
   const visual = await screen.findByRole("group", {
     name: /Interactive skill bubbles/i,
   });
@@ -959,4 +963,44 @@ test("the usage block stays hidden when groups were not built", async () => {
   expect(
     screen.queryByRole("region", { name: "How postings use this skill" }),
   ).toBeNull();
+});
+
+test("My skills links from a Cybersecurity month to pooled Python learning tasks", async () => {
+  const fetcher = mockApi(undefined, {
+    report: {
+      ...report,
+      skills: report.skills.map((skill) =>
+        skill.skill_id === "python" ? { ...skill, skill_id: "skill:python" } : skill,
+      ),
+    },
+    learningTasks: {
+      state: "available",
+      matching_postings: 400,
+      items: [{
+        id: "python-analysis",
+        title: "Explore and analyse data with Python",
+        practice: "Summarise a dataset and chart one finding.",
+        postings: 8,
+        examples: [],
+      }],
+    },
+  });
+  render(
+    <MemoryRouter initialEntries={["/my-skills?role=cybersecurity&country=United+States&period=2026-08&kind=tool"]}>
+      <SharedFiltersProvider>
+        <Routes>
+          <Route path="/skills" element={<CareerDashboard page="skills" />} />
+          <Route path="/my-skills" element={<CareerDashboard page="my-skills" />} />
+        </Routes>
+      </SharedFiltersProvider>
+    </MemoryRouter>,
+  );
+  const links = await screen.findByRole("region", { name: "What to learn next" });
+  fireEvent.click(within(links).getByRole("link", { name: "Python · Data & AI" }));
+  expect(await screen.findByRole("heading", {
+    name: "Explore and analyse data with Python",
+  })).toBeVisible();
+  expect(fetcher.mock.calls.some(([url]) =>
+    url.endsWith("/skills/skill%3Apython/learning-tasks?role=data_ai"),
+  )).toBe(true);
 });

@@ -1,7 +1,8 @@
+import { LearningTaskShortlist } from "./LearningTasks";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Download } from "lucide-react";
-import { apiBaseUrl } from "./DashboardLayout";
+import { apiBaseUrl } from "./apiBaseUrl";
 import { readApi, useApiFetch } from "./authApi";
 import { pathways, useSharedFilter, type RoleFamily } from "./CareerApp";
 import {
@@ -550,7 +551,7 @@ export default function CareerGap() {
   const includes = [
     `All ${gap.gaps.length} gaps, with each skill's latest monthly change`,
     gap.alongside?.items.length
-      ? `${gap.alongside.items.length} skills often named alongside yours`
+      ? `${gap.alongside.items.length} ${gap.alongside.items.length === 1 ? "skill" : "skills"} often named alongside yours`
       : null,
     gap.posting_match ? "Example postings you already mostly match" : null,
     "The pathways and roles closest to your skills",
@@ -702,10 +703,8 @@ export default function CareerGap() {
                 ` Compared skills appear in at least ${gap.coverage.minimum_skill_postings} postings in this view.`}
             </p>
             <p className="career-mygap-metric">
-              <strong>
-                {gap.coverage.covered} of {gap.coverage.top_n}
-              </strong>{" "}
-              of the {kindNote} these postings name most often are on your list.
+              <strong>{formatShare(gap.coverage.share_weighted_pct ?? 0)}</strong>
+              <span>Weighted skill coverage</span>
             </p>
             <div
               className="career-mygap-meter"
@@ -717,9 +716,8 @@ export default function CareerGap() {
               />
             </div>
             <p>
-              Weighted by how often each is named, that is{" "}
-              {formatShare(gap.coverage.share_weighted_pct ?? 0)} coverage, from{" "}
-              {postingsLabel(gap.profile.total_postings)}.
+              You marked {gap.coverage.covered} of the {gap.coverage.top_n} {kindNote} these postings name most often.
+              Coverage weights each skill by how often it appears across {postingsLabel(gap.profile.total_postings)}.
               {halfBand &&
                 ` You have at least half the named skills in ${formatShare(halfBand.share_pct ?? 0)} of these postings.`}
               {(gap.coverage.via_related ?? 0) > 0 && (
@@ -741,37 +739,7 @@ export default function CareerGap() {
                 </>
               )}
             </p>
-            {gap.gaps.length > 0 && (
-              <>
-                <h3>Biggest gaps</h3>
-                <ol className="career-mygap-top">
-                  {gap.gaps.slice(0, PREVIEW_GAPS).map((item) => (
-                    <li key={item.skill_id}>
-                      <Link
-                        to={
-                          "/skills?" +
-                          new URLSearchParams({
-                            skill: item.skill_id,
-                            role: target,
-                          }).toString()
-                        }
-                      >
-                        {item.name}
-                      </Link>
-                      <span>
-                        {formatShare(item.share_pct ?? 0)} of postings
-                      </span>
-                      {item.via_related && item.via_related.length > 0 && (
-                        <span className="career-mygap-related">
-                          Related: you marked{" "}
-                          {item.via_related.map((row) => row.name).join(", ")}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              </>
-            )}
+
           </div>
           <aside className="career-mygap-download" aria-label="Full report">
             <h3>The full report also includes</h3>
@@ -800,8 +768,47 @@ export default function CareerGap() {
               </p>
             )}
           </aside>
+          {gap.gaps.length > 0 && (
+            <div className="career-mygap-evidence">
+              <h3 id="biggest-gaps-title">Biggest gaps</h3>
+              <ol className="career-mygap-top" aria-labelledby="biggest-gaps-title">
+                {gap.gaps.slice(0, PREVIEW_GAPS).map((item) => (
+                  <li key={item.skill_id}>
+                    <Link
+                      to={
+                        "/skills?" +
+                        new URLSearchParams({
+                          skill: item.skill_id,
+                          role: target,
+                        }).toString()
+                      }
+                    >
+                      {item.name}
+                    </Link>
+                    <span>
+                      {formatShare(item.share_pct ?? 0)} of postings
+                    </span>
+                    {item.via_related && item.via_related.length > 0 && (
+                      <span className="career-mygap-related">
+                        Related: you marked{" "}
+                        {item.via_related.map((row) => row.name).join(", ")}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
         </section>
       )}
+      {gap.coverage && <LearningTaskShortlist
+        apiFetch={apiFetch}
+        batchId={gap.provenance.batch_id}
+        skills={gap.gaps}
+        role={gap.filters.role}
+        country={gap.filters.country}
+        targetRole={gap.filters.target_role}
+      />}
       {targetPicker}
       {closest}
       <footer className="career-method-note">

@@ -28,6 +28,26 @@ if [[ ! -d "$release" ]]; then
   ln -s "$shared/models/artifacts/cv-model" "$staging/models/artifacts/cv-model"
   mv "$staging" "$release"
 fi
+snapshot="$release/deploy/presentation-snapshot.json"
+bundle_file=""
+if [[ -f "$snapshot" ]]; then
+  read -r MARKET_PRESENTATION_BATCH_ID asset_id asset_sha < <(python3 - "$snapshot" <<'PYDATA'
+import json
+import re
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as stream:
+    snapshot = json.load(stream)
+batch, asset, sha = snapshot["batch_id"], snapshot["asset_id"], snapshot["sha256"]
+if not re.fullmatch("[a-f0-9]{64}", batch) or not re.fullmatch("[a-f0-9]{64}", sha):
+    raise SystemExit("Invalid presentation batch or checksum")
+if not isinstance(asset, int) or asset < 1:
+    raise SystemExit("Invalid presentation asset ID")
+print(batch, asset, sha)
+PYDATA
+  )
+  export MARKET_PRESENTATION_BATCH_ID
+fi
 dc() {
   docker compose --project-name temporal-skills-engine-production \
     --project-directory "$release" --env-file "$shared/.env.production" \
@@ -54,6 +74,7 @@ restarting=false
 rollback() {
   code=$?
   trap - EXIT
+  if [[ -n "$bundle_file" ]]; then rm -f -- "$bundle_file"; fi
   if [[ "$code" != 0 ]]; then
     echo 'Deployment failed; restoring previous application images' >&2
     docker image tag "$old_backend" "$backend_image"
@@ -74,6 +95,21 @@ dc build backend
 dc build frontend
 "$state/backup-production.sh"
 dc run --rm --no-deps backend uv run --no-sync alembic upgrade head
+if [[ -f "$snapshot" ]]; then
+  : "${PRESENTATION_ASSET_TOKEN:?The GitHub runner token is needed to fetch the snapshot}"
+  bundle_file="$(mktemp "$state/.learning-tasks.XXXXXX")"
+  curl --fail --silent --show-error --location --retry 3 \
+    --header "Authorization: Bearer $PRESENTATION_ASSET_TOKEN" \
+    --header "Accept: application/octet-stream" \
+    --output "$bundle_file" \
+    "${GITHUB_API_URL:-https://api.github.com}/repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
+  printf '%s  %s\n' "$asset_sha" "$bundle_file" | sha256sum --check --status
+  dc run --rm --no-deps -T backend uv run --no-sync python -m skillgap.market.cli \
+    learning-tasks --batch-id "$MARKET_PRESENTATION_BATCH_ID" \
+    --import-snapshot /dev/stdin < "$bundle_file"
+  rm -f -- "$bundle_file"
+  bundle_file=""
+fi
 restarting=true
 dc up -d --no-build --wait --wait-timeout 180 db backend frontend edge
 dc exec -T backend python - <<'PY'
@@ -88,6 +124,28 @@ for _ in range(60):
 else:
     raise SystemExit('CV model did not become ready')
 PY
+if [[ -f "$snapshot" ]]; then
+  dc exec -T backend uv run --no-sync python - <<'PYDATA'
+import asyncio
+from time import monotonic
+
+from skillgap.core.config import settings
+from skillgap.database.session import SessionFactory
+from skillgap.market.learning_task_store import learning_snapshot_ready, learning_task_report
+
+async def verify():
+    async with SessionFactory() as session:
+        batch = settings.market_presentation_batch_id
+        assert batch and await learning_snapshot_ready(session, batch)
+        for skill, role in [("skill:python", "data_ai"), ("skill:aws", "infrastructure")]:
+            start = monotonic()
+            report = await learning_task_report(session, batch, skill, role=role)
+            assert report["state"] == "available" and report["matching_postings"] > 1_000
+            print(f"{skill} ready: {report['matching_postings']:,} postings ({monotonic()-start:.2f}s)")
+
+asyncio.run(verify())
+PYDATA
+fi
 # Test HTTPS through Caddy as well as container-local health.
 curl --fail --silent --show-error --retry 3 --retry-delay 2 \
   https://skills.ericmuthii.dev/api/v1/health > /dev/null

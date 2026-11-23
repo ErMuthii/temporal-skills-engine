@@ -1,5 +1,6 @@
 """Real PostgreSQL import → inference → trend/evidence API on synthetic posts."""
 
+import gzip
 import hashlib
 import json
 import os
@@ -64,14 +65,16 @@ async def market_factory():
         await engine.dispose()
 
 
-def synthetic_corpus(tmp_path):
+def synthetic_corpus(tmp_path, descriptions=None):
     records = []
-    for index in range(4):
+    for index in range(len(descriptions) if descriptions is not None else 4):
         description = (
             f"Synthetic posting {index}. Python and Python are used. "
             if index != 1
             else "Synthetic role without any explicit skill names. "
         ) + "Build reliable services with our collaborative engineering team. " * 5
+        if descriptions is not None:
+            description = descriptions[index] + " " + description
         records.append(
             PostingRecord(
                 posting_key=digest_json(["synthetic", index]),
@@ -102,7 +105,7 @@ def synthetic_corpus(tmp_path):
     manifest = {
         **identity,
         "corpus_id": corpus_id,
-        "posting_count": 4,
+        "posting_count": len(records),
         "created_at": datetime.now(UTC).isoformat(),
         "source_url": "https://example.com/dataset",
         "source_version": "synthetic",
@@ -478,3 +481,128 @@ async def test_openjob_schema_freeze_import_and_inference(market_factory, tmp_pa
         report = await trend_report(session, result["batch_id"])
         assert report["total_postings"] == 1
         assert any(skill["name"] == "Python" for skill in report["skills"])
+
+
+async def test_learning_tasks_deduplicate_postings_and_respect_scope(
+    market_factory, tmp_path, monkeypatch,
+):
+    from skillgap.market import learning_task_store
+
+    monkeypatch.setattr(learning_task_store, "MIN_MATCHING_POSTINGS", 1)
+    monkeypatch.setattr(learning_task_store, "MIN_SUPPORT", 1)
+    path, corpus_id = synthetic_corpus(tmp_path, descriptions=(
+        "Build REST APIs using Python. Build REST APIs using Python again.",
+        "Build REST APIs using Python or Go.",
+        "Build REST APIs using Python.",
+        "Use Python for data analysis.",
+    ))
+    async with market_factory() as session:
+        await import_corpus(session, path)
+        batch = await batch_extract(session, corpus_id, "dictionary")
+        pending = await learning_task_store.learning_task_report(
+            session, batch["batch_id"], "skill:python", role=None,
+        )
+        assert pending["state"] == "preparing"
+        built = await learning_task_store.build_learning_task_index(
+            session, batch["batch_id"], "skill:python",
+        )
+        assert built == {"state": "ready", "matching_postings": 4}
+        body = await learning_task_store.learning_task_report(
+            session, batch["batch_id"], "skill:python", role="software_engineering",
+            period="2025-01", country="United States",
+        )
+        assert body["state"] == "available"
+        assert body["matching_postings"] == 2
+        (item,) = body["items"]
+        assert (item["id"], item["postings"]) == ("python-apis", 1)
+        (example,) = item["examples"]
+        offset = example["start_char"] - example["excerpt_start_char"]
+        assert example["excerpt"][offset:offset + len("Python")] == "Python"
+
+
+async def test_learning_tasks_use_every_matching_posting(market_factory, tmp_path):
+    from skillgap.market.learning_task_bundle import export_learning_tasks, import_learning_tasks
+    from skillgap.market.learning_task_store import (
+        build_learning_task_snapshot,
+        learning_task_report,
+    )
+
+    path, corpus_id = synthetic_corpus(
+        tmp_path, descriptions=("Build REST APIs using Python.",) * 1_003,
+    )
+    async with market_factory() as session:
+        await import_corpus(session, path)
+        batch = await batch_extract(session, corpus_id, "dictionary")
+        prepared = await build_learning_task_snapshot(session, batch["batch_id"])
+        assert prepared["state"] == "ready"
+        assert prepared["postings_with_mentions"] == 1_003
+        assert await build_learning_task_snapshot(session, batch["batch_id"]) == prepared
+        artifact = tmp_path / "learning-tasks.json.gz"
+        exported = await export_learning_tasks(session, batch["batch_id"], artifact)
+        # A separate database restore may allocate different numeric evidence IDs.
+        with gzip.open(artifact, "rt", encoding="utf-8") as stream:
+            bundle = json.load(stream)
+        for reference in bundle["references"]:
+            reference["source_id"] += 100_000
+        for entry in bundle["entries"].values():
+            for pointers in entry["matches"].values():
+                for pointer in pointers:
+                    pointer[1] += 100_000
+        with gzip.open(artifact, "wt", encoding="utf-8") as stream:
+            json.dump(bundle, stream)
+        imported = await import_learning_tasks(session, batch["batch_id"], artifact)
+        assert exported["source_pointers"] == imported["source_pointers"] == 1_003
+        report = await learning_task_report(
+            session, batch["batch_id"], "skill:python", role="software_engineering",
+        )
+        trend = await trend_report(session, batch["batch_id"], role="software_engineering")
+        python = next(skill for skill in trend["skills"] if skill["skill_id"] == "skill:python")
+        assert report["matching_postings"] == python["unique_postings"] == 1_003
+        (item,) = report["items"]
+        assert item["postings"] == 1_003
+        assert len(item["examples"]) == 3
+
+
+async def test_cybersecurity_retirement_publishes_a_new_version(
+    market_factory, tmp_path, monkeypatch,
+):
+    from skillgap.market import llm_merge
+
+    source, corpus_id = synthetic_corpus(tmp_path, descriptions=(
+        "Work in Cybersecurity and triage alerts in SIEM.",
+        "Cybersecurity experience requested.",
+        "Maintain detection rules in SIEM.",
+        "Use Python for data analysis.",
+    ))
+    async with market_factory() as session:
+        await import_corpus(session, source)
+        parent = await batch_extract(session, corpus_id, "dictionary")
+        await session.commit()
+        schema = session.bind.get_execution_options()["schema_translate_map"][None]
+
+    # The publication CLI uses psycopg directly. Point it at the same disposable schema.
+    connect = llm_merge.psycopg.connect
+    monkeypatch.setattr(
+        llm_merge.psycopg, "connect",
+        lambda _url, **kwargs: connect(
+            os.environ["TEST_DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://"),
+            options=f"-c search_path={schema}", **kwargs,
+        ),
+    )
+    manifest = tmp_path / "published.json"
+    manifest.write_text(json.dumps({"batch_id": parent["batch_id"]}))
+    llm_merge.curate_reports(tmp_path, parent["batch_id"], retire_cybersecurity=True, publish=False)
+    assert json.loads(manifest.read_text())["batch_id"] == parent["batch_id"]
+    llm_merge.curate_reports(tmp_path, parent["batch_id"], retire_cybersecurity=True, publish=True)
+    child = json.loads(manifest.read_text())["batch_id"]
+    assert child != parent["batch_id"]
+    async with market_factory() as session:
+        old = await trend_report(session, parent["batch_id"])
+        new = await trend_report(session, child)
+        assert new["batch_status"] == old["batch_status"] == "completed"
+        assert new["total_postings"] == old["total_postings"] == 4
+        assert new["extraction_config"]["reporting_retired_domain_ids"] == ["skill:cybersecurity"]
+        old_names = {row["name"] for row in old["skills"]}
+        new_names = {row["name"] for row in new["skills"]}
+        assert old_names - new_names == {"Cybersecurity"}
+        assert "SIEM" in new_names

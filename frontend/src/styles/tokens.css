@@ -1,4 +1,4 @@
-/* Design tokens. Admin defaults live on :root; the student shell overrides colours in career.css. */
+/* Design tokens. Carbon & Citron defaults to the dark workbench. Student routes switch the document palette. */
 :root {
   color-scheme: dark;
   font-family: var(--font-ui);
@@ -38,43 +38,45 @@
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  --duration-fast: 120ms;
+  --duration-fast: 150ms;
   --duration-base: 180ms;
   --duration-slow: 240ms;
 
-  /* The student canvas also paints <html> behind the scoped shell. */
-  --career-canvas: #f5f7fb;
+  --space-panel: 1.5rem;
+  --space-section: 2rem;
 
-  --background: #101011;
-  --foreground: #eeeeef;
-  --card: #19191b;
-  --card-foreground: #eeeeef;
-  --popover: #202023;
-  --popover-foreground: #eeeeef;
-  --primary: #abc5ff;
-  --primary-foreground: #10264c;
-  --secondary: #29292c;
-  --secondary-foreground: #eeeeef;
-  --muted: #212124;
-  --muted-foreground: #aaaab3;
-  --accent: #2b2b30;
-  --accent-foreground: #ffffff;
-  --destructive: #ffaca3;
-  --border: #333338;
-  --input: #414149;
-  --ring: #abc5ff;
-  --sidebar: #18181a;
-  --sidebar-foreground: #dfdfe4;
-  --sidebar-primary: #abc5ff;
-  --sidebar-primary-foreground: #10264c;
-  --sidebar-accent: #2c2c30;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #303034;
-  --sidebar-ring: #abc5ff;
-  --success: #a4d9b5;
-  --success-surface: #1b3025;
-  --warning: #e5c58a;
-  --warning-surface: #30291d;
+  --background: #20251d;
+  --foreground: #f2f4ea;
+  --card: #292f26;
+  --card-foreground: var(--foreground);
+  --popover: #30372b;
+  --popover-foreground: var(--foreground);
+  --primary: #cbef75;
+  --primary-foreground: #20251d;
+  --primary-ink: var(--primary);
+  --primary-edge: var(--primary);
+  --secondary: #394234;
+  --secondary-foreground: var(--foreground);
+  --muted: #32392e;
+  --muted-foreground: #bbc4b2;
+  --accent: #424c37;
+  --accent-foreground: #f6f9ee;
+  --destructive: #ffaaa3;
+  --border: #485040;
+  --input: #838d79;
+  --ring: var(--primary);
+  --sidebar: #252b21;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --success: #9cddc2;
+  --success-surface: #21392f;
+  --warning: #f0c885;
+  --warning-surface: #3b3021;
 }
 @theme inline {
   --font-sans: var(--font-ui);
@@ -88,6 +90,8 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
+  --color-primary-edge: var(--primary-edge);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);

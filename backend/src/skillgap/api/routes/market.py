@@ -3,7 +3,7 @@
 import re
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
@@ -15,6 +15,12 @@ from skillgap.database.models import MarketBatch, MarketCorpus, MarketPosting, U
 from skillgap.market.explanations import ExplanationError, explain_skill
 from skillgap.market.gap import build_gap
 from skillgap.market.gap_pdf import render_gap_pdf
+from skillgap.market.learning_task_store import (
+    learning_snapshot_ready,
+    learning_task_report,
+    prepare_learning_task_index,
+    reserve_learning_task_build,
+)
 from skillgap.market.narrative import explain_with_writer
 from skillgap.market.nearest import nearest_targets
 from skillgap.market.report_transport import (
@@ -123,6 +129,11 @@ async def batches(session: DatabaseSession, corpus_id: str | None = None) -> dic
         query = select(MarketBatch).order_by(MarketBatch.created_at.desc()).limit(30)
         if corpus_id:
             query = query.where(MarketBatch.corpus_id == corpus_id)
+        pinned = settings.market_presentation_batch_id
+        if pinned:
+            if not await learning_snapshot_ready(session, pinned):
+                raise HTTPException(503, "The presentation snapshot is unavailable")
+            query = query.where(MarketBatch.batch_id == pinned, MarketBatch.status == "completed")
         rows = await session.scalars(query)
         return {
             "items": [
@@ -194,6 +205,31 @@ async def evidence(
                 session, batch_id, skill_id, period=period, role=role, country=country, limit=limit
             )
         }
+    except SQLAlchemyError as error:
+        raise database_error() from error
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+
+
+@router.get("/batches/{batch_id}/skills/{skill_id}/learning-tasks")
+async def learning_tasks(
+    batch_id: str,
+    skill_id: str,
+    session: DatabaseSession,
+    background: BackgroundTasks,
+    role: Role | None = None,
+    country: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+    period: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None,
+    target_role: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+) -> dict[str, Any]:
+    try:
+        result = await learning_task_report(
+            session, batch_id, skill_id, role=role, country=country, period=period,
+            target_role=target_role,
+        )
+        if result["state"] == "preparing" and reserve_learning_task_build(batch_id, skill_id):
+            background.add_task(prepare_learning_task_index, batch_id, skill_id)
+        return result
     except SQLAlchemyError as error:
         raise database_error() from error
     except ValueError as error:
@@ -280,6 +316,7 @@ async def gap_pdf(
     batch_id: str,
     session: DatabaseSession,
     user_id: UserId,
+    background: BackgroundTasks,
     role: Role,
     country: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
     kind: Literal[
@@ -297,6 +334,26 @@ async def gap_pdf(
             target_role=target_role,
         )
         nearest_roles = await nearest_targets(session, batch_id, known)
+        learning = []
+        learning_preparing = False
+        filters = report["filters"]
+        for skill in report["gaps"][:3]:
+            tasks = await learning_task_report(
+                session, batch_id, skill["skill_id"], role=filters["role"],
+                country=filters["country"], target_role=filters["target_role"],
+            )
+            if tasks["state"] == "preparing":
+                learning_preparing = True
+                if reserve_learning_task_build(batch_id, skill["skill_id"]):
+                    background.add_task(prepare_learning_task_index, batch_id, skill["skill_id"])
+            if tasks["items"]:
+                learning.append({
+                    **tasks["items"][0],
+                    "skill_name": skill["name"],
+                    "matching_postings": tasks["matching_postings"],
+                })
+        report["learning_tasks"] = learning
+        report["learning_tasks_preparing"] = learning_preparing
         document = render_gap_pdf(report, nearest_roles)
     except SQLAlchemyError as error:
         raise database_error() from error

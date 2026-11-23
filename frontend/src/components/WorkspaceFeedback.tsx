@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Empty,
@@ -7,6 +7,15 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+
+export function ActionToast({ message, dismiss }: { message: string; dismiss: () => void }) {
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(dismiss, 6000);
+    return () => window.clearTimeout(timer);
+  }, [message, dismiss]);
+  return <div className="action-toast" role="status" aria-atomic="true">{message}</div>;
+}
 
 export function WorkspaceNotice({
   children,
@@ -27,10 +36,12 @@ export function WorkspaceNotice({
 }
 export function WorkspaceLoading({ children }: { children: ReactNode }) {
   return (
-    <div role="status" className="flex flex-col gap-3 py-6">
+    <div role="status" className="workspace-loading">
       <span>{children}</span>
-      <Skeleton className="h-4 w-3/4" />
-      <Skeleton className="h-4 w-1/2" />
+      <div className="workspace-loading-panels" aria-hidden="true">
+        <div><Skeleton className="h-5 w-2/3" /><Skeleton className="h-40 w-full" /></div>
+        <div><Skeleton className="h-5 w-1/2" /><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-3/4" /></div>
+      </div>
     </div>
   );
 }

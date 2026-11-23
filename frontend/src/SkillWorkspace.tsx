@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { useCallback, useEffect, useRef, useState } from "react";
 import SkillPicker, { type TechnologyTerm } from "./SkillPicker";
 import SkillCuration from "./SkillCuration";
-import { useDraftProtection } from "./draftProtection";
+import { useDraftProtection, useReviewConfirmation } from "./draftProtection";
 import {
   WorkspaceEmpty,
   WorkspaceLoading,
@@ -134,6 +134,7 @@ export default function SkillWorkspace({
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [exactPhrase, setExactPhrase] = useState("");
   const [occurrenceIndex, setOccurrenceIndex] = useState(0);
+  const confirmReview = useReviewConfirmation();
   useDraftProtection((!!item && hasUnsavedChanges()) || saving);
 
   const display = useCallback((next: SkillItem | null) => {
@@ -193,7 +194,7 @@ export default function SkillWorkspace({
     if (!key) return;
     if (
       hasUnsavedChanges() &&
-      !window.confirm("Discard unsaved skill changes and open another role?")
+      !await confirmReview("Discard unsaved skill changes and open another role?")
     )
       return;
     setError(null);
@@ -529,10 +530,10 @@ export default function SkillWorkspace({
         </ReviewField>
         <Button
           variant="secondary"
-          onClick={() => {
+          onClick={async () => {
             if (
               !hasUnsavedChanges() ||
-              window.confirm(
+              await confirmReview(
                 "Discard unsaved skill changes and reload the queue?",
               )
             )

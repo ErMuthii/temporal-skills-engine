@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { readApi, useApiFetch } from "./authApi";
-import { useDraftProtection } from "./draftProtection";
+import { useDraftProtection, useReviewConfirmation } from "./draftProtection";
 import { KIND_SINGULAR, SKILL_KINDS, type SkillKind } from "./skillKinds";
 import { WorkspaceLoading, WorkspaceNotice } from "./components/WorkspaceFeedback";
 
@@ -139,6 +139,7 @@ export default function VocabularyAudit({ apiBaseUrl }: { apiBaseUrl: string }) 
   const selected = audit?.items.find((item) => item.candidate_id === selectedId) ?? null;
   const targets = new Map(audit?.skill_targets.map((skill) => [skill.id, skill.name]) ?? []);
   const dirty = decision !== null || note.trim() !== "";
+  const confirmReview = useReviewConfirmation();
   useDraftProtection(dirty);
 
   useEffect(() => {
@@ -181,8 +182,8 @@ export default function VocabularyAudit({ apiBaseUrl }: { apiBaseUrl: string }) 
     setNote("");
   }, [selectedId]);
 
-  function choose(candidateId: string) {
-    if (dirty && !window.confirm("Discard the unsaved audit?")) return;
+  async function choose(candidateId: string) {
+    if (dirty && !await confirmReview("Discard the unsaved audit?")) return;
     setSelectedId(candidateId);
     setError("");
     setNotice("");

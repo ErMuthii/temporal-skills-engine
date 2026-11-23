@@ -265,14 +265,16 @@ test("the page previews the report and the PDF download is the main action", asy
   ).toBeInTheDocument();
   expect(screen.getByText(/Jun–Sep 2026 combined/)).toBeInTheDocument();
   expect(preview).toHaveTextContent(
-    "1 of 3 of the skills these postings name most often",
+    "1 of the 3 skills these postings name most often",
   );
   expect(preview).toHaveTextContent("Your profile has 2 marked skills.");
-  expect(preview).toHaveTextContent("47.5% coverage, from 1,000 postings.");
+  expect(within(preview).getByRole("img", { name: "47.5% weighted coverage" })).toBeVisible();
+  expect(preview).toHaveTextContent("across 1,000 postings.");
   expect(preview).toHaveTextContent(
     "You have at least half the named skills in 10% of these postings.",
   );
-  const gaps = within(preview).getAllByRole("listitem").slice(0, 2);
+  const gapList = within(preview).getByRole("list", { name: "Biggest gaps" });
+  const gaps = within(gapList).getAllByRole("listitem");
   expect(gaps[0]).toHaveTextContent("SQL40% of postings");
   expect(within(gaps[0]).getByRole("link", { name: "SQL" })).toHaveAttribute(
     "href",
@@ -286,7 +288,7 @@ test("the page previews the report and the PDF download is the main action", asy
   expect(full).toHaveTextContent(
     "All 2 gaps, with each skill's latest monthly change",
   );
-  expect(full).toHaveTextContent("1 skills often named alongside yours");
+  expect(full).toHaveTextContent("1 skill often named alongside yours");
   expect(full).toHaveTextContent("Example postings you already mostly match");
   expect(
     within(full).getByRole("button", { name: /Download full report/ }),
@@ -522,11 +524,12 @@ test("a gap that a marked skill belongs to is labelled related and stays a gap",
   });
   renderGap();
   const preview = await screen.findByRole("region", { name: "Data & AI" });
-  expect(preview).toHaveTextContent("47.5% coverage");
+  expect(within(preview).getByRole("img", { name: "47.5% weighted coverage" })).toBeVisible();
   expect(preview).toHaveTextContent(
     "Counting 1 broader skill that a skill you marked belongs to, it would be 76.7%; those stay in your gaps.",
   );
-  const items = within(preview).getAllByRole("listitem");
+  const gapList = within(preview).getByRole("list", { name: "Biggest gaps" });
+  const items = within(gapList).getAllByRole("listitem");
   expect(items[0]).toHaveTextContent("Related: you marked PostgreSQL");
   expect(items[1]).not.toHaveTextContent("Related");
 });

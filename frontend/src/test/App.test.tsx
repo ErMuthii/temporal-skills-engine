@@ -75,9 +75,19 @@ function mockApi(failedQueue = false, withSkill = false) {
   vi.stubGlobal("fetch", fetcher);
   return fetcher;
 }
-function mount(path = "/") {
+async function mount(path = "/") {
   const router = createDashboardRouter([path]);
   routers.push(router);
+  if (!router.state.initialized) {
+    await new Promise<void>((resolve) => {
+      const unsubscribe = router.subscribe((state) => {
+        if (state.initialized) {
+          unsubscribe();
+          resolve();
+        }
+      });
+    });
+  }
   render(<App router={router} />);
   return router;
 }
@@ -89,9 +99,9 @@ afterEach(() => {
 
 test("shows live independent queue counts and connected API", async () => {
   const fetcher = mockApi();
-  mount();
+  await mount();
   expect(
-    screen.getByRole("heading", { name: "Development overview" }),
+    await screen.findByRole("heading", { name: "Development overview" }),
   ).toBeInTheDocument();
   expect(
     (await screen.findAllByText("API connected · test")).length,
@@ -114,7 +124,7 @@ test("shows live independent queue counts and connected API", async () => {
 
 test("unavailable queues are not reported as zero completed", async () => {
   mockApi(true);
-  mount();
+  await mount();
   await screen.findAllByText(/Queue unavailable \(503\)/);
   const row = screen.getByText("Training emails").closest("tr")!;
   expect(row).toHaveTextContent("Queue unavailable");
@@ -123,12 +133,12 @@ test("unavailable queues are not reported as zero completed", async () => {
 
 test("direct training URL restores the right workspace and active submenu", async () => {
   const fetcher = mockApi();
-  const router = mount("/training/emails");
+  const router = await mount("/training/emails");
   await screen.findByText("Synthetic email");
   expect(
     screen.getByRole("heading", { name: /Review job alerts · training pool/i }),
   ).toBeInTheDocument();
-  const nav = screen.getByRole("navigation", {
+  const nav = await screen.findByRole("navigation", {
     name: "Development dashboard navigation",
   });
   expect(
@@ -147,9 +157,28 @@ test("direct training URL restores the right workspace and active submenu", asyn
   expect(await screen.findByText("Synthetic email")).toBeInTheDocument();
 });
 
+test("changing a review queue keeps the draft until the reviewer confirms", async () => {
+  const fetcher = mockApi();
+  await mount("/development/emails");
+  await screen.findByText("Synthetic email");
+  fireEvent.click(screen.getByLabelText("One or more vacancies"));
+  const queue = screen.getByRole("combobox", { name: "Review queue" });
+  const changeQueue = () => fireEvent.change(queue, { target: { value: "explicit_multi" } });
+  changeQueue();
+  let dialog = await screen.findByRole("alertdialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(queue).toHaveValue("fallback");
+  expect(screen.getByLabelText("One or more vacancies")).toBeChecked();
+  changeQueue();
+  dialog = await screen.findByRole("alertdialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Discard changes" }));
+  await waitFor(() => expect(queue).toHaveValue("explicit_multi"));
+  expect(fetcher.mock.calls.some(([url]) => url.includes("explicit_multi"))).toBe(true);
+});
+
 test("unsaved email drafts block navigation and can be kept or discarded", async () => {
   const fetcher = mockApi();
-  const router = mount("/training/emails");
+  const router = await mount("/training/emails");
   await screen.findByText("Synthetic email");
   fireEvent.click(screen.getByLabelText("One or more vacancies"));
   await screen.findByText("Unsaved changes");
@@ -175,7 +204,7 @@ test("unsaved email drafts block navigation and can be kept or discarded", async
 
 test("unsaved skill mentions block route changes and tab unload", async () => {
   const fetcher = mockApi(false, true);
-  const router = mount("/development/skills");
+  const router = await mount("/development/skills");
   await screen.findByRole("heading", { name: "Synthetic developer" });
   fireEvent.change(screen.getByLabelText("Find exact skill phrase"), {
     target: { value: "Python" },
@@ -198,7 +227,7 @@ test("unsaved skill mentions block route changes and tab unload", async () => {
 
 test("saved email drafts do not block subsequent navigation", async () => {
   mockApi();
-  const router = mount("/training/emails");
+  const router = await mount("/training/emails");
   await screen.findByText("Synthetic email");
   fireEvent.click(screen.getByLabelText("No actual vacancy"));
   fireEvent.click(screen.getByRole("button", { name: "Save label & next" }));
@@ -213,8 +242,8 @@ test("saved email drafts do not block subsequent navigation", async () => {
 
 test("sidebar sections collapse", async () => {
   mockApi();
-  mount();
-  const nav = screen.getByRole("navigation", {
+  await mount();
+  const nav = await screen.findByRole("navigation", {
     name: "Development dashboard navigation",
   });
   const group = within(nav).getByRole("button", { name: "Training data" });
@@ -231,8 +260,8 @@ test("mobile sidebar opens and closes with a visible action", async () => {
   });
   try {
     mockApi();
-    mount();
-    fireEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
+    await mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Toggle Sidebar" }));
     const dialog = await screen.findByRole("dialog");
     expect(
       within(dialog).getByRole("navigation", {
@@ -255,7 +284,7 @@ test("mobile sidebar opens and closes with a visible action", async () => {
 
 test("unknown routes offer a real return link", async () => {
   mockApi();
-  const router = mount("/not-a-workspace");
+  const router = await mount("/not-a-workspace");
   await screen.findByRole("heading", { name: "Page not found" });
   fireEvent.click(screen.getByRole("link", { name: "Return to overview" }));
   await screen.findByRole("heading", { name: "Development overview" });

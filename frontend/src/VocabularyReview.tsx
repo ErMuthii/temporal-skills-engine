@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { readApi, useApiFetch } from "./authApi";
-import { useDraftProtection } from "./draftProtection";
+import { useDraftProtection, useReviewConfirmation } from "./draftProtection";
 import { WorkspaceLoading, WorkspaceNotice } from "./components/WorkspaceFeedback";
 
 type Decision = "approve_new" | "merge_alias" | "reject";
@@ -109,6 +109,7 @@ export default function VocabularyReview({ apiBaseUrl }: { apiBaseUrl: string })
     note !== (selected.review?.note ?? "") ||
     target !== (selected.review?.target_skill_id ?? "") ||
     name !== (selected.review?.approved_name ?? "")));
+  const confirmReview = useReviewConfirmation();
   useDraftProtection(dirty);
 
   const load = useCallback(async () => {
@@ -144,8 +145,8 @@ export default function VocabularyReview({ apiBaseUrl }: { apiBaseUrl: string })
     setNote(selected?.review?.note ?? "");
   }, [selected]);
 
-  function choose(candidateId: string) {
-    if (dirty && !window.confirm("Discard the unsaved decision?")) return;
+  async function choose(candidateId: string) {
+    if (dirty && !await confirmReview("Discard the unsaved decision?")) return;
     setSelectedId(candidateId);
     setError("");
     setNotice("");
@@ -231,12 +232,12 @@ export default function VocabularyReview({ apiBaseUrl }: { apiBaseUrl: string })
 
   async function applyBulk() {
     if (!bulkPreview?.total || busy) return;
-    if (!window.confirm(`Save ${bulkPreview.total} Groq name-only decisions in bulk? ` +
+    if (!await confirmReview(`Save ${bulkPreview.total} Groq name-only decisions in bulk? ` +
       `${bulkPreview.approve_new} will be marked for later skill promotion and ` +
       `${bulkPreview.merge_alias} merged as aliases; ${bulkPreview.reject} marked rejected. ` +
       `Live trends will not change. ` +
       "The model has not verified job context. This action is audited; mistaken decisions " +
-      "must be revised later.")) return;
+      "must be revised later.", "Save bulk decisions")) return;
     setBusy(true);
     setError("");
     try {

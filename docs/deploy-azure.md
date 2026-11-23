@@ -510,3 +510,33 @@ volumes, including the database and certificate state.
 This guide describes both initial setup and later updates. The current installation
 uses `skills.ericmuthii.dev`; a new installation still needs its own VM, domain,
 production credentials, data restore, model files and verification.
+
+## Prepared learning tasks for a presentation
+
+Use one completed extraction batch for the presentation. Build the learning-task snapshot with
+a single pass over its postings:
+
+```sh
+cd backend
+uv run python -m skillgap.market.cli learning-tasks --batch-id "$BATCH_ID" --all-skills
+uv run python -m skillgap.market.cli learning-tasks --batch-id "$BATCH_ID" \
+  --export-snapshot /path/to/learning-tasks.json.gz
+```
+
+The export contains prepared task counts and source locations. Transfer it privately to the VM.
+The destination must already have the same extraction batch and vocabulary. On the VM, run the
+import using the released backend image and its production database configuration:
+
+```sh
+docker compose --env-file .env.production -f compose.production.yaml run \
+  --rm --no-deps -v "$PWD/backups/learning-tasks.json.gz:/tmp/learning-tasks.json.gz:ro" \
+  backend uv run --no-sync python -m skillgap.market.cli learning-tasks --batch-id "$BATCH_ID" \
+  --import-snapshot /tmp/learning-tasks.json.gz
+```
+
+The import checks the batch and catalogue, resolves source pointers, and commits the ready
+marker and results together. Set `MARKET_PRESENTATION_BATCH_ID` in the VM's production environment
+to the verified batch ID and recreate the backend through the production release procedure.
+Open the app in a fresh signed-in session and check a learning task, change its filters, and
+download a gap PDF. The next monthly update can be built and checked independently before
+changing the pin.
