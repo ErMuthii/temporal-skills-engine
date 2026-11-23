@@ -1,6 +1,6 @@
 import { LearningTaskShortlist } from "./LearningTasks";
 import RoleSkillRadar, { type RoleSkillCoverage } from "./RoleSkillRadar";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Download } from "lucide-react";
 import { apiBaseUrl } from "./apiBaseUrl";
@@ -183,8 +183,15 @@ function windowLabel(gap: SkillsGap): string {
 export default function CareerGap() {
   const apiFetch = useApiFetch();
   const navigate = useNavigate();
-  const requested = new URLSearchParams(useLocation().search);
+  const { hash, search } = useLocation();
+  const requested = new URLSearchParams(search);
   const linkedRole = requested.get("target_role");
+  const targetHeadingRef = useCallback(
+    (heading: HTMLHeadingElement | null) => {
+      if (hash === "#career-mygap-target") heading?.focus();
+    },
+    [hash],
+  );
   const [scope, setScope] = useSharedFilter(
     "scope",
     "all",
@@ -348,7 +355,7 @@ export default function CareerGap() {
 
   const targetPicker = (
     <section className="career-focus" aria-labelledby="career-mygap-target">
-      <h2 id="career-mygap-target">
+      <h2 id="career-mygap-target" ref={targetHeadingRef} tabIndex={-1}>
         {target
           ? "Change what you compare with"
           : "Which pathway are you aiming for?"}

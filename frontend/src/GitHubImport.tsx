@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { GitBranch } from "lucide-react";
 
 import { apiBaseUrl } from "./apiBaseUrl";
 import { readApi, type ApiFetch } from "./authApi";
@@ -72,6 +73,7 @@ export default function GitHubImport({
   knownSkillIds,
   selectionLimit,
   saving,
+  compact = false,
   onAddSkills,
 }: {
   apiFetch: ApiFetch;
@@ -79,6 +81,7 @@ export default function GitHubImport({
   knownSkillIds: string[];
   selectionLimit: number;
   saving: boolean;
+  compact?: boolean;
   onAddSkills: (skillIds: string[]) => Promise<boolean>;
 }) {
   const id = useId();
@@ -203,12 +206,20 @@ export default function GitHubImport({
   }
 
   return (
-    <section className="career-cv career-github" aria-labelledby={titleId}>
+    <section
+      className="career-cv career-github"
+      aria-label={compact ? "Import from GitHub" : undefined}
+      aria-labelledby={compact ? undefined : titleId}
+      data-expanded={open || added > 0}
+    >
       <div className="career-github-summary">
-        <div>
-          <h2 id={titleId}>Import from GitHub</h2>
-          <p>Find languages in public repositories you’ve worked on.</p>
-        </div>
+        {compact && open && <h3>Import from GitHub</h3>}
+        {!compact && (
+          <div>
+            <h2 id={titleId}>Import from GitHub</h2>
+            <p>Find languages in public repositories you’ve worked on.</p>
+          </div>
+        )}
         <Button
           type="button"
           ref={triggerRef}
@@ -224,7 +235,10 @@ export default function GitHubImport({
             }
           }}
         >
-          {open ? "Close import" : "Choose repositories"}
+          {compact && !open && (
+            <GitBranch data-icon="inline-start" aria-hidden="true" />
+          )}
+          {open ? "Close import" : compact ? "Import from GitHub" : "Choose repositories"}
         </Button>
       </div>
 

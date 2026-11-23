@@ -378,36 +378,38 @@ const moversReport = {
   })),
 };
 
-test("Explore leads with pooled evidence and keeps pathway and CV tools available", async () => {
+test("Explore puts skill entry before the pathway and pooled market evidence", async () => {
   const fetcher = mockApi(undefined, { roleReport: moversReport });
   renderPages();
   expect(
     await screen.findByRole("heading", {
       level: 1,
-      name: "Which skills do employers name?",
+      name: "Explore",
     }),
   ).toBeInTheDocument();
-  expect(
-    await screen.findByText(
-      /the skills Aug–Sep 2026 tech postings name most often/,
-    ),
-  ).toBeInTheDocument();
-  // Reading and keyboard order follow the ranking, then the pathway and optional CV.
-  const cv = await screen.findByRole("region", {
-    name: "Find the skills your CV already names",
-  });
-  const target = screen.getByRole("region", {
-    name: "Which pathway are you aiming for?",
-  });
-  const top = await screen.findByRole("region", {
+  const entry = await screen.findByRole("region", { name: "Your skills" });
+  expect(within(entry).getByRole("button", { name: "Upload a CV" })).toBeEnabled();
+  expect(within(entry).getByRole("button", { name: "Import from GitHub" })).toBeEnabled();
+  expect(within(entry).getByRole("link", { name: "Add manually" })).toHaveAttribute(
+    "href",
+    "/my-skills#career-known-search",
+  );
+  expect(within(entry).queryByRole("link", { name: "View my gap report" })).toBeNull();
+  const target = screen.getByRole("region", { name: "Target pathway" });
+  const market = screen.getByRole("region", { name: "What employers ask for" });
+  const top = await within(market).findByRole("region", {
     name: "Most named in digital tech postings",
   });
   expect(
-    top.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING,
+    entry.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(
-    target.compareDocumentPosition(cv) & Node.DOCUMENT_POSITION_FOLLOWING,
+    target.compareDocumentPosition(market) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+  expect(within(target).getByRole("link", { name: "Choose a specific role" })).toHaveAttribute(
+    "href",
+    "/gap#career-mygap-target",
+  );
   expect(top).toHaveTextContent("Aug–Sep 2026 combined, from 80 postings.");
   expect(
     within(top)
@@ -478,17 +480,21 @@ test("Explore leads with pooled evidence and keeps pathway and CV tools availabl
   expect(
     screen.getByRole("link", { name: /Explore every skill/ }),
   ).toHaveAttribute("href", "/skills");
-  expect(
-    screen.getByRole("link", { name: /See my gap report/ }),
-  ).toHaveAttribute("href", "/gap");
-  expect(
-    screen.getByRole("link", { name: "Mark them on My skills" }),
-  ).toHaveAttribute("href", "/my-skills");
 });
 
-test("skills already on your list are marked in the most named list", async () => {
+test("Add manually opens and focuses the skill search", async () => {
+  mockApi();
+  renderPages();
+  fireEvent.click(await screen.findByRole("link", { name: "Add manually" }));
+  expect(await screen.findByRole("searchbox", { name: "Add an observed skill" })).toHaveFocus();
+});
+
+test("Explore shows saved skills and links to the gap report", async () => {
   mockApi({ role_family: "data_ai", known_skill_ids: ["python"] });
   renderPages();
+  const entry = within(await screen.findByRole("region", { name: "Your skills" }));
+  expect(entry.getByText("1 skill saved")).toBeInTheDocument();
+  expect(entry.getByRole("link", { name: "View my gap report" })).toHaveAttribute("href", "/gap");
   const top = await screen.findByRole("region", {
     name: "Most named in Data & AI postings",
   });
@@ -504,7 +510,9 @@ test.each(["/", "/my-skills"])("GitHub skills are reviewed and saved from %s", a
   const fetcher = mockApi({ role_family: null, known_skill_ids: ["python"] });
   renderPages(page);
   const panel = within(await screen.findByRole("region", { name: "Import from GitHub" }));
-  fireEvent.click(panel.getByRole("button", { name: "Choose repositories" }));
+  fireEvent.click(panel.getByRole("button", {
+    name: page === "/" ? "Import from GitHub" : "Choose repositories",
+  }));
   const githubSource = page === "/" ? "example" : "https://github.com/example/portfolio";
   fireEvent.change(panel.getByRole("textbox", { name: "GitHub username or repository links" }), {
     target: { value: githubSource },
@@ -543,7 +551,7 @@ test("a GitHub rate limit keeps the original source input available", async () =
   mockApi();
   renderPages();
   const panel = within(await screen.findByRole("region", { name: "Import from GitHub" }));
-  fireEvent.click(panel.getByRole("button", { name: "Choose repositories" }));
+  fireEvent.click(panel.getByRole("button", { name: "Import from GitHub" }));
   const input = panel.getByRole("textbox", { name: "GitHub username or repository links" });
   fireEvent.change(input, { target: { value: "rate-limited" } });
   fireEvent.click(panel.getByRole("button", { name: "Find repositories" }));
@@ -556,7 +564,7 @@ test("skills confirmed from a CV on the first page join the ones already marked"
   const fetcher = mockApi({ role_family: null, known_skill_ids: ["python"] });
   const view = renderPages();
   const panel = await screen.findByRole("region", {
-    name: "Find the skills your CV already names",
+    name: "Your skills",
   });
   const input =
     view.container.querySelector<HTMLInputElement>("#career-cv-file")!;
@@ -586,6 +594,7 @@ test("skills confirmed from a CV on the first page join the ones already marked"
   expect(await within(panel).findByRole("status")).toHaveTextContent(
     "Added 1 skill",
   );
+  expect(within(panel).getByText("2 skills saved")).toBeInTheDocument();
 });
 
 test("resetting asks first and only clears after confirmation", async () => {
@@ -659,7 +668,7 @@ test("a failed profile request remains an error with a retry", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(
     await screen.findByRole("heading", {
-      name: "Which skills do employers name?",
+      name: "Explore",
     }),
   ).toBeInTheDocument();
 });
