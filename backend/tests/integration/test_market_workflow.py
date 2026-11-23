@@ -22,6 +22,7 @@ from skillgap.database.models import (
     MarketExtraction,
     MarketPathwayModel,
     MarketPosting,
+    MarketPostingSkillSet,
     MarketSkillEvidence,
 )
 from skillgap.database.session import get_session
@@ -595,7 +596,7 @@ async def test_cybersecurity_retirement_publishes_a_new_version(
     async with market_factory() as session:
         await import_corpus(session, source)
         parent = await batch_extract(session, corpus_id, "dictionary")
-        await session.commit()
+        assert await ensure_skill_sets(session, parent["batch_id"]) == 4
         schema = session.bind.get_execution_options()["schema_translate_map"][None]
 
     # The publication CLI uses psycopg directly. Point it at the same disposable schema.
@@ -635,3 +636,14 @@ async def test_cybersecurity_retirement_publishes_a_new_version(
         new_names = {row["name"] for row in new["skills"]}
         assert old_names - new_names == {"Cybersecurity"}
         assert "SIEM" in new_names
+        await session.commit()
+        assert await ensure_skill_sets(session, child) == 4
+        sets = MarketPostingSkillSet
+        before = dict((await session.execute(select(sets.posting_key, sets.skill_ids)
+                     .where(sets.batch_id == parent["batch_id"]))).tuples().all())
+        after = dict((await session.execute(select(sets.posting_key, sets.skill_ids)
+                    .where(sets.batch_id == child))).tuples().all())
+        assert after == {
+            key: [skill for skill in skills if skill != "skill:cybersecurity"]
+            for key, skills in before.items()
+        }
