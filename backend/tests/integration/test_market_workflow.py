@@ -567,17 +567,19 @@ async def test_learning_tasks_use_every_matching_posting(market_factory, tmp_pat
 async def test_cybersecurity_retirement_publishes_a_new_version(
     market_factory, tmp_path, monkeypatch,
 ):
-    from skillgap.market import llm_merge
+    from skillgap.market import learning_task_store, llm_merge
     from skillgap.market.learning_task_bundle import project_learning_tasks
     from skillgap.market.learning_task_store import (
         build_learning_task_snapshot,
         learning_task_report,
     )
 
+    monkeypatch.setattr(learning_task_store, "MIN_MATCHING_POSTINGS", 1)
+    monkeypatch.setattr(learning_task_store, "MIN_SUPPORT", 1)
     source, corpus_id = synthetic_corpus(tmp_path, descriptions=(
         "Work in Cybersecurity and triage alerts in SIEM.",
         "Cybersecurity experience requested.",
-        "Maintain detection rules in SIEM.",
+        "Maintain detection rules in SIEM. Build REST APIs using Python.",
         "Build REST APIs using Python.",
     ))
     async with market_factory() as session:
@@ -638,8 +640,12 @@ async def test_cybersecurity_retirement_publishes_a_new_version(
         prepared = await project_learning_tasks(session, parent["batch_id"], child)
         assert prepared["state"] == "ready"
         assert prepared["postings_with_mentions"] == 3
-        old_tasks = await learning_task_report(session, parent["batch_id"], "skill:python")
-        new_tasks = await learning_task_report(session, child, "skill:python")
+        old_tasks = await learning_task_report(
+            session, parent["batch_id"], "skill:python", role="software_engineering",
+        )
+        new_tasks = await learning_task_report(
+            session, child, "skill:python", role="software_engineering",
+        )
         assert old_tasks["items"] and new_tasks["items"] == old_tasks["items"]
         rerun = await project_learning_tasks(session, parent["batch_id"], child)
         assert rerun["state"] == "ready"
