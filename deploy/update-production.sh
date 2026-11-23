@@ -39,14 +39,17 @@ import sys
 
 with open(sys.argv[1], encoding="utf-8") as stream:
     snapshot = json.load(stream)
-batch, asset, sha = snapshot["batch_id"], snapshot["asset_id"], snapshot["sha256"]
+batch = snapshot["batch_id"]
 parent = snapshot.get("retire_cybersecurity_from")
-if not re.fullmatch("[a-f0-9]{64}", batch) or not re.fullmatch("[a-f0-9]{64}", sha):
-    raise SystemExit("Invalid presentation batch or checksum")
-if not isinstance(asset, int) or asset < 1:
-    raise SystemExit("Invalid presentation asset ID")
+if not re.fullmatch("[a-f0-9]{64}", batch):
+    raise SystemExit("Invalid presentation batch")
 if parent is not None and (parent == batch or not re.fullmatch("[a-f0-9]{64}", parent)):
     raise SystemExit("Invalid Cybersecurity retirement parent batch")
+asset, sha = "-", "-"
+if parent is None:
+    asset, sha = snapshot["asset_id"], snapshot["sha256"]
+    if not isinstance(asset, int) or asset < 1 or not re.fullmatch("[a-f0-9]{64}", sha):
+        raise SystemExit("Invalid presentation asset ID or checksum")
 print(batch, asset, sha, parent or "-")
 PYDATA
   )
@@ -105,18 +108,9 @@ dc build backend
 dc build frontend
 "$state/backup-production.sh"
 dc run --rm --no-deps backend uv run --no-sync alembic upgrade head
-if [[ -f "$snapshot" ]]; then
-  : "${PRESENTATION_ASSET_TOKEN:?The GitHub runner token is needed to fetch the snapshot}"
-  bundle_file="$(mktemp "$state/.learning-tasks.XXXXXX")"
-  curl --fail --silent --show-error --location --retry 3 \
-    --header "Authorization: Bearer $PRESENTATION_ASSET_TOKEN" \
-    --header "Accept: application/octet-stream" \
-    --output "$bundle_file" \
-    "${GITHUB_API_URL:-https://api.github.com}/repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
-  printf '%s  %s\n' "$asset_sha" "$bundle_file" | sha256sum --check --status
-  if [[ "$retirement_parent" != "-" ]]; then
-    dc run --rm --no-deps -T backend uv run --no-sync python - \
-      "$retirement_parent" "$MARKET_PRESENTATION_BATCH_ID" <<'PYDATA'
+if [[ "$retirement_parent" != "-" ]]; then
+  dc run --rm --no-deps -T backend uv run --no-sync python - \
+    "$retirement_parent" "$MARKET_PRESENTATION_BATCH_ID" <<'PYDATA'
 import json
 import sys
 from pathlib import Path
@@ -131,9 +125,21 @@ with TemporaryDirectory() as directory:
     batch = curate_reports(root, parent, retire_cybersecurity=True, expected_batch_id=candidate)
     print(f"Verified curated batch {batch}")
 PYDATA
-    dc run --rm --no-deps -T backend uv run --no-sync python -m skillgap.market.cli \
-      warm-reports --batch-id "$MARKET_PRESENTATION_BATCH_ID"
-  fi
+  dc run --rm --no-deps -T backend uv run --no-sync python -m skillgap.market.cli \
+    warm-reports --batch-id "$MARKET_PRESENTATION_BATCH_ID"
+  # Train with the version in backend/uv.lock in a temporary uv environment.
+  dc run --rm --no-deps -T -e OPENBLAS_NUM_THREADS=1 backend \
+    uv run --no-sync --with 'scikit-learn==1.9.1' python -m skillgap.market.cli \
+    pathway-model --batch-id "$MARKET_PRESENTATION_BATCH_ID"
+elif [[ -f "$snapshot" ]]; then
+  : "${PRESENTATION_ASSET_TOKEN:?The GitHub runner token is needed to fetch the snapshot}"
+  bundle_file="$(mktemp "$state/.learning-tasks.XXXXXX")"
+  curl --fail --silent --show-error --location --retry 3 \
+    --header "Authorization: Bearer $PRESENTATION_ASSET_TOKEN" \
+    --header "Accept: application/octet-stream" \
+    --output "$bundle_file" \
+    "${GITHUB_API_URL:-https://api.github.com}/repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
+  printf '%s  %s\n' "$asset_sha" "$bundle_file" | sha256sum --check --status
   dc run --rm --no-deps -T backend uv run --no-sync python -m skillgap.market.cli \
     learning-tasks --batch-id "$MARKET_PRESENTATION_BATCH_ID" \
     --import-snapshot /dev/stdin < "$bundle_file"
@@ -147,12 +153,15 @@ import asyncio
 import sys
 
 from skillgap.database.session import SessionFactory
+from skillgap.market.learning_task_bundle import project_learning_tasks
 from skillgap.market.learning_task_store import learning_snapshot_ready
 from skillgap.market.pathway_model import load_pathway_model
 from skillgap.market.statistics import trend_report
 
 async def verify(parent, candidate):
     async with SessionFactory() as session:
+        prepared = await project_learning_tasks(session, parent, candidate)
+        print(f"Learning tasks prepared: {prepared['state']}")
         assert await learning_snapshot_ready(session, candidate)
         assert await load_pathway_model(session, candidate) is not None
         for role in (None, "cybersecurity"):

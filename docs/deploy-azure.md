@@ -523,9 +523,7 @@ uv run python -m skillgap.market.cli learning-tasks --batch-id "$BATCH_ID" \
   --export-snapshot /path/to/learning-tasks.json.gz
 ```
 
-The export contains prepared task counts and source locations. When the batch has a trained
-pathway classifier, its weights and held-out metrics travel in the same bundle. Transfer it
-privately to the VM.
+The export contains prepared task counts and source locations. Transfer it privately to the VM.
 The destination must already have the same extraction batch and vocabulary. On the VM, run the
 import using the released backend image and its production database configuration:
 
@@ -544,6 +542,7 @@ download a gap PDF. The next monthly update can be built and checked independent
 changing the pin.
 
 For the Cybersecurity taxonomy revision, the release manifest records the parent batch in
-`retire_cybersecurity_from`. The Azure deployment creates the revised batch from that parent,
-warms its reports, and checks that the posting totals and counts for retained skills match before
-restarting the app. The parent remains available for rollback.
+`retire_cybersecurity_from`. Azure creates the revised batch, reuses verified learning-task
+evidence for the retained skills, and trains the pathway classifier on the VM. The deployment
+checks that the posting totals and counts for retained skills match before restarting the app.
+The parent remains available for rollback.

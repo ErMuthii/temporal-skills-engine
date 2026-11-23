@@ -31,12 +31,7 @@ from skillgap.market.corpus import PostingRecord, digest_json
 from skillgap.market.eval_export import export_predictions
 from skillgap.market.gap import build_gap, posting_match
 from skillgap.market.nearest import nearest_targets
-from skillgap.market.pathway_model import (
-    MODEL_VERSION,
-    build_pathway_model,
-    load_pathway_model,
-    train,
-)
+from skillgap.market.pathway_model import MODEL_VERSION, build_pathway_model, train
 from skillgap.market.role_store import (
     ensure_role_profiles,
     role_catalogue,
@@ -543,20 +538,8 @@ async def test_learning_tasks_use_every_matching_posting(market_factory, tmp_pat
         assert prepared["state"] == "ready"
         assert prepared["postings_with_mentions"] == 1_003
         assert await build_learning_task_snapshot(session, batch["batch_id"]) == prepared
-        model = MarketPathwayModel(
-            batch_id=batch["batch_id"], model_version=MODEL_VERSION,
-            families=["software_engineering", "data_ai"], features=["skill:python"],
-            coefficients=[[1.0], [-1.0]], intercepts=[0.0, 0.0], train_postings=800,
-            test_postings=203, metrics={"accuracy": 1.0}, params={}, trained_at=datetime.now(UTC),
-        )
-        session.add(model)
-        await session.commit()
-        expected_model = await load_pathway_model(session, batch["batch_id"])
         artifact = tmp_path / "learning-tasks.json.gz"
         exported = await export_learning_tasks(session, batch["batch_id"], artifact)
-        await session.delete(model)
-        await session.commit()
-        assert await load_pathway_model(session, batch["batch_id"]) is None
         # A separate database restore may allocate different numeric evidence IDs.
         with gzip.open(artifact, "rt", encoding="utf-8") as stream:
             bundle = json.load(stream)
@@ -570,7 +553,6 @@ async def test_learning_tasks_use_every_matching_posting(market_factory, tmp_pat
             json.dump(bundle, stream)
         imported = await import_learning_tasks(session, batch["batch_id"], artifact)
         assert exported["source_pointers"] == imported["source_pointers"] == 1_003
-        assert await load_pathway_model(session, batch["batch_id"]) == expected_model
         report = await learning_task_report(
             session, batch["batch_id"], "skill:python", role="software_engineering",
         )
@@ -586,17 +568,23 @@ async def test_cybersecurity_retirement_publishes_a_new_version(
     market_factory, tmp_path, monkeypatch,
 ):
     from skillgap.market import llm_merge
+    from skillgap.market.learning_task_bundle import project_learning_tasks
+    from skillgap.market.learning_task_store import (
+        build_learning_task_snapshot,
+        learning_task_report,
+    )
 
     source, corpus_id = synthetic_corpus(tmp_path, descriptions=(
         "Work in Cybersecurity and triage alerts in SIEM.",
         "Cybersecurity experience requested.",
         "Maintain detection rules in SIEM.",
-        "Use Python for data analysis.",
+        "Build REST APIs using Python.",
     ))
     async with market_factory() as session:
         await import_corpus(session, source)
         parent = await batch_extract(session, corpus_id, "dictionary")
         assert await ensure_skill_sets(session, parent["batch_id"]) == 4
+        await build_learning_task_snapshot(session, parent["batch_id"])
         schema = session.bind.get_execution_options()["schema_translate_map"][None]
 
     # The publication CLI uses psycopg directly. Point it at the same disposable schema.
@@ -647,3 +635,11 @@ async def test_cybersecurity_retirement_publishes_a_new_version(
             key: [skill for skill in skills if skill != "skill:cybersecurity"]
             for key, skills in before.items()
         }
+        prepared = await project_learning_tasks(session, parent["batch_id"], child)
+        assert prepared["state"] == "ready"
+        assert prepared["postings_with_mentions"] == 3
+        old_tasks = await learning_task_report(session, parent["batch_id"], "skill:python")
+        new_tasks = await learning_task_report(session, child, "skill:python")
+        assert old_tasks["items"] and new_tasks["items"] == old_tasks["items"]
+        rerun = await project_learning_tasks(session, parent["batch_id"], child)
+        assert rerun["state"] == "ready"
