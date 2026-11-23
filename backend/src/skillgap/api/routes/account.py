@@ -10,7 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from skillgap.api.auth import UserId
 from skillgap.api.dependencies import DatabaseSession
-from skillgap.core.config import settings
+from skillgap.core.config import MAX_KNOWN_SKILLS, settings
 from skillgap.database.models import Skill, UserPreference
 from skillgap.market.roles import ROLE_BY_ID
 
@@ -28,7 +28,7 @@ RoleFamily = Literal[
 class PreferenceInput(BaseModel):
     role_family: RoleFamily | None = None
     target_role: str | None = Field(default=None, max_length=100)
-    known_skill_ids: list[str] = Field(default_factory=list, max_length=100)
+    known_skill_ids: list[str] = Field(default_factory=list, max_length=MAX_KNOWN_SKILLS)
 
     @model_validator(mode="after")
     def role_inside_family(self) -> "PreferenceInput":

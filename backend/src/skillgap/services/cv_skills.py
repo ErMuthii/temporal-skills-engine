@@ -9,7 +9,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from skillgap.core.config import settings
+from skillgap.core.config import MAX_KNOWN_SKILLS, settings
 from skillgap.database.models import MarketBatch, UserPreference
 from skillgap.extraction.cv import detect_skills, prepare_cv_text
 from skillgap.market.vocabulary_store import batch_vocabulary
@@ -29,6 +29,7 @@ async def propose_cv_skills(
         raise ValueError("CVs are limited to 5 MB")
     vocabulary = await batch_vocabulary(session, batch_id)
     preference = await session.get(UserPreference, user_id)
+    known_ids = preference.known_skill_ids if preference else []
     text = document_text(data, max_pages=MAX_CV_PAGES)
     batch = await session.get(MarketBatch, batch_id)
     coordination = bool(batch is not None and batch.config.get("coordination_version"))
@@ -39,12 +40,13 @@ async def propose_cv_skills(
     result = detect_skills(
         text,
         vocabulary,
-        preference.known_skill_ids if preference else [],
+        known_ids,
         coordination=coordination,
         model_spans=spans,
     )
     return {
         "batch_id": batch_id,
+        "selection_limit": max(0, MAX_KNOWN_SKILLS - len(known_ids)),
         **result,
         "model": {
             **cv_model.status(),

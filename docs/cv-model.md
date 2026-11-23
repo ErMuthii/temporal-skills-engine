@@ -1,8 +1,13 @@
 # CV skill model (per request)
 
-When a student uploads a CV, the fine-tuned GLiNER extractor reads it alongside the dictionary.
-It is the project's own trained model, served on every upload. The reported market figures still
-come from the dictionary, and only skills the student confirms are saved.
+When a student uploads a CV, the CV matcher uses reviewed names and aliases from the selected
+market batch. It excludes contact details and section headings. Names automatically discovered
+in job postings require CV review before they can become proposals. Skills listed or demonstrated
+in work, project, skills or certification sections can start selected. Coursework, interests,
+foundational knowledge and exposure start unchecked. The import respects the space remaining
+in the profile, and the student confirms what to save.
+
+The optional fine-tuned GLiNER extractor reads the same CV locally and can improve recall.
 
 ## What the model adds
 
@@ -10,7 +15,7 @@ come from the dictionary, and only skills the student confirms are saved.
 |---|---|---|
 | Overlaps a dictionary match | Confirms it | The skill lists both sources (`found_by`) |
 | Maps to a vocabulary skill the dictionary missed (plural, version number, hyphen or case) | Adds the skill as a proposal | "Found by the skill model" |
-| Names something the vocabulary does not hold | Listed only | "Skills we don't track yet"; never added to the profile or the gap |
+| Names something without a reviewed match in the selected batch | Listed only | "Skills without a profile match" |
 
 Spans pass the same filters as the vocabulary harvest (`extraction/model_spans.py`): requirement
 phrasing, generic words and job titles are dropped, and one-word names need a capital, digit or
