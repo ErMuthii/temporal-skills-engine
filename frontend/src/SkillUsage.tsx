@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { readApi, type ApiFetch } from "./authApi";
 import { formatPostedDate } from "./careerFormat";
-import { apiBaseUrl } from "./DashboardLayout";
+import { apiBaseUrl } from "./apiBaseUrl";
 import { ExcerptText, type Evidence } from "./ExcerptText";
 import { Skeleton } from "@/components/ui/skeleton";
 

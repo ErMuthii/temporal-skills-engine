@@ -134,11 +134,24 @@ def test_the_download_is_a_private_attachment(client, monkeypatch):
     async def fake_nearest(*_: Any) -> dict[str, Any]:
         return {"targets": []}
 
+    async def fake_learning(_session, _batch, _skill, **kwargs):
+        assert kwargs["role"] == "data_ai"
+        return {"state": "available", "matching_postings": 120, "items": [{
+            "title": "Package containers with Docker",
+            "practice": "Package a sample service.",
+            "postings": 7,
+            "examples": [{
+                "title": "Synthetic developer", "excerpt": "Build containers using Docker.",
+                "source_url": "https://example.org/job?a=1&b=2",
+            }],
+        }]}
+
     async def fake_session() -> Any:
         yield FakeSession({})
 
     monkeypatch.setattr(market, "build_gap", fake_build)
     monkeypatch.setattr(market, "nearest_targets", fake_nearest)
+    monkeypatch.setattr(market, "learning_task_report", fake_learning)
     app.dependency_overrides[get_session] = fake_session
     try:
         response = client.get("/api/v1/market/batches/b1/gap.pdf?role=data_ai")
@@ -148,6 +161,10 @@ def test_the_download_is_a_private_attachment(client, monkeypatch):
         assert response.headers["content-disposition"] == (
             'attachment; filename="skills-gap-data-ai-abc123def4567890.pdf"')
         assert response.content.startswith(b"%PDF-")
+        pdf_text = " ".join(_text(response.content).split())
+        assert "What to learn next" in pdf_text
+        assert "7 of 120 postings" in pdf_text
+        assert "Build containers using Docker." in pdf_text
         role = client.get("/api/v1/market/batches/b1/gap.pdf?role=data_ai"
                           "&target_role=data_engineer")
         assert "skills-gap-data-engineer-" in role.headers["content-disposition"]

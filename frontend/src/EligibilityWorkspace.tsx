@@ -5,7 +5,7 @@ import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/componen
 import { Input } from "@/components/ui/input";
 import { WorkspaceEmpty, WorkspaceLoading, WorkspaceNotice } from "./components/WorkspaceFeedback";
 import { readApi, useApiFetch } from "./authApi";
-import { useDraftProtection } from "./draftProtection";
+import { useDraftProtection, useReviewConfirmation } from "./draftProtection";
 import { ReviewProgress } from "./components/ReviewProgress";
 
 type Status = { sample_id: string | null; total: number; labelled: number; pending: number };
@@ -34,6 +34,7 @@ export default function EligibilityWorkspace({ apiBaseUrl }: { apiBaseUrl: strin
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const dirty = item !== null && (decision !== (item.label?.technical_role ?? null) || note !== (item.label?.note ?? ""));
+  const confirmReview = useReviewConfirmation();
   useDraftProtection(dirty);
 
   const showItem = (next: Item | null) => {
@@ -109,7 +110,7 @@ export default function EligibilityWorkspace({ apiBaseUrl }: { apiBaseUrl: strin
   }
 
   async function openReviewed(key: string) {
-    if (dirty && !window.confirm("Discard unsaved changes to this decision?")) return;
+    if (dirty && !await confirmReview("Discard unsaved changes to this decision?")) return;
     setError("");
     try {
       showItem(await readApi<Item>(apiFetch, `${endpoint}/items/${key}`));

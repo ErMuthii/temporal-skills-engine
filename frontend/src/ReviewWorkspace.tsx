@@ -7,7 +7,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
-import { useDraftProtection } from "./draftProtection";
+import { useDraftProtection, useReviewConfirmation } from "./draftProtection";
 import {
   WorkspaceEmpty,
   WorkspaceLoading,
@@ -138,6 +138,20 @@ export default function ReviewWorkspace({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<{ id: string; message: string } | null>(null);
+  useEffect(() => {
+    if (fieldError) document.getElementById(fieldError.id)?.focus();
+  }, [fieldError]);
+
+  function validationProps(id: string) {
+    const invalid = fieldError?.id === id;
+    return { id, "aria-invalid": invalid || undefined, "aria-describedby": invalid ? "review-field-error" : undefined };
+  }
+  function fieldMessage(id: string) {
+    return fieldError?.id === id && (
+      <p id="review-field-error" className="review-field-error" role="alert">{fieldError.message}</p>
+    );
+  }
   const [notice, setNotice] = useState<string | null>(null);
   const [proposalVersion, setProposalVersion] = useState<string | null>(null);
   const [boundariesConfirmed, setBoundariesConfirmed] = useState(false);
@@ -153,9 +167,11 @@ export default function ReviewWorkspace({
   }, [currentDraft]);
   useEffect(() => () => proposalRequest.current?.abort(), []);
   const dirty = !!item && baseline.current !== currentDraft;
+  const confirmReview = useReviewConfirmation();
   useDraftProtection(dirty || saving);
 
   const displayItem = useCallback((next: ReviewItem | null) => {
+    setFieldError(null);
     const nextVacancies =
       next?.label?.vacancies.map((role) => ({
         ...blankVacancy(),
@@ -225,7 +241,7 @@ export default function ReviewWorkspace({
     if (!messageKey) return;
     if (
       dirty &&
-      !window.confirm(
+      !await confirmReview(
         "Discard unsaved email annotations and open another alert?",
       )
     )
@@ -248,6 +264,7 @@ export default function ReviewWorkspace({
   };
 
   const changeVacancy = (index: number, patch: Partial<VacancyDraft>) => {
+    setFieldError(null);
     setBoundariesConfirmed(false);
     setVacancies((current) =>
       current.map((vacancy, position) =>
@@ -265,6 +282,7 @@ export default function ReviewWorkspace({
       destination >= vacancies.length
     )
       return;
+    setFieldError(null);
     setBoundariesConfirmed(false);
     setVacancies((current) => {
       const reordered = [...current];
@@ -288,6 +306,7 @@ export default function ReviewWorkspace({
 
   const removeVacancy = (index: number) => {
     if (saving || proposalLoading) return;
+    setFieldError(null);
     setBoundariesConfirmed(false);
     setVacancies((current) =>
       current.filter((_, position) => position !== index),
@@ -304,8 +323,8 @@ export default function ReviewWorkspace({
     if (!item || queue !== "train_pool" || saving || proposalLoading) return;
     if (
       vacancies.length > 0 &&
-      !window.confirm(
-        "Replace the current draft roles with unverified boundary proposals? Saved labels will not change until you save.",
+      !await confirmReview(
+        "Replace the current draft roles with unverified boundary proposals? Saved labels will not change until you save.", "Replace draft roles",
       )
     )
       return;
@@ -395,6 +414,8 @@ export default function ReviewWorkspace({
 
   const save = async (overrideDecision?: "deferred") => {
     if (!item || saving || proposalLoading) return;
+    setFieldError(null);
+    setError(null);
     const chosen = overrideDecision ?? decision;
     if (!chosen) {
       setError("Choose a decision before saving.");
@@ -410,7 +431,7 @@ export default function ReviewWorkspace({
         const start = Number(role.start_line);
         const end = Number(role.end_line);
         if (!role.title.trim()) {
-          setError(`Role ${index + 1}: enter a title, or use “Unknown role”.`);
+          setFieldError({ id: `title-${role.draft_id}`, message: `Role ${index + 1}: enter a title, or use “Unknown role”.` });
           return;
         }
         if (
@@ -420,15 +441,12 @@ export default function ReviewWorkspace({
           end < start ||
           end > item.lines.length
         ) {
-          setError(
-            `Role ${index + 1}: enter a valid first and last line between 1 and ${item.lines.length}.`,
-          );
+          const field = !Number.isInteger(start) || start < 1 || start > item.lines.length ? "start_line" : "end_line";
+          setFieldError({ id: `${field}-${role.draft_id}`, message: `Role ${index + 1}: enter a valid first and last line between 1 and ${item.lines.length}.` });
           return;
         }
         if (start <= previousEnd) {
-          setError(
-            `Role ${index + 1}: roles must follow the email’s line order without overlapping. Use Move up / Move down, or correct the line ranges.`,
-          );
+          setFieldError({ id: `start_line-${role.draft_id}`, message: `Role ${index + 1}: roles must follow the email’s line order without overlapping. Use Move up / Move down, or correct the line ranges.` });
           return;
         }
         previousEnd = end;
@@ -440,13 +458,11 @@ export default function ReviewWorkspace({
       );
       return;
     }
-    if (
-      chosen === "job_alert" &&
-      vacancies.some(
-        (role) => role.market_scope !== "unclear" && !role.market_scope_basis,
-      )
-    ) {
-      setError("Choose the evidence basis for each known market scope.");
+    const missingBasis = chosen === "job_alert" && vacancies.find(
+      (role) => role.market_scope !== "unclear" && !role.market_scope_basis,
+    );
+    if (missingBasis) {
+      setFieldError({ id: `basis-${missingBasis.draft_id}`, message: "Choose the evidence basis for each known market scope." });
       return;
     }
     setSaving(true);
@@ -541,14 +557,15 @@ export default function ReviewWorkspace({
           Review queue
           <NativeSelect
             value={scope}
-            onChange={(event) => {
+            onChange={async (event) => {
+              const nextScope = event.target.value as Scope;
               if (
                 !dirty ||
-                window.confirm(
+                await confirmReview(
                   "Discard unsaved email annotations and change queue?",
                 )
               )
-                setScope(event.target.value as Scope);
+                setScope(nextScope);
             }}
           >
             <NativeSelectOption value="fallback">
@@ -579,10 +596,10 @@ export default function ReviewWorkspace({
         </ReviewField>
         <Button
           variant="secondary"
-          onClick={() => {
+          onClick={async () => {
             if (
               !dirty ||
-              window.confirm(
+              await confirmReview(
                 "Discard unsaved email annotations and reload the queue?",
               )
             )
@@ -744,7 +761,7 @@ export default function ReviewWorkspace({
                           Move down
                         </Button>
                         <Button
-                          variant="link"
+                          variant="destructive"
                           size="sm"
                           onClick={() => removeVacancy(index)}
                           disabled={saving || proposalLoading}
@@ -757,6 +774,7 @@ export default function ReviewWorkspace({
                     <ReviewField>
                       Role title
                       <Input
+                        {...validationProps(`title-${role.draft_id}`)}
                         value={role.title}
                         onChange={(event) =>
                           changeVacancy(index, { title: event.target.value })
@@ -764,6 +782,7 @@ export default function ReviewWorkspace({
                         placeholder="As stated in the alert"
                       />
                     </ReviewField>
+                    {fieldMessage(`title-${role.draft_id}`)}
                     <p className="role-card__hint">
                       If no title is stated, use “Unknown role”.
                     </p>
@@ -776,6 +795,7 @@ export default function ReviewWorkspace({
                               min={1}
                               max={item.lines.length}
                               type="number"
+                              {...validationProps(`${field}-${role.draft_id}`)}
                               value={role[field]}
                               onChange={(event) =>
                                 changeVacancy(index, {
@@ -801,6 +821,8 @@ export default function ReviewWorkspace({
                         </ReviewField>
                       ))}
                     </div>
+                    {fieldMessage(`start_line-${role.draft_id}`)}
+                    {fieldMessage(`end_line-${role.draft_id}`)}
                     <ReviewField>
                       Tech relevance
                       <NativeSelect
@@ -851,6 +873,7 @@ export default function ReviewWorkspace({
                       <ReviewField>
                         Why is that scope assigned?
                         <NativeSelect
+                          {...validationProps(`basis-${role.draft_id}`)}
                           value={role.market_scope_basis}
                           onChange={(event) =>
                             changeVacancy(index, {
@@ -876,6 +899,7 @@ export default function ReviewWorkspace({
                         </NativeSelect>
                       </ReviewField>
                     )}
+                    {fieldMessage(`basis-${role.draft_id}`)}
                     {role.market_scope_basis === "source_curation" && (
                       <p className="role-card__hint">
                         This marks Kenyan relevance, not a verified work

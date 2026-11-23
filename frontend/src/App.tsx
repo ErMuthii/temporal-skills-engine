@@ -1,4 +1,6 @@
-import CareerGap from "./CareerGap";
+import type { ReactElement } from "react";
+import { apiBaseUrl } from "./apiBaseUrl";
+import { WorkspaceLoading } from "./components/WorkspaceFeedback";
 import {
   createBrowserRouter,
   createMemoryRouter,
@@ -6,16 +8,8 @@ import {
   Navigate,
   RouterProvider,
   useLocation,
+  type RouteObject,
 } from "react-router-dom";
-import DashboardLayout, { apiBaseUrl } from "./DashboardLayout";
-import Overview from "./Overview";
-import ReviewWorkspace from "./ReviewWorkspace";
-import SkillWorkspace from "./SkillWorkspace";
-import ExtractionWorkspace from "./ExtractionWorkspace";
-import EligibilityWorkspace from "./EligibilityWorkspace";
-import VocabularyReview from "./VocabularyReview";
-import VocabularyAudit from "./VocabularyAudit";
-import TestSkillReview from "./TestSkillReview";
 import {
   Empty,
   EmptyContent,
@@ -24,16 +18,20 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
-import CurriculumGap from "./CurriculumGap";
 import {
   AdminGate,
   CareerDashboard,
   CareerLayout,
+  LoadingPage,
   SignedInGate,
   SignInScreen,
 } from "./CareerApp";
 
-function MissingPage({ returnLabel = "Return home" }: { returnLabel?: string }) {
+function MissingPage({
+  returnLabel = "Return home",
+}: {
+  returnLabel?: string;
+}) {
   return (
     <Empty>
       <EmptyHeader>
@@ -52,65 +50,107 @@ function MissingPage({ returnLabel = "Return home" }: { returnLabel?: string }) 
     </Empty>
   );
 }
-const routes = [
-  {
-    path: "/",
-    element: <DashboardLayout />,
+// The router resolves matched layout and page imports in parallel on deep links.
+function lazyPage<T>(
+  load: () => Promise<{ default: T }>,
+  render: (Page: T) => ReactElement,
+) {
+  return async () => ({ element: render((await load()).default) });
+}
+
+function adminWorkbench(basePath: "/" | "/admin"): RouteObject {
+  const queueRoutes = (["development", "training"] as const).flatMap((path) => {
+    const queue = path === "development" ? "development" : "train_pool";
+    return [
+      {
+        path: path + "/emails",
+        lazy: lazyPage(
+          () => import("./ReviewWorkspace"),
+          (Page) => <Page key={basePath === "/" ? path : undefined} apiBaseUrl={apiBaseUrl} queue={queue} />,
+        ),
+      },
+      {
+        path: path + "/skills",
+        lazy: lazyPage(
+          () => import("./SkillWorkspace"),
+          (Page) => <Page key={basePath === "/" ? path : undefined} apiBaseUrl={apiBaseUrl} queue={queue} />,
+        ),
+      },
+    ];
+  });
+  return {
+    hydrateFallbackElement: (
+      <WorkspaceLoading>Loading workbench…</WorkspaceLoading>
+    ),
+    lazy: lazyPage(
+      () => import("./DashboardLayout"),
+      (Page) => <Page basePath={basePath} />,
+    ),
     children: [
-      { index: true, element: <Overview /> },
       {
-        path: "development/emails",
-        element: (
-          <ReviewWorkspace
-            key="development"
-            apiBaseUrl={apiBaseUrl}
-            queue="development"
-          />
+        index: true,
+        lazy: lazyPage(
+          () => import("./Overview"),
+          (Page) => <Page basePath={basePath} />,
         ),
       },
-      {
-        path: "development/skills",
-        element: (
-          <SkillWorkspace
-            key="development"
-            apiBaseUrl={apiBaseUrl}
-            queue="development"
-          />
-        ),
-      },
-      {
-        path: "training/emails",
-        element: (
-          <ReviewWorkspace
-            key="training"
-            apiBaseUrl={apiBaseUrl}
-            queue="train_pool"
-          />
-        ),
-      },
-      {
-        path: "training/skills",
-        element: (
-          <SkillWorkspace
-            key="training"
-            apiBaseUrl={apiBaseUrl}
-            queue="train_pool"
-          />
-        ),
-      },
+      ...queueRoutes,
       {
         path: "extraction",
-        element: <ExtractionWorkspace apiBaseUrl={apiBaseUrl} />,
+        lazy: lazyPage(
+          () => import("./ExtractionWorkspace"),
+          (Page) => <Page apiBaseUrl={apiBaseUrl} />,
+        ),
       },
-      { path: "global/eligibility", element: <EligibilityWorkspace apiBaseUrl={apiBaseUrl} /> },
-      { path: "global/vocabulary", element: <VocabularyReview apiBaseUrl={apiBaseUrl} /> },
-      { path: "global/vocabulary-audit", element: <VocabularyAudit apiBaseUrl={apiBaseUrl} /> },
-      { path: "global/development-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} mode="development" /> },
-      { path: "global/test-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} /> },
-      { path: "*", element: <MissingPage returnLabel="Return to overview" /> },
+      {
+        path: "global/eligibility",
+        lazy: lazyPage(
+          () => import("./EligibilityWorkspace"),
+          (Page) => <Page apiBaseUrl={apiBaseUrl} />,
+        ),
+      },
+      {
+        path: "global/vocabulary",
+        lazy: lazyPage(
+          () => import("./VocabularyReview"),
+          (Page) => <Page apiBaseUrl={apiBaseUrl} />,
+        ),
+      },
+      {
+        path: "global/vocabulary-audit",
+        lazy: lazyPage(
+          () => import("./VocabularyAudit"),
+          (Page) => <Page apiBaseUrl={apiBaseUrl} />,
+        ),
+      },
+      {
+        path: "global/development-skills",
+        lazy: lazyPage(
+          () => import("./TestSkillReview"),
+          (Page) => <Page apiBaseUrl={apiBaseUrl} mode="development" />,
+        ),
+      },
+      {
+        path: "global/test-skills",
+        lazy: lazyPage(
+          () => import("./TestSkillReview"),
+          (Page) => <Page apiBaseUrl={apiBaseUrl} />,
+        ),
+      },
+      {
+        path: "*",
+        element: (
+          <MissingPage
+            returnLabel={
+              basePath === "/" ? "Return to overview" : "Return home"
+            }
+          />
+        ),
+      },
     ],
-  },
-];
+  };
+}
+const routes = [{ path: "/", ...adminWorkbench("/") }];
 
 // Old links keep their skill, period and filters.
 function RedirectToSkills() {
@@ -123,6 +163,9 @@ const applicationRoutes = [
   { path: "/sign-up/*", element: <SignInScreen mode="sign-up" /> },
   {
     element: <SignedInGate />,
+    hydrateFallbackElement: (
+      <LoadingPage standalone label="Loading workspace" />
+    ),
     children: [
       {
         path: "/",
@@ -134,38 +177,34 @@ const applicationRoutes = [
           { path: "landscape", element: <RedirectToSkills /> },
           { path: "trends", element: <RedirectToSkills /> },
           { path: "my-skills", element: <CareerDashboard page="my-skills" /> },
-          { path: "gap", element: <CareerGap /> },
+          {
+            path: "gap",
+            lazy: lazyPage(
+              () => import("./CareerGap"),
+              (Page) => <Page />,
+            ),
+          },
           // The one-month report became part of the gap report.
           { path: "report", element: <Navigate to="/gap" replace /> },
           {
             path: "curriculum",
             element: <AdminGate />,
-            children: [{ index: true, element: <CurriculumGap /> }],
+            children: [
+              {
+                index: true,
+                lazy: lazyPage(
+                  () => import("./CurriculumGap"),
+                  (Page) => <Page />,
+                ),
+              },
+            ],
           },
         ],
       },
       {
         path: "/admin",
         element: <AdminGate />,
-        children: [
-          {
-            element: <DashboardLayout basePath="/admin" />,
-            children: [
-              { index: true, element: <Overview basePath="/admin" /> },
-              { path: "development/emails", element: <ReviewWorkspace apiBaseUrl={apiBaseUrl} queue="development" /> },
-              { path: "development/skills", element: <SkillWorkspace apiBaseUrl={apiBaseUrl} queue="development" /> },
-              { path: "training/emails", element: <ReviewWorkspace apiBaseUrl={apiBaseUrl} queue="train_pool" /> },
-              { path: "training/skills", element: <SkillWorkspace apiBaseUrl={apiBaseUrl} queue="train_pool" /> },
-              { path: "extraction", element: <ExtractionWorkspace apiBaseUrl={apiBaseUrl} /> },
-              { path: "global/eligibility", element: <EligibilityWorkspace apiBaseUrl={apiBaseUrl} /> },
-              { path: "global/vocabulary", element: <VocabularyReview apiBaseUrl={apiBaseUrl} /> },
-              { path: "global/vocabulary-audit", element: <VocabularyAudit apiBaseUrl={apiBaseUrl} /> },
-              { path: "global/development-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} mode="development" /> },
-              { path: "global/test-skills", element: <TestSkillReview apiBaseUrl={apiBaseUrl} /> },
-              { path: "*", element: <MissingPage /> },
-            ],
-          },
-        ],
+        children: [adminWorkbench("/admin")],
       },
     ],
   },

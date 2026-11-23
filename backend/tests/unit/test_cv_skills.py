@@ -118,6 +118,49 @@ def test_mentions_are_capped_and_text_limits_are_enforced():
         detect_skills(" \n ", VOCABULARY, [])
 
 
+def test_cv_filters_market_noise_and_distinguishes_use_from_exposure():
+    observed = [
+        ("account", "account", "skill"), ("com", "COM", "tool"),
+        ("skills", "technical skills", "skill"), ("make", "Make", "tool"),
+        ("fortigate", "FortiGate", "tool"), ("supabase", "Supabase", "framework"),
+    ]
+    vocabulary = TechnologyVocabulary.model_validate({
+        "version": "synthetic/market",
+        "terms": [
+            *VOCABULARY.model_dump()["terms"],
+            *[
+                {"id": f"llm-{key}", "name": name, "category": "LLM observed",
+                 "kind": kind, "aliases": ["GNU Make"] if key == "make" else []}
+                for key, name, kind in observed
+            ],
+            {"id": "skill:github", "name": "GitHub", "category": "Tools",
+             "kind": "tool", "aliases": []},
+        ],
+    })
+    cv = """Jane Example | jane@example.com | github.com/example
+Education
+Coursework: Rust
+TECHNICAL SKILLS: Python, Supabase
+EXPERIENCE & LEADERSHIP
+Helped students make decisions on a project.
+Supported an account migration and used Python.
+Gained hands-on exposure to FortiGate.
+Built a service with GNU Make.
+"""
+    result = detect_skills(cv, vocabulary, [])
+    found = {row["skill_id"]: row for row in result["detections"]}
+    assert set(found) == {
+        "skill:python", "skill:rust", "llm-make", "llm-fortigate", "llm-supabase",
+    }
+    assert found["llm-make"]["mention_count"] == 1
+    assert found["llm-fortigate"]["sections"] == ["experience"]
+    assert not found["llm-fortigate"]["suggested"]
+    assert not found["skill:rust"]["suggested"]
+    assert found["llm-supabase"]["suggested"]
+    assert found["skill:python"]["suggested"]
+    assert all("example.com" not in m["excerpt"] for row in found.values() for m in row["mentions"])
+
+
 # ---- documents ---------------------------------------------------------------------------
 
 
@@ -158,6 +201,15 @@ class FakeSession:
 
     async def get(self, model: type, key: str) -> Any:
         return self.rows.get((model, key))
+
+    async def scalars(self, statement: Any) -> list[str]:
+        # The preference endpoint validates the selected IDs against the skill table.
+        params = statement.compile().params
+        wanted = set(next(iter(params.values())))
+        return [term.id for term in VOCABULARY.terms if term.id in wanted]
+
+    async def commit(self) -> None:
+        pass
 
 
 def _batch(digest: str) -> MarketBatch:
@@ -223,8 +275,26 @@ def test_a_cv_upload_returns_proposals_and_is_never_cached(cv_client):
     assert response.headers["cache-control"] == "private, no-store"
     body = response.json()
     assert body["batch_id"] == "b1"
+    assert body["selection_limit"] == 99
     python = next(row for row in body["detections"] if row["skill_id"] == "skill:python")
     assert python["already_known"] is True
+
+
+def test_cv_proposals_use_the_same_ids_as_saved_profile_skills(cv_client):
+    url = "/api/v1/market/batches/b1/cv-skills"
+    uploaded = cv_client.post(url, content=CV.encode())
+    assert uploaded.status_code == 200
+    saved_ids = ["skill:python", *[
+        row["skill_id"] for row in uploaded.json()["detections"]
+        if row["suggested"] and not row["already_known"]
+    ]]
+    assert "skill:kubernetes" in saved_ids
+    assert "skill:rust" not in saved_ids
+    saved = cv_client.put("/api/v1/account/preferences", json={"known_skill_ids": saved_ids})
+    assert saved.status_code == 200
+    assert saved.json()["known_skill_ids"] == saved_ids
+    again = cv_client.post(url, content=CV.encode()).json()
+    assert all(row["already_known"] for row in again["detections"] if row["suggested"])
 
 
 def test_cv_upload_errors_are_specific(cv_client, monkeypatch):

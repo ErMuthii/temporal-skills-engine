@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { WorkspaceEmpty, WorkspaceLoading, WorkspaceNotice } from "./components/WorkspaceFeedback";
 import { readApi, useApiFetch } from "./authApi";
-import { useDraftProtection } from "./draftProtection";
+import { useDraftProtection, useReviewConfirmation } from "./draftProtection";
 import { ReviewProgress } from "./components/ReviewProgress";
 
 type Mention = { start_char: number; end_char: number; skill_id: string | null };
@@ -71,6 +71,7 @@ export default function TestSkillReview({ apiBaseUrl, mode = "test" }: {
     || note !== (item.label?.note ?? "")
     || JSON.stringify(mentions) !== JSON.stringify(item.label?.gold_mentions ?? [])
   );
+  const confirmReview = useReviewConfirmation();
   useDraftProtection(dirty);
 
   const showItem = useCallback((next: Item | null) => {
@@ -176,9 +177,9 @@ export default function TestSkillReview({ apiBaseUrl, mode = "test" }: {
     window.getSelection()?.removeAllRanges();
   }
 
-  function chooseDecision(value: boolean) {
+  async function chooseDecision(value: boolean) {
     if (!value && mentions.length > 0
-      && !window.confirm("Mark this as non-technical and clear its skill spans?")) return;
+      && !await confirmReview("Mark this as non-technical and clear its skill spans?", "Clear skill spans")) return;
     setDecision(value);
     if (!value) { setMentions([]); setSelection(null); }
     setChecked(false);
@@ -203,14 +204,14 @@ export default function TestSkillReview({ apiBaseUrl, mode = "test" }: {
   }
 
   async function openReviewed(key: string) {
-    if (dirty && !window.confirm("Discard unsaved changes to this posting?")) return;
+    if (dirty && !await confirmReview("Discard unsaved changes to this posting?")) return;
     setError("");
     try { showItem(await readApi<Item>(apiFetch, `${endpoint}/items/${key}`)); }
     catch (cause) { setError((cause as Error).message); }
   }
 
   async function openNext() {
-    if (dirty && !window.confirm("Discard unsaved changes to this posting?")) return;
+    if (dirty && !await confirmReview("Discard unsaved changes to this posting?")) return;
     setError("");
     try { showItem(await readApi<Item | null>(apiFetch, `${endpoint}/next`)); }
     catch (cause) { setError((cause as Error).message); }

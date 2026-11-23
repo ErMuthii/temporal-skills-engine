@@ -126,6 +126,21 @@ test("with nothing prepared it says so instead of showing an empty page", async 
   expect(screen.getByText(/Run make curriculum-analyze/)).toBeInTheDocument();
 });
 
+test("a failed curriculum request can be retried in place", async () => {
+  let available = false;
+  mockApi({
+    "/curriculum/gaps": () => ({ ok: true, body: { items: [] } }),
+    "/curriculum/gap": () => available
+      ? { ok: true, body: report("real") }
+      : { ok: false, status: 503, body: {} },
+  });
+  render(<CurriculumGap />);
+  expect(await screen.findByText("Curriculum analysis unavailable")).toBeInTheDocument();
+  available = true;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("The short version")).toBeInTheDocument();
+});
+
 test("several analyses can be switched between", async () => {
   const first = "a".repeat(64);
   const second = "b".repeat(64);

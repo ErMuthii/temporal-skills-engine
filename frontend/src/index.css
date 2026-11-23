@@ -11,4 +11,4 @@
 @import "./styles/career.css";
 @import "./styles/cv.css";
 @import "./styles/gap.css";
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(:root:not(:has(.career-shell, .career-auth-screen)) *));

@@ -30,6 +30,15 @@ export function useApiFetch(): ApiFetch {
   return useContext(ApiFetchContext);
 }
 
+export class ApiResponseError extends Error {
+  readonly status: number;
+
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.status = status;
+  }
+}
+
 export async function readApi<T>(
   fetcher: ApiFetch,
   url: string,
@@ -44,7 +53,7 @@ export async function readApi<T>(
     } catch {
       // Keep the status-based message for non-JSON errors.
     }
-    throw new Error(detail);
+    throw new ApiResponseError(response.status, detail);
   }
   return (await response.json()) as T;
 }

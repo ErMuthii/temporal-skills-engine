@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { DraftProvider } from "./draftProtection";
+import TemporalMark from "./components/TemporalMark";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -57,6 +58,7 @@ import {
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { apiBaseUrl } from "./apiBaseUrl";
 import { useApiFetch } from "./authApi";
 import {
   AlertDialog,
@@ -69,7 +71,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-export const apiBaseUrl = import.meta.env.VITE_API_URL ?? "/api/v1";
 export const navigation = [
   {
     title: "Global corpus",
@@ -135,9 +136,7 @@ function DashboardSidebar({ health, basePath }: { health: Health; basePath: stri
     <Sidebar collapsible="offcanvas">
       <SidebarHeader>
         <div className="brand">
-          <div className="brand-symbol">
-            <Database aria-hidden="true" />
-          </div>
+          <TemporalMark className="brand-symbol" />
           <div>
             <strong>
               Temporal Skills
@@ -331,7 +330,7 @@ export default function DashboardLayout({ basePath = "/" }: { basePath?: string 
             id="workspace-content"
             tabIndex={-1}
           >
-            <DraftProvider onChange={reportDirty}>
+            <DraftProvider key={location.pathname} onChange={reportDirty}>
               <Outlet />
             </DraftProvider>
           </div>

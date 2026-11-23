@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiBaseUrl } from "./DashboardLayout";
-import { readApi, useApiFetch } from "./authApi";
+import { apiBaseUrl } from "./apiBaseUrl";
+import { ApiResponseError, readApi, useApiFetch } from "./authApi";
 import {
   formatChange,
   formatMonth,
@@ -106,7 +107,8 @@ export default function CurriculumGap() {
   const [reports, setReports] = useState<Summary[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [report, setReport] = useState<GapReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -133,7 +135,7 @@ export default function CurriculumGap() {
       .catch((cause: Error) => {
         if (active) {
           setReport(null);
-          setError(cause.message);
+          setError(cause);
         }
       })
       .finally(() => {
@@ -142,7 +144,7 @@ export default function CurriculumGap() {
     return () => {
       active = false;
     };
-  }, [apiFetch, selected]);
+  }, [apiFetch, selected, retry]);
 
   const byStatus = (status: GapSkill["status"]) =>
     report?.skills.filter((skill) => skill.status === status) ?? [];
@@ -162,17 +164,23 @@ export default function CurriculumGap() {
           <Skeleton className="h-7 w-52" />
           <Skeleton className="h-40 w-full" />
         </div>
-      ) : error || !report ? (
+      ) : error && !(error instanceof ApiResponseError && error.status === 404) ? (
+        <Alert variant="destructive">
+          <AlertTitle>Curriculum analysis unavailable</AlertTitle>
+          <AlertDescription>We could not load the analysis. Try the request again.</AlertDescription>
+          <Button variant="outline" onClick={() => setRetry((value) => value + 1)}>Try again</Button>
+        </Alert>
+      ) : !report ? (
         <Alert>
           <AlertTitle>No analysis to show</AlertTitle>
           <AlertDescription>
-            {error ?? "No curriculum analysis has been prepared yet."}
+            {error?.message ?? "No curriculum analysis has been prepared yet."}
           </AlertDescription>
         </Alert>
       ) : (
         <>
           {report.source_kind === "synthetic_example" && (
-            <Alert variant="destructive" role="note">
+            <Alert className="curriculum-example" role="note">
               <AlertTitle>Synthetic example</AlertTitle>
               <AlertDescription>
                 These outlines are invented for demonstration. Nothing on this

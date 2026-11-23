@@ -19,6 +19,7 @@ from psycopg.types.json import Jsonb
 from skillgap.annotation.taxonomy import TechnologyVocabulary
 from skillgap.core.config import settings
 from skillgap.market.corpus import digest_json
+from skillgap.market.learning_activities import CYBERSECURITY_NAMES, normalized_name
 
 FIELDS = {
     "languages": "language",
@@ -600,15 +601,23 @@ def reporting_terms(
     ]
 
 
-def curate_reports(root: Path, parent_id: str) -> None:
+def cybersecurity_domain_term(term: dict[str, Any]) -> bool:
+    return term["id"] == "skill:cybersecurity" or (
+        normalized_name(term["name"]) in CYBERSECURITY_NAMES
+    )
+
+
+def curate_reports(
+    root: Path, parent_id: str, *, retire_cybersecurity: bool = False, publish: bool = True
+) -> None:
     url = settings.database_url.replace("postgresql+psycopg://", "postgresql://")
     with psycopg.connect(url, row_factory=dict_row) as conn:
         cur = conn.cursor()
         parent = cur.execute(
             "SELECT * FROM market_extraction_batches WHERE batch_id=%s", (parent_id,)
         ).fetchone()
-        if parent is None:
-            raise ValueError("Parent extraction batch is missing")
+        if parent is None or parent["status"] != "completed":
+            raise ValueError("Choose a completed parent extraction batch")
         vocabulary_row = cur.execute(
             "SELECT document FROM skill_vocabularies WHERE taxonomy_version=%s",
             (parent["config"]["taxonomy_version"],),
@@ -624,9 +633,23 @@ def curate_reports(root: Path, parent_id: str) -> None:
                 (parent_id,),
             )
         }
-        terms = reporting_terms(document["terms"], support)
+        terms = document["terms"] if retire_cybersecurity else reporting_terms(
+            document["terms"], support,
+        )
+        retired = sorted(
+            t["id"] for t in terms if retire_cybersecurity and cybersecurity_domain_term(t)
+        )
+        terms = [t for t in terms if t["id"] not in retired]
         print("Reporting vocabulary:", len(terms), "of", len(document["terms"]), flush=True)
         version = "llm-report/v1-" + digest_json([parent_id, 3])[:12]
+        if retire_cybersecurity:
+            version = "llm-report/v2-" + digest_json([parent_id, 3, retired])[:12]
+            impacted = cur.execute(
+                "SELECT count(DISTINCT posting_key) AS postings, count(*) AS mentions "
+                "FROM market_skill_evidence WHERE batch_id=%s AND skill_id=ANY(%s)",
+                (parent_id, retired),
+            ).fetchone()
+            print("Retired domain terms:", retired, "impact:", impacted, flush=True)
         vocabulary = TechnologyVocabulary.model_validate({"version": version, "terms": terms})
         doc = vocabulary.model_dump(mode="json")
         config = {
@@ -636,12 +659,17 @@ def curate_reports(root: Path, parent_id: str) -> None:
             "taxonomy_version": version,
             "taxonomy_sha256": digest_json(doc),
         }
+        if retire_cybersecurity:
+            config["reporting_retired_domain_ids"] = retired
         bid = digest_json({"corpus_id": parent["corpus_id"], "config": config})
+        if not publish:
+            print("Preview only. Candidate batch:", bid, "vocabulary:", version, flush=True)
+            return
         now = datetime.now(UTC)
-        cur.execute(
-            "UPDATE market_extraction_batches SET status='partial' WHERE batch_id=%s", (parent_id,)
-        )
-        conn.commit()
+        manifest_path = root / "published.json"
+        manifest = json.loads(manifest_path.read_text())
+        if manifest["batch_id"] != parent_id and retire_cybersecurity:
+            raise ValueError("The local publishing manifest must point to the completed parent")
         cur.execute(
             "INSERT INTO skill_vocabularies VALUES (%s,%s,%s,%s)",
             (version, config["taxonomy_sha256"], Jsonb(doc), now),
@@ -690,21 +718,18 @@ def curate_reports(root: Path, parent_id: str) -> None:
             "WHERE batch_id=%s",
             (datetime.now(UTC), bid),
         )
-        cur.execute(
-            "UPDATE market_extraction_batches SET status='completed' WHERE batch_id=%s",
-            (parent_id,),
-        )
         conn.commit()
-        path = root / "published.json"
-        manifest = json.loads(path.read_text())
-        (root / "published-raw.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        if not retire_cybersecurity:
+            (root / "published-raw.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        else:
+            manifest["reporting_retired_domain_ids"] = retired
         manifest.update(
             batch_id=bid,
             raw_parent_batch_id=parent_id,
             reporting_vocabulary_terms=len(terms),
             reporting_minimum_new_skill_postings=3,
         )
-        path.write_text(json.dumps(manifest, indent=2) + "\n")
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
         print("REPORTING BATCH", bid, flush=True)
 
 
@@ -715,14 +740,24 @@ def main() -> None:
     parser.add_argument("--curate-batch")
     parser.add_argument("--publish", action="store_true")
     parser.add_argument(
+        "--retire-cybersecurity", action="store_true",
+        help="Preview a new reporting vocabulary without the Cybersecurity domain label; "
+        "use with --curate-batch and --publish to create the version",
+    )
+    parser.add_argument(
         "--exclude-empty-chat",
         action="store_true",
         help="Defer incomplete tech chat extractions; preserve baseline records",
     )
     args = parser.parse_args()
     if args.curate_batch:
-        curate_reports(args.root, args.curate_batch)
+        curate_reports(
+            args.root, args.curate_batch, retire_cybersecurity=args.retire_cybersecurity,
+            publish=args.publish or not args.retire_cybersecurity,
+        )
     else:
+        if args.retire_cybersecurity:
+            parser.error("--retire-cybersecurity requires --curate-batch")
         if not args.archives:
             parser.error("--archives is required for a merge")
         merge(args)
