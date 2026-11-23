@@ -2,6 +2,7 @@
 
 import gzip
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,13 @@ from sqlalchemy import Integer, String, and_, any_, bindparam, column, func, sel
 from sqlalchemy.dialects.postgresql import ARRAY, JSON, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from skillgap.database.models import MarketBatch, MarketSkillEvidence, MarketTrendCache, Skill
+from skillgap.database.models import (
+    MarketBatch,
+    MarketPathwayModel,
+    MarketSkillEvidence,
+    MarketTrendCache,
+    Skill,
+)
 from skillgap.market.learning_task_store import (
     INDEX_FORMAT,
     _index_key,
@@ -17,6 +24,7 @@ from skillgap.market.learning_task_store import (
     _publish_index_key,
 )
 from skillgap.market.learning_tasks import VERSION
+from skillgap.market.pathway_model import MODEL_VERSION
 
 BUNDLE_FORMAT = "learning-task-bundle/v1"
 
@@ -84,6 +92,7 @@ async def export_learning_tasks(
     if len(references) != len(pointers):
         raise ValueError("Some task source pointers are missing")
     pathways = await session.get(MarketTrendCache, _pathway_counts_key(batch_id))
+    model = await session.get(MarketPathwayModel, (batch_id, MODEL_VERSION))
     bundle = {
         "format": BUNDLE_FORMAT,
         "batch_id": batch_id,
@@ -95,6 +104,14 @@ async def export_learning_tasks(
         "entries": entries,
         "references": [dict(reference) for reference in references],
     }
+    if model is not None:
+        bundle["pathway_model"] = {
+            "model_version": model.model_version, "trained_at": model.trained_at.isoformat(),
+            "families": model.families, "features": model.features,
+            "coefficients": model.coefficients, "intercepts": model.intercepts,
+            "train_postings": model.train_postings, "test_postings": model.test_postings,
+            "metrics": model.metrics, "params": model.params,
+        }
     with gzip.open(path, "wt", encoding="utf-8") as stream:
         json.dump(bundle, stream, ensure_ascii=False, separators=(",", ":"))
     return {**marker.report, "source_pointers": len(pointers), "bundle": str(path)}
@@ -129,6 +146,11 @@ async def import_learning_tasks(
         raise ValueError("The bundle does not cover the entire skill catalogue")
     if any(report.get("format") != INDEX_FORMAT for report in entries.values()):
         raise ValueError("Invalid task index format in bundle")
+    model = bundle.get("pathway_model")
+    if model is not None and (
+        model.get("model_version") != MODEL_VERSION or not set(model["features"]) <= skills
+    ):
+        raise ValueError("The pathway model does not match this reporting vocabulary")
 
     # Resolve by immutable source identity because independent imports can assign different IDs.
     refs = (
@@ -198,5 +220,13 @@ async def import_learning_tasks(
                 set_={"report": stmt.excluded.report},
             )
         )
+    if model is not None:
+        model = {**model, "trained_at": datetime.fromisoformat(model["trained_at"])}
+        model_insert = insert(MarketPathwayModel).values(batch_id=batch_id, **model)
+        await session.execute(model_insert.on_conflict_do_update(
+            index_elements=[MarketPathwayModel.batch_id, MarketPathwayModel.model_version],
+            set_={name: getattr(model_insert.excluded, name) for name in model
+                  if name != "model_version"},
+        ))
     await session.commit()
     return {**bundle["summary"], "source_pointers": len(local_ids)}

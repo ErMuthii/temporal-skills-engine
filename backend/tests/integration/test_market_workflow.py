@@ -30,7 +30,12 @@ from skillgap.market.corpus import PostingRecord, digest_json
 from skillgap.market.eval_export import export_predictions
 from skillgap.market.gap import build_gap, posting_match
 from skillgap.market.nearest import nearest_targets
-from skillgap.market.pathway_model import MODEL_VERSION, build_pathway_model, train
+from skillgap.market.pathway_model import (
+    MODEL_VERSION,
+    build_pathway_model,
+    load_pathway_model,
+    train,
+)
 from skillgap.market.role_store import (
     ensure_role_profiles,
     role_catalogue,
@@ -537,8 +542,20 @@ async def test_learning_tasks_use_every_matching_posting(market_factory, tmp_pat
         assert prepared["state"] == "ready"
         assert prepared["postings_with_mentions"] == 1_003
         assert await build_learning_task_snapshot(session, batch["batch_id"]) == prepared
+        model = MarketPathwayModel(
+            batch_id=batch["batch_id"], model_version=MODEL_VERSION,
+            families=["software_engineering", "data_ai"], features=["skill:python"],
+            coefficients=[[1.0], [-1.0]], intercepts=[0.0, 0.0], train_postings=800,
+            test_postings=203, metrics={"accuracy": 1.0}, params={}, trained_at=datetime.now(UTC),
+        )
+        session.add(model)
+        await session.commit()
+        expected_model = await load_pathway_model(session, batch["batch_id"])
         artifact = tmp_path / "learning-tasks.json.gz"
         exported = await export_learning_tasks(session, batch["batch_id"], artifact)
+        await session.delete(model)
+        await session.commit()
+        assert await load_pathway_model(session, batch["batch_id"]) is None
         # A separate database restore may allocate different numeric evidence IDs.
         with gzip.open(artifact, "rt", encoding="utf-8") as stream:
             bundle = json.load(stream)
@@ -552,6 +569,7 @@ async def test_learning_tasks_use_every_matching_posting(market_factory, tmp_pat
             json.dump(bundle, stream)
         imported = await import_learning_tasks(session, batch["batch_id"], artifact)
         assert exported["source_pointers"] == imported["source_pointers"] == 1_003
+        assert await load_pathway_model(session, batch["batch_id"]) == expected_model
         report = await learning_task_report(
             session, batch["batch_id"], "skill:python", role="software_engineering",
         )
@@ -591,11 +609,22 @@ async def test_cybersecurity_retirement_publishes_a_new_version(
     )
     manifest = tmp_path / "published.json"
     manifest.write_text(json.dumps({"batch_id": parent["batch_id"]}))
-    llm_merge.curate_reports(tmp_path, parent["batch_id"], retire_cybersecurity=True, publish=False)
+    candidate = llm_merge.curate_reports(
+        tmp_path, parent["batch_id"], retire_cybersecurity=True, publish=False,
+    )
     assert json.loads(manifest.read_text())["batch_id"] == parent["batch_id"]
-    llm_merge.curate_reports(tmp_path, parent["batch_id"], retire_cybersecurity=True, publish=True)
+    with pytest.raises(ValueError, match="does not match the release pin"):
+        llm_merge.curate_reports(
+            tmp_path, parent["batch_id"], retire_cybersecurity=True, expected_batch_id="0" * 64,
+        )
+    llm_merge.curate_reports(
+        tmp_path, parent["batch_id"], retire_cybersecurity=True, expected_batch_id=candidate,
+    )
     child = json.loads(manifest.read_text())["batch_id"]
     assert child != parent["batch_id"]
+    assert child == llm_merge.curate_reports(
+        tmp_path, parent["batch_id"], retire_cybersecurity=True, expected_batch_id=candidate,
+    )
     async with market_factory() as session:
         old = await trend_report(session, parent["batch_id"])
         new = await trend_report(session, child)
