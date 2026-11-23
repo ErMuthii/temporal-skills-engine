@@ -388,7 +388,7 @@ test("Explore puts skill entry before the pathway and pooled market evidence", a
     }),
   ).toBeInTheDocument();
   const entry = await screen.findByRole("region", { name: "Your skills" });
-  expect(within(entry).getByRole("button", { name: "Upload a CV" })).toBeEnabled();
+  expect(await within(entry).findByRole("button", { name: "Upload a CV" })).toBeEnabled();
   expect(within(entry).getByRole("button", { name: "Import from GitHub" })).toBeEnabled();
   expect(within(entry).getByRole("link", { name: "Add manually" })).toHaveAttribute(
     "href",
@@ -566,6 +566,7 @@ test("skills confirmed from a CV on the first page join the ones already marked"
   const panel = await screen.findByRole("region", {
     name: "Your skills",
   });
+  await within(panel).findByRole("button", { name: "Upload a CV" });
   const input =
     view.container.querySelector<HTMLInputElement>("#career-cv-file")!;
   fireEvent.change(input, {
