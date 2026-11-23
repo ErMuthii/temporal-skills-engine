@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { DraftProvider } from "./draftProtection";
+import TemporalMark from "./components/TemporalMark";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -135,9 +136,7 @@ function DashboardSidebar({ health, basePath }: { health: Health; basePath: stri
     <Sidebar collapsible="offcanvas">
       <SidebarHeader>
         <div className="brand">
-          <div className="brand-symbol">
-            <Database aria-hidden="true" />
-          </div>
+          <TemporalMark className="brand-symbol" />
           <div>
             <strong>
               Temporal Skills

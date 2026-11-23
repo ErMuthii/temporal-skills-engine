@@ -23,7 +23,6 @@ import {
   ArrowRight,
   BriefcaseBusiness,
   BrainCircuit,
-  ChartNoAxesColumnIncreasing,
   ChevronDown,
   Cloud,
   Code2,
@@ -68,6 +67,8 @@ import SkillUsage from "./SkillUsage";
 import LearningTasks, { LearningTaskLinks, LearningTaskShortlist } from "./LearningTasks";
 import SkillKindSwitcher from "./SkillKindSwitcher";
 import SkillRanking, { type RankedSkill } from "./SkillRanking";
+import SkillTrendPreview, { SkillTrendBackdrop } from "./SkillTrendPreview";
+import TemporalMark from "./components/TemporalMark";
 import type {
   BubbleColor,
   BubbleSize,
@@ -267,30 +268,45 @@ export function SignedInGate() {
   return <Outlet />;
 }
 
+const authFormAppearance = {
+  variables: {
+    colorInput: "var(--card)",
+    colorInputForeground: "var(--foreground)",
+  },
+  elements: {
+    rootBox: { width: "100%", maxWidth: "25rem", minWidth: 0 },
+    cardBox: { width: "100%", maxWidth: "100%" },
+    card: { paddingInline: "clamp(1.25rem, 7vw, 2.375rem)" },
+    footerActionLink: { color: "var(--primary-ink)" },
+  },
+};
+
 export function SignInScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   const { isLoaded, isSignedIn } = useAuth();
   if (!isLoaded) return <LoadingPage label="Loading sign-in" standalone />;
   if (isSignedIn) return <Navigate to="/" replace />;
   return (
     <main className="career-auth-screen">
-      <section className="career-auth-intro">
-        <span className="career-wordmark">Temporal Skills</span>
-        <h1>See what the job data actually says.</h1>
+      <SkillTrendBackdrop />
+      <header className="career-auth-intro">
+        <span className="career-brand">
+          <TemporalMark className="career-brand-mark" />
+          <span className="career-wordmark">Temporal Skills</span>
+        </span>
+        <h1>See where your skills fit.</h1>
         <p>
-          Which technical skills do employers name most? Which are rising or
-          falling? Every number links back to a real job posting.
+          Compare what you know with the skills employers mention in tech job postings.
+          No CV needed.
         </p>
-        <p className="career-auth-note">
-          Sign in to explore. No CV needed.
-        </p>
-      </section>
+      </header>
       <div className="career-auth-widget">
         {mode === "sign-in" ? (
-          <SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" />
+          <SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" appearance={authFormAppearance} />
         ) : (
-          <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" />
+          <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" appearance={authFormAppearance} />
         )}
       </div>
+      <SkillTrendPreview />
     </main>
   );
 }
@@ -437,7 +453,7 @@ export function CareerLayout() {
         }}
       >
         <Link className="career-brand" to="/" aria-label="Temporal Skills home">
-          <ChartNoAxesColumnIncreasing className="career-brand-mark" aria-hidden="true" />
+          <TemporalMark className="career-brand-mark" />
           <span className="career-wordmark" aria-hidden="true">
             Temporal Skills
           </span>
