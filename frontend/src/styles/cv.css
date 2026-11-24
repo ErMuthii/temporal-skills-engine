@@ -149,3 +149,100 @@
     min-height: 44px;
   }
 }
+
+/* GitHub uses the same import panel and confirmation controls as CV review. */
+.career-github-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+.career-github-summary > div {
+  flex: 1 1 13rem;
+  min-width: 0;
+}
+.career-github-summary h2 {
+  margin-top: 0;
+}
+.career-github-panel,
+.career-github-step {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+}
+.career-github-panel[hidden] {
+  display: none;
+}
+.career-github-panel {
+  border-top: 1px solid var(--rule);
+  padding-top: 1rem;
+}
+.career-github-step fieldset {
+  min-width: 0;
+  gap: 0.5rem;
+}
+.career-github-step legend {
+  margin-bottom: 0.25rem;
+}
+.career-github-source {
+  min-width: 0;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  padding: 0.55rem 0.7rem;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  resize: vertical;
+}
+.career-github-source:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.career-github-repositories {
+  max-height: 16rem;
+  overflow: auto;
+  padding-inline: 0.3rem;
+}
+.career-github-list > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.career-github-list input:disabled {
+  cursor: default;
+}
+.career-github-list .career-github-note {
+  margin-inline-start: 0.45rem;
+}
+.career-github .career-github-note,
+.career-github-evidence {
+  color: var(--muted-foreground);
+  font-size: var(--type-small);
+}
+.career-github-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.career-github-evidence li {
+  display: block;
+  border: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.career-github-evidence a {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.career-github-empty {
+  min-height: auto;
+  padding: 0.75rem 0;
+}
+@media (max-width: 760px) {
+  .career-github-summary > button {
+    min-height: 44px;
+  }
+}

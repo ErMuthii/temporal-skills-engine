@@ -638,38 +638,89 @@
   font-size: var(--type-small);
 }
 
-/* Lead with the evidence; keep the controls and optional profile tools alongside it. */
-.career-explore-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.9fr) minmax(17rem, 1fr);
-  gap: var(--space-panel);
-  align-items: start;
-}
-.career-explore-results, .career-explore-tools {
+/* Explore follows the flow from personal skills to market evidence. */
+.career-skills-entry,
+.career-explore-target,
+.career-explore-market {
   min-width: 0;
   display: grid;
-  align-content: start;
-  gap: var(--space-panel);
+  gap: 1rem;
 }
-.career-explore-tools {
+.career-skills-entry {
   padding: var(--space-panel);
-  border-top: 3px solid var(--primary-edge);
-  background: var(--card);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-panel);
+  background: var(--card);
 }
-.career-explore-tools .career-cv {
-  padding: 1.25rem 0 0;
+.career-skills-entry-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+.career-skills-entry-heading h2,
+.career-market-heading h2 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--type-heading);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.career-skills-entry-heading p,
+.career-market-heading p {
+  margin: 0.25rem 0 0;
+  color: var(--ink-secondary);
+}
+.career-skills-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.career-skills-sources > .career-cv {
+  padding: 0;
   border: 0;
+}
+.career-skills-sources > .career-cv[data-expanded="true"] {
+  flex-basis: 100%;
+  padding: 0.75rem 0 0;
   border-top: 1px solid var(--rule);
   border-radius: 0;
 }
-.career-explore-tools .career-cv-start { grid-template-columns: 1fr; }
-.career-explore-tools .career-cv-start > svg { display: none; }
-.career-explore-tools .career-cv-start button { justify-self: start; }
-.career-jump { display: none; }
-@media (max-width: 900px) {
-  .career-explore-layout { grid-template-columns: minmax(0, 1fr); }
-  .career-jump { display: inline-flex; align-items: center; min-height: 44px; width: fit-content; color: var(--primary-ink); text-decoration: underline; }
+.career-explore-target {
+  gap: 0.6rem;
+}
+.career-explore-target .career-focus-note a {
+  text-decoration: underline;
+}
+.career-skills-sources .career-github-summary h3 {
+  margin: 0;
+  font-size: var(--type-body-lg);
+  font-weight: 600;
+}
+.career-explore-market {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--space-panel);
+}
+.career-explore-market .career-fact-strip {
+  margin: 0;
+  border: 1px solid var(--border);
+}
+@media (max-width: 620px) {
+  .career-skills-entry-heading > a,
+  .career-skills-sources > a,
+  .career-skills-sources button {
+    min-height: 44px;
+  }
+  .career-skills-sources > .career-cv,
+  .career-skills-sources > a {
+    flex-basis: 100%;
+  }
+  .career-skills-sources > .career-cv > button,
+  .career-skills-sources > .career-cv:not([data-expanded="true"]) .career-github-summary > button {
+    width: 100%;
+  }
 }
 /* ---- Landing: focus chooser and what changed ---------------------------------------- */
 .career-focus {
@@ -771,14 +822,12 @@
 .career-kind-options button[aria-pressed="true"] .career-kind-count {
   color: var(--primary-ink);
 }
-.career-focus-note,
-.career-start-hint {
+.career-focus-note {
   margin: 0;
   color: var(--muted-foreground);
   font-size: var(--type-small);
 }
-.career-focus-note a,
-.career-start-hint a {
+.career-focus-note a {
   color: var(--primary-ink);
   text-underline-offset: 3px;
 }
@@ -794,7 +843,7 @@
   color: var(--muted-foreground);
   font-size: var(--type-small);
 }
-/* Explore: the most named skills, every month combined, lead the page. */
+/* Explore: rankings use the combined postings in the selected pathway. */
 .career-top-named {
   display: grid;
   gap: 1rem;

@@ -231,6 +231,14 @@ function renderGap(entry = "/gap") {
   );
 }
 
+test("the Explore role link focuses the gap report target picker", async () => {
+  mockApi(null);
+  renderGap("/gap#career-mygap-target");
+  expect(await screen.findByRole("heading", {
+    name: "Which pathway are you aiming for?",
+  })).toHaveFocus();
+});
+
 test("without a focus the student picks a target, which is saved and compared", async () => {
   const fetcher = mockApi(null);
   renderGap();

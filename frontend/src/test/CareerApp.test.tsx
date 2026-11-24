@@ -138,6 +138,38 @@ function mockApi(
         if (init?.method === "PUT") preferences = JSON.parse(String(init.body));
         return { ok: true, json: async () => preferences };
       }
+      if (url.endsWith("/market/github-repositories")) {
+        if (JSON.parse(String(init?.body)).source === "rate-limited") {
+          return { ok: false, status: 429, json: async () => ({ detail: "GitHub’s request limit was reached." }) };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            repositories: [
+              { full_name: "example/portfolio", url: "https://github.com/example/portfolio", fork: false },
+              { full_name: "example/tutorial", url: "https://github.com/example/tutorial", fork: true },
+            ],
+            unavailable: [],
+          }),
+        };
+      }
+      if (url.endsWith("/market/batches/batch-1/github-skills")) {
+        const repositories = [
+          { full_name: "example/portfolio", url: "https://github.com/example/portfolio", fork: false },
+        ];
+        return {
+          ok: true,
+          json: async () => ({
+            suggestions: [
+              { skill_id: "python", name: "Python", repositories },
+              { skill_id: "typescript", name: "TypeScript", repositories },
+              { skill_id: "css", name: "CSS", repositories },
+              { skill_id: null, name: "Jupyter Notebook", repositories },
+            ],
+            unavailable: [],
+          }),
+        };
+      }
       if (url.endsWith("/market/batches"))
         return {
           ok: true,
@@ -346,36 +378,38 @@ const moversReport = {
   })),
 };
 
-test("Explore leads with pooled evidence and keeps pathway and CV tools available", async () => {
+test("Explore puts skill entry before the pathway and pooled market evidence", async () => {
   const fetcher = mockApi(undefined, { roleReport: moversReport });
   renderPages();
   expect(
     await screen.findByRole("heading", {
       level: 1,
-      name: "Which skills do employers name?",
+      name: "Explore",
     }),
   ).toBeInTheDocument();
-  expect(
-    await screen.findByText(
-      /the skills Aug–Sep 2026 tech postings name most often/,
-    ),
-  ).toBeInTheDocument();
-  // Reading and keyboard order follow the ranking, then the pathway and optional CV.
-  const cv = await screen.findByRole("region", {
-    name: "Find the skills your CV already names",
-  });
-  const target = screen.getByRole("region", {
-    name: "Which pathway are you aiming for?",
-  });
-  const top = await screen.findByRole("region", {
+  const entry = await screen.findByRole("region", { name: "Your skills" });
+  expect(await within(entry).findByRole("button", { name: "Upload a CV" })).toBeEnabled();
+  expect(within(entry).getByRole("button", { name: "Import from GitHub" })).toBeEnabled();
+  expect(within(entry).getByRole("link", { name: "Add manually" })).toHaveAttribute(
+    "href",
+    "/my-skills#career-known-search",
+  );
+  expect(within(entry).queryByRole("link", { name: "View my gap report" })).toBeNull();
+  const target = screen.getByRole("region", { name: "Target pathway" });
+  const market = screen.getByRole("region", { name: "What employers ask for" });
+  const top = await within(market).findByRole("region", {
     name: "Most named in digital tech postings",
   });
   expect(
-    top.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING,
+    entry.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(
-    target.compareDocumentPosition(cv) & Node.DOCUMENT_POSITION_FOLLOWING,
+    target.compareDocumentPosition(market) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+  expect(within(target).getByRole("link", { name: "Choose a specific role" })).toHaveAttribute(
+    "href",
+    "/gap#career-mygap-target",
+  );
   expect(top).toHaveTextContent("Aug–Sep 2026 combined, from 80 postings.");
   expect(
     within(top)
@@ -446,17 +480,21 @@ test("Explore leads with pooled evidence and keeps pathway and CV tools availabl
   expect(
     screen.getByRole("link", { name: /Explore every skill/ }),
   ).toHaveAttribute("href", "/skills");
-  expect(
-    screen.getByRole("link", { name: /See my gap report/ }),
-  ).toHaveAttribute("href", "/gap");
-  expect(
-    screen.getByRole("link", { name: "Mark them on My skills" }),
-  ).toHaveAttribute("href", "/my-skills");
 });
 
-test("skills already on your list are marked in the most named list", async () => {
+test("Add manually opens and focuses the skill search", async () => {
+  mockApi();
+  renderPages();
+  fireEvent.click(await screen.findByRole("link", { name: "Add manually" }));
+  expect(await screen.findByRole("searchbox", { name: "Add an observed skill" })).toHaveFocus();
+});
+
+test("Explore shows saved skills and links to the gap report", async () => {
   mockApi({ role_family: "data_ai", known_skill_ids: ["python"] });
   renderPages();
+  const entry = within(await screen.findByRole("region", { name: "Your skills" }));
+  expect(entry.getByText("1 skill saved")).toBeInTheDocument();
+  expect(entry.getByRole("link", { name: "View my gap report" })).toHaveAttribute("href", "/gap");
   const top = await screen.findByRole("region", {
     name: "Most named in Data & AI postings",
   });
@@ -468,12 +506,67 @@ test("skills already on your list are marked in the most named list", async () =
   );
 });
 
+test.each(["/", "/my-skills"])("GitHub skills are reviewed and saved from %s", async (page) => {
+  const fetcher = mockApi({ role_family: null, known_skill_ids: ["python"] });
+  renderPages(page);
+  const panel = within(await screen.findByRole("region", { name: "Import from GitHub" }));
+  fireEvent.click(panel.getByRole("button", {
+    name: page === "/" ? "Import from GitHub" : "Choose repositories",
+  }));
+  const githubSource = page === "/" ? "example" : "https://github.com/example/portfolio";
+  fireEvent.change(panel.getByRole("textbox", { name: "GitHub username or repository links" }), {
+    target: { value: githubSource },
+  });
+  fireEvent.click(panel.getByRole("button", { name: "Find repositories" }));
+  const repo = await panel.findByRole("checkbox", { name: "example/portfolio" });
+  expect(repo).not.toBeChecked();
+  fireEvent.click(repo);
+  fireEvent.click(panel.getByRole("button", { name: "Check selected repositories" }));
+
+  const typescript = await panel.findByRole("checkbox", { name: "TypeScript" });
+  expect(typescript).not.toBeChecked();
+  expect(panel.getByRole("checkbox", { name: "CSS" })).not.toBeChecked();
+  expect(panel.queryByRole("checkbox", { name: "Python" })).not.toBeInTheDocument();
+  expect(panel.queryByRole("checkbox", { name: "Jupyter Notebook" })).not.toBeInTheDocument();
+  expect(within(typescript.closest("li")!).getByRole("link", { name: "example/portfolio" }))
+    .toHaveAttribute("href", "https://github.com/example/portfolio");
+  expect(panel.getByRole("button", { name: "Add skills to my profile" })).toBeDisabled();
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+
+  fireEvent.click(typescript);
+  fireEvent.click(panel.getByRole("button", { name: "Add 1 skill to my profile" }));
+  expect(await panel.findByText("Added 1 skill from GitHub.")).toBeInTheDocument();
+  const lookup = fetcher.mock.calls.find(([url]) => url.endsWith("/github-repositories"));
+  const scan = fetcher.mock.calls.find(([url]) => url.endsWith("/github-skills"));
+  const save = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+  expect(JSON.parse(String(lookup?.[1]?.body))).toEqual({ source: githubSource });
+  expect(JSON.parse(String(scan?.[1]?.body))).toEqual({ repositories: ["example/portfolio"] });
+  expect(JSON.parse(String(save?.[1]?.body))).toEqual({
+    role_family: null,
+    known_skill_ids: ["python", "typescript"],
+  });
+});
+
+test("a GitHub rate limit keeps the original source input available", async () => {
+  mockApi();
+  renderPages();
+  const panel = within(await screen.findByRole("region", { name: "Import from GitHub" }));
+  fireEvent.click(panel.getByRole("button", { name: "Import from GitHub" }));
+  const input = panel.getByRole("textbox", { name: "GitHub username or repository links" });
+  fireEvent.change(input, { target: { value: "rate-limited" } });
+  fireEvent.click(panel.getByRole("button", { name: "Find repositories" }));
+  expect(await panel.findByRole("alert")).toHaveTextContent("GitHub’s request limit was reached.");
+  expect(input).toHaveValue("rate-limited");
+  expect(panel.getByRole("button", { name: "Find repositories" })).toBeEnabled();
+});
+
 test("skills confirmed from a CV on the first page join the ones already marked", async () => {
   const fetcher = mockApi({ role_family: null, known_skill_ids: ["python"] });
   const view = renderPages();
   const panel = await screen.findByRole("region", {
-    name: "Find the skills your CV already names",
+    name: "Your skills",
   });
+  await within(panel).findByRole("button", { name: "Upload a CV" });
   const input =
     view.container.querySelector<HTMLInputElement>("#career-cv-file")!;
   fireEvent.change(input, {
@@ -502,6 +595,7 @@ test("skills confirmed from a CV on the first page join the ones already marked"
   expect(await within(panel).findByRole("status")).toHaveTextContent(
     "Added 1 skill",
   );
+  expect(within(panel).getByText("2 skills saved")).toBeInTheDocument();
 });
 
 test("resetting asks first and only clears after confirmation", async () => {
@@ -575,7 +669,7 @@ test("a failed profile request remains an error with a retry", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(
     await screen.findByRole("heading", {
-      name: "Which skills do employers name?",
+      name: "Explore",
     }),
   ).toBeInTheDocument();
 });

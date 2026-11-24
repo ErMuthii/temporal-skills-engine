@@ -62,6 +62,7 @@ import {
 import { latestCompletePeriod, pooledSkills } from "./careerPooled";
 import { readTrendReport } from "./trendReport";
 import CvImport from "./CvImport";
+import GitHubImport from "./GitHubImport";
 import { ExcerptText, safeExternalUrl, type Evidence } from "./ExcerptText";
 import SkillUsage from "./SkillUsage";
 import LearningTasks, { LearningTaskLinks, LearningTaskShortlist } from "./LearningTasks";
@@ -615,7 +616,7 @@ export function CareerDashboard({ page = "explore" }: { page?: CareerPage }) {
       }
       onResetSession={() => save({ role_family: null, known_skill_ids: [] })}
       onAddSkills={async (skillIds) => {
-        // Confirmed CV skills join the ones marked by hand; nothing is removed.
+        // Imports join the skills already on the profile.
         const known = [...new Set([...preferences.known_skill_ids, ...skillIds])];
         if (known.length > MAX_KNOWN_SKILLS) {
           setProfileError(
@@ -1767,13 +1768,13 @@ function MarketExplorer({
   ) : null;
   const pageTitle =
     page === "explore"
-      ? "Which skills do employers name?"
+      ? "Explore"
       : page === "skills"
         ? "Skills"
         : "My skills";
   const pageIntro =
     page === "explore"
-      ? `Explore the skills ${windowLabel} tech postings name most often. Choose a pathway to see how the ranking changes.`
+      ? `Ranked by how often skills appear in ${windowLabel} tech job postings.`
       : page === "skills"
         ? "Every skill these postings name, ranked across all months combined. Pick one for its monthly pattern and real postings."
         : "Mark what you already know to see what is common but still unfamiliar.";
@@ -1873,14 +1874,6 @@ function MarketExplorer({
       )}
       <div className="career-start-action">
         <Button
-          size="lg"
-          render={<Link to="/gap" />}
-          nativeButton={false}
-          role="link"
-        >
-          See my gap report <ArrowRight data-icon="inline-end" />
-        </Button>
-        <Button
           variant="outline"
           size="lg"
           render={<Link to="/skills" />}
@@ -1955,30 +1948,49 @@ function MarketExplorer({
       )}
     </section>
   );
+  const githubImport = batch && (
+    <GitHubImport
+      key={batch.batch_id}
+      apiFetch={apiFetch}
+      batchId={batch.batch_id}
+      knownSkillIds={preferences.known_skill_ids}
+      selectionLimit={Math.max(0, MAX_KNOWN_SKILLS - preferences.known_skill_ids.length)}
+      saving={saving}
+      compact={page === "explore"}
+      onAddSkills={onAddSkills}
+    />
+  );
+  const knownSkillCount = preferences.known_skill_ids.length;
+  const marketFacts = facts ? (
+    <dl className="career-fact-strip">
+      {facts.map((fact) => (
+        <div key={fact.label}>
+          <dt>{fact.label}</dt>
+          <dd>{fact.value}</dd>
+        </div>
+      ))}
+    </dl>
+  ) : (page === "explore" || page === "skills") && marketLoading ? (
+    <dl className="career-fact-strip" aria-hidden="true">
+      {["Postings combined", "Skills observed", "Months covered"].map((label) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd><Skeleton className="inline-block h-[1em] w-[3ch] align-middle" /></dd>
+        </div>
+      ))}
+    </dl>
+  ) : null;
+
   return (
     <div className="career-dashboard career-page" data-page={page}>
       <header className="career-page-head">
         <h1>{pageTitle}</h1>
-        <p>{pageIntro}</p>
-        {facts ? (
-          <dl className="career-fact-strip">
-            {facts.map((fact) => (
-              <div key={fact.label}>
-                <dt>{fact.label}</dt>
-                <dd>{fact.value}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : (page === "explore" || page === "skills") && marketLoading ? (
-          <dl className="career-fact-strip" aria-hidden="true">
-            {["Postings combined", "Skills observed", "Months covered"].map((label) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd><Skeleton className="inline-block h-[1em] w-[3ch] align-middle" /></dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
+        {page !== "explore" && (
+          <>
+            <p>{pageIntro}</p>
+            {marketFacts}
+          </>
+        )}
       </header>
       {profileError && (
         <Alert variant="destructive">
@@ -1988,126 +2000,166 @@ function MarketExplorer({
       )}
       {page === "explore" && (
         <>
-          <a className="career-jump" href="#career-focus-title">Change pathway or add skills</a>
-          <div className="career-explore-layout">
-            <div className="career-explore-results">
-              {marketLoading ? (
-                <LoadingPage label="Loading skills" rows={TOP_NAMED} />
-              ) : error ? (
-                <Alert variant="destructive">
-                  <AlertTitle>Market analysis unavailable</AlertTitle>
-                  <AlertDescription>{error}</AlertDescription>
-                  <Button
-                    variant="outline"
-                    onClick={() => setMarketRetry((value) => value + 1)}
-                  >
-                    Try again
-                  </Button>
-                </Alert>
-              ) : !batch || !report ? (
-                <Empty className="career-empty">
-                  <EmptyHeader>
-                    <EmptyTitle>Market data is being prepared</EmptyTitle>
-                    <EmptyDescription>
-                      The analysed postings are not available yet.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              ) : viewEmpty ? (
-                <Empty className="career-empty">
-                  <EmptyHeader>
-                    <EmptyTitle>No postings for this focus</EmptyTitle>
-                    <EmptyDescription>
-                      <a href="#career-focus-title">Choose another pathway</a> to see its results.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              ) : viewPartial || viewSmall ? (
-                <Alert>
-                  <AlertTitle>
-                    {viewPartial ? "Analysis in progress" : "Small sample"}
-                  </AlertTitle>
-                  <AlertDescription>
-                    {viewPartial
-                      ? "Percentages are withheld until extraction finishes for every month."
-                      : "Fewer than 30 postings across these months: shares are not reported."}
-                  </AlertDescription>
-                </Alert>
-              ) : (
-                <>
-                  {topNamed}
-                  {chosenPeriod?.state === "complete" && (
-                    <WhatsChanging
-                      report={report}
-                      skills={kindSkills}
-                      kind={kind}
-                      period={period}
-                      scope={scope}
-                      scopeName={scopeName}
-                      country={country}
-                    />
-                  )}
-                </>
+          <section
+            className="career-skills-entry"
+            aria-labelledby="career-skills-entry-title"
+          >
+            <div className="career-skills-entry-heading">
+              <div>
+                <h2 id="career-skills-entry-title">Your skills</h2>
+                <p aria-live="polite">
+                  {knownSkillCount > 0
+                    ? `${knownSkillCount} ${knownSkillCount === 1 ? "skill" : "skills"} saved`
+                    : "Add the skills you can use today to personalize your gap report."}
+                </p>
+              </div>
+              {knownSkillCount > 0 && (
+                <Button
+                  render={<Link to="/gap" />}
+                  nativeButton={false}
+                  role="link"
+                >
+                  View my gap report <ArrowRight data-icon="inline-end" />
+                </Button>
               )}
             </div>
-            <aside className="career-explore-tools" aria-label="Personalize your results">
-              <section className="career-focus" aria-labelledby="career-focus-title">
-                <h2 id="career-focus-title" tabIndex={-1}>Which pathway are you aiming for?</h2>
-                <div
-                  className="career-focus-chips"
-                  role="group"
-                  aria-labelledby="career-focus-title"
-                >
-                  {[
-                    { id: "all" as const, name: "All digital tech", Icon: Database },
-                    ...pathways.map((item) => ({
-                      id: item.id,
-                      name: item.name,
-                      Icon: pathwayIcons[item.id],
-                    })),
-                  ].map(({ id, name, Icon }) => (
-                    <button
-                      type="button"
-                      key={id}
-                      aria-pressed={scope === id}
-                      disabled={saving}
-                      onClick={() => {
-                        changeScope(id);
-                        void onSaveSession(
-                          id === "all" ? null : id,
-                          preferences.known_skill_ids,
-                        );
-                      }}
-                    >
-                      <Icon aria-hidden="true" />
-                      {name}
-                    </button>
-                  ))}
-                </div>
-                {hasSession && (
-                  <p className="career-focus-note">
-                    Saved to your profile.
-                    {preferences.role_family &&
-                      " Your gap report compares you with this pathway."}{" "}
-                    <Link to="/?restart=1">Reset my choices</Link>
-                  </p>
-                )}
-              </section>
-              {kindSwitcher}
+            <div className="career-skills-sources">
               {batch && (
                 <CvImport
+                  key={batch.batch_id}
                   apiFetch={apiFetch}
                   batchId={batch.batch_id}
                   saving={saving}
+                  compact
                   onAddSkills={onAddSkills}
                 />
               )}
-              <p className="career-start-hint">
-                Prefer to add skills by hand?{" "}
-                <Link to="/my-skills">Mark them on My skills</Link>.
-              </p>
-            </aside>
-          </div>
+              {githubImport}
+              <Button
+                variant="outline"
+                render={<Link to="/my-skills#career-known-search" />}
+                nativeButton={false}
+                role="link"
+              >
+                Add manually
+              </Button>
+            </div>
+          </section>
+          <section
+            className="career-focus career-explore-target"
+            aria-labelledby="career-focus-title"
+          >
+            <h2 id="career-focus-title" tabIndex={-1}>Target pathway</h2>
+            <div
+              className="career-focus-chips"
+              role="group"
+              aria-labelledby="career-focus-title"
+            >
+              {[
+                { id: "all" as const, name: "All digital tech", Icon: Database },
+                ...pathways.map((item) => ({
+                  id: item.id,
+                  name: item.name,
+                  Icon: pathwayIcons[item.id],
+                })),
+              ].map(({ id, name, Icon }) => (
+                <button
+                  type="button"
+                  key={id}
+                  aria-pressed={scope === id}
+                  disabled={saving}
+                  onClick={() => {
+                    changeScope(id);
+                    void onSaveSession(
+                      id === "all" ? null : id,
+                      preferences.known_skill_ids,
+                    );
+                  }}
+                >
+                  <Icon aria-hidden="true" />
+                  {name}
+                </button>
+              ))}
+            </div>
+            <p className="career-focus-note">
+              <Link to="/gap#career-mygap-target">Choose a specific role</Link>
+              {hasSession && (
+                <>
+                  {" · "}
+                  <Link to="/?restart=1">Reset my choices</Link>
+                </>
+              )}
+            </p>
+          </section>
+          <section
+            className="career-explore-market"
+            aria-labelledby="career-market-title"
+          >
+            <header className="career-market-heading">
+              <h2 id="career-market-title">What employers ask for</h2>
+              <p>{pageIntro}</p>
+            </header>
+            {marketFacts}
+            {kindSwitcher}
+            {marketLoading ? (
+              <LoadingPage label="Loading skills" rows={TOP_NAMED} />
+            ) : error ? (
+              <Alert variant="destructive">
+                <AlertTitle>Market analysis unavailable</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+                <Button
+                  variant="outline"
+                  onClick={() => setMarketRetry((value) => value + 1)}
+                >
+                  Try again
+                </Button>
+              </Alert>
+            ) : !batch || !report ? (
+              <Empty className="career-empty">
+                <EmptyHeader>
+                  <EmptyTitle>Market data is being prepared</EmptyTitle>
+                  <EmptyDescription>
+                    The analysed postings are not available yet.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : viewEmpty ? (
+              <Empty className="career-empty">
+                <EmptyHeader>
+                  <EmptyTitle>No postings for this focus</EmptyTitle>
+                  <EmptyDescription>
+                    <a href="#career-focus-title">Choose another pathway</a> to see its results.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : viewPartial || viewSmall ? (
+              <Alert>
+                <AlertTitle>
+                  {viewPartial ? "Analysis in progress" : "Small sample"}
+                </AlertTitle>
+                <AlertDescription>
+                  {viewPartial
+                    ? "Percentages are withheld until extraction finishes for every month."
+                    : "Fewer than 30 postings across these months: shares are not reported."}
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <>
+                {topNamed}
+                {chosenPeriod?.state === "complete" && (
+                  <WhatsChanging
+                    report={report}
+                    skills={kindSkills}
+                    kind={kind}
+                    period={period}
+                    scope={scope}
+                    scopeName={scopeName}
+                    country={country}
+                  />
+                )}
+              </>
+            )}
+          </section>
           <AlertDialog
             open={requested.get("restart") === "1"}
             onOpenChange={(open) => {
@@ -2150,6 +2202,7 @@ function MarketExplorer({
         </>
       )}
       {page !== "explore" && batch && filterBar}
+      {page === "my-skills" && githubImport}
       {page === "my-skills" && <LearningTaskLinks />}
       {page !== "explore" &&
         (marketLoading ? (
@@ -2430,6 +2483,7 @@ function MarketExplorer({
                           </FieldLabel>
                           <Input
                             id="career-known-search"
+                            autoFocus={location.hash === "#career-known-search"}
                             type="search"
                             value={knownSearch}
                             onChange={(event) =>

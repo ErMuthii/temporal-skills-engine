@@ -91,11 +91,13 @@ export default function CvImport({
   apiFetch,
   batchId,
   saving,
+  compact = false,
   onAddSkills,
 }: {
   apiFetch: ApiFetch;
   batchId: string;
   saving: boolean;
+  compact?: boolean;
   onAddSkills: (skillIds: string[]) => Promise<boolean>;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -181,7 +183,12 @@ export default function CvImport({
   const selectionFull = ticked.size >= (proposal?.selection_limit ?? Infinity);
 
   return (
-    <section className="career-cv" aria-labelledby="career-cv-title">
+    <section
+      className="career-cv"
+      aria-label={compact && !proposal ? "CV upload" : undefined}
+      aria-labelledby={compact && !proposal ? undefined : "career-cv-title"}
+      data-expanded={Boolean(proposal || added !== null || error)}
+    >
       <input
         ref={input}
         id="career-cv-file"
@@ -192,7 +199,17 @@ export default function CvImport({
         tabIndex={-1}
         aria-hidden="true"
       />
-      {!proposal ? (
+      {!proposal && compact ? (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={reading || saving}
+          onClick={() => input.current?.click()}
+        >
+          <FileText data-icon="inline-start" aria-hidden="true" />
+          {reading ? "Reading your CV…" : "Upload a CV"}
+        </Button>
+      ) : !proposal ? (
         <div className="career-cv-start">
           <FileText aria-hidden="true" />
           <div>

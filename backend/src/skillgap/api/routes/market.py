@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
@@ -35,9 +36,18 @@ from skillgap.market.report_transport import (
 from skillgap.market.role_store import role_catalogue
 from skillgap.market.statistics import report_cache_key, skill_evidence, trend_report
 from skillgap.market.usage_store import skill_usage
-from skillgap.market.vocabulary_store import VocabularyUnavailable
+from skillgap.market.vocabulary_store import VocabularyUnavailable, batch_vocabulary
 from skillgap.preprocessing.documents import UnreadableDocument
 from skillgap.services.cv_skills import MAX_CV_BYTES, propose_cv_skills
+from skillgap.services.github_skills import (
+    MAX_REPOSITORIES,
+    MAX_SOURCE_LENGTH,
+    GitHubImportError,
+    GitHubSkillProposal,
+    RepositoryLookup,
+    lookup_repositories,
+    propose_github_skills,
+)
 
 router = APIRouter(
     prefix="/market", tags=["market analytics"], dependencies=[Depends(require_user)]
@@ -407,6 +417,46 @@ async def nearest(batch_id: str, session: DatabaseSession, user_id: UserId) -> d
         raise database_error() from error
     except ValueError as error:
         raise HTTPException(404, str(error)) from error
+
+
+class GitHubLookupInput(BaseModel):
+    source: str = Field(min_length=1, max_length=MAX_SOURCE_LENGTH)
+
+
+class GitHubScanInput(BaseModel):
+    repositories: list[Annotated[str, Field(min_length=3, max_length=140)]] = Field(
+        min_length=1, max_length=MAX_REPOSITORIES,
+    )
+
+
+@router.post("/github-repositories")
+async def github_repositories(body: GitHubLookupInput, response: Response) -> RepositoryLookup:
+    """Find public repositories the signed-in user can select for a skills import."""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return await lookup_repositories(body.source)
+    except GitHubImportError as error:
+        raise HTTPException(error.status, str(error)) from error
+
+
+@router.post("/batches/{batch_id}/github-skills")
+async def github_skills(
+    batch_id: str, body: GitHubScanInput, response: Response, session: DatabaseSession,
+) -> GitHubSkillProposal:
+    """Suggest skill IDs from public repository metadata for the user to confirm."""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        vocabulary = await batch_vocabulary(session, batch_id)
+        await session.rollback()  # Release the connection before making GitHub requests.
+        return await propose_github_skills(body.repositories, vocabulary)
+    except GitHubImportError as error:
+        raise HTTPException(error.status, str(error)) from error
+    except VocabularyUnavailable as error:
+        raise HTTPException(409, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+    except SQLAlchemyError as error:
+        raise database_error() from error
 
 
 @router.post("/batches/{batch_id}/cv-skills")
