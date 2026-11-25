@@ -105,6 +105,73 @@ test("recovers from an unavailable request and gives an honest low-evidence stat
   );
 });
 
+test.each(["task_excerpts", "general"])(
+  "requests a practice idea on click with %s context",
+  async (basis) => {
+    const grounded = basis === "task_excerpts";
+    const apiFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          state: grounded ? "available" : "insufficient_evidence",
+          practice_ideas_available: true,
+          matching_postings: 40,
+          items: grounded
+            ? [
+                {
+                  id: "write-a-query",
+                  title: "Group rows",
+                  practice: "Count rows in a small table.",
+                  postings: 5,
+                  examples: [],
+                },
+              ]
+            : [],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          basis,
+          title: "Count training rows",
+          steps: ["Create a small table.", "Group rows by colour."],
+          check: "The grouped counts add up to the number of rows.",
+        }),
+      );
+    render(
+      <MemoryRouter>
+        <LearningTasks
+          apiFetch={apiFetch}
+          batchId="batch"
+          skillId="skill:sql"
+          skillName="SQL"
+          role="data_ai"
+        />
+      </MemoryRouter>,
+    );
+    const button = await screen.findByRole("button", {
+      name: grounded ? "Ask AI for an exercise" : "Get an AI practice idea",
+    });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(button);
+    expect(await screen.findByText("Count training rows")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        grounded
+          ? /Informed by the task excerpts/
+          : /No supporting job excerpts used/,
+      ),
+    ).toBeVisible();
+    const [url, request] = apiFetch.mock.calls[1];
+    expect(url).toBe(
+      "/api/v1/market/batches/batch/skills/skill%3Asql/practice-idea?role=data_ai",
+    );
+    expect(request?.method).toBe("POST");
+    expect(JSON.parse(String(request?.body))).toEqual({
+      task_id: grounded ? "write-a-query" : null,
+    });
+  },
+);
+
 test("checks skills outside the pilot only after the shortlist is opened", async () => {
   const fetchTasks = vi.fn(
     async (_input: RequestInfo | URL) =>

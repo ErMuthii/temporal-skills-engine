@@ -73,13 +73,13 @@ class GroqHTTPFailure(Exception):
 type RequestFn = Callable[[dict[str, Any], str], dict[str, Any]]
 
 
-def _request(payload: dict[str, Any], api_key: str) -> dict[str, Any]:
+def _request(payload: dict[str, Any], api_key: str, *, timeout: float = 90) -> dict[str, Any]:
     try:
         response = httpx.post(
             ENDPOINT,
             json=payload,
             headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
-            timeout=90,
+            timeout=timeout,
         )
     except httpx.RequestError as error:
         raise OSError("Groq request failed before receiving a response") from error
