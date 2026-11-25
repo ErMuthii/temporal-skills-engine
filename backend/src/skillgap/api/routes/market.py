@@ -48,6 +48,12 @@ from skillgap.services.github_skills import (
     lookup_repositories,
     propose_github_skills,
 )
+from skillgap.services.practice_ideas import (
+    PracticeIdea,
+    PracticeIdeaUnavailable,
+    make_practice_idea,
+    practice_ideas_available,
+)
 
 router = APIRouter(
     prefix="/market", tags=["market analytics"], dependencies=[Depends(require_user)]
@@ -240,7 +246,37 @@ async def learning_tasks(
         )
         if result["state"] == "preparing" and reserve_learning_task_build(batch_id, skill_id):
             background.add_task(prepare_learning_task_index, batch_id, skill_id)
-        return result
+        return {**result, "practice_ideas_available": practice_ideas_available()}
+    except SQLAlchemyError as error:
+        raise database_error() from error
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+
+
+class PracticeIdeaInput(BaseModel):
+    task_id: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+@router.post("/batches/{batch_id}/skills/{skill_id}/practice-idea")
+async def practice_idea(
+    batch_id: str,
+    skill_id: str,
+    body: PracticeIdeaInput,
+    response: Response,
+    session: DatabaseSession,
+    role: Role | None = None,
+    country: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+    period: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None,
+    target_role: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+) -> PracticeIdea:
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return await make_practice_idea(
+            session, batch_id, skill_id, role=role, country=country, period=period,
+            target_role=target_role, task_id=body.task_id,
+        )
+    except PracticeIdeaUnavailable as error:
+        raise HTTPException(error.status, str(error)) from error
     except SQLAlchemyError as error:
         raise database_error() from error
     except ValueError as error:

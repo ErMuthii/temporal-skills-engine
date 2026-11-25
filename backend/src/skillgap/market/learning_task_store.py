@@ -346,6 +346,7 @@ async def learning_task_report(
     skill = await session.get(Skill, (batch.config.get("taxonomy_version"), skill_id))
     if skill is None:
         return {**body, "state": "unavailable"}
+    body.update(skill_name=skill.name, skill_kind=skill.kind)
     if normalized_name(skill.name) in DOMAIN_NAMES or skill.kind == "certification":
         return {**body, "state": "not_applicable"}
     version = await active_role_version(session, batch.corpus_id) if specific else None

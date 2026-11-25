@@ -37,4 +37,18 @@ jobs:
         env:
           DEPLOY_REVISION: ${{ github.sha }}
           PRESENTATION_ASSET_TOKEN: ${{ github.token }}
-        run: bash deploy/update-production.sh "$DEPLOY_REVISION"
+          PRACTICE_IDEAS_GROQ_API_KEY: ${{ secrets.PRACTICE_IDEAS_GROQ_API_KEY }}
+        run: |
+          bash deploy/update-production.sh "$DEPLOY_REVISION"
+          if [[ -n "$PRACTICE_IDEAS_GROQ_API_KEY" ]]; then
+            docker exec -i temporal-skills-engine-production-backend-1 \
+              uv run --no-sync python - <<'PYDATA'
+          from skillgap.services.practice_ideas import _api_key, _generate
+
+          key = _api_key()
+          if not key:
+              raise SystemExit("Groq credential is missing from the backend container")
+          _generate({"skill": "Python", "kind": "language", "excerpts": []}, key)
+          print("Production backend generated a Groq practice exercise")
+          PYDATA
+          fi

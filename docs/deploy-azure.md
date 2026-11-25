@@ -45,7 +45,9 @@ Current reporting batch: `6de20ace61c748f0013def8d2db8b4fbdc5f0fdaccb641e477ab0f
 A production GPU and a Qwen server are unnecessary for this serving path. The optional
 fine-tuned GLiNER model reads uploaded CVs on the CPU. The stored pathway classifier
 runs from its saved weights. Public explanations use deterministic templates in this
-configuration, so a Groq/OpenAI key is not needed for normal student requests.
+configuration. The optional **What to learn next** practice exercises use Groq.
+Set `PRACTICE_IDEAS_GROQ_API_KEY` in the GitHub `production` environment, or set
+`GROQ_API_KEY` in the private VM env file for a manual deployment.
 
 ## 2. Choose the VM and domain
 

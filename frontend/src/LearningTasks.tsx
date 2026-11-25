@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/button";
 import type { RoleFamily } from "./CareerApp";
 import { apiBaseUrl } from "./apiBaseUrl";
 import { readApi, type ApiFetch } from "./authApi";
@@ -67,6 +68,7 @@ type Result = {
     | "insufficient_evidence"
     | "not_applicable";
   matching_postings: number;
+  practice_ideas_available?: boolean;
   items: {
     id: string;
     title: string;
@@ -75,6 +77,96 @@ type Result = {
     examples: Evidence[];
   }[];
 };
+
+type PracticeExercise = {
+  title: string;
+  steps: string[];
+  check: string;
+  basis: "task_excerpts" | "general";
+};
+
+function PracticeIdea({
+  apiFetch,
+  endpoint,
+  taskId,
+}: {
+  apiFetch: ApiFetch;
+  endpoint: string;
+  taskId?: string;
+}) {
+  const request = useRef<AbortController | null>(null);
+  const [idea, setIdea] = useState<PracticeExercise | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function generate() {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError(null);
+    try {
+      const exercise = await readApi<PracticeExercise>(apiFetch, endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task_id: taskId ?? null }),
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) setIdea(exercise);
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Could not generate a practice idea.",
+        );
+      }
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  return (
+    <div className="career-practice-idea">
+      {!idea && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => void generate()}
+        >
+          {busy
+            ? "Generating practice idea…"
+            : taskId
+              ? "Ask AI for an exercise"
+              : "Get an AI practice idea"}
+        </Button>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {idea && (
+        <div className="career-practice-answer" aria-live="polite">
+          <p>
+            {idea.basis === "task_excerpts"
+              ? "AI-generated exercise · Informed by the task excerpts"
+              : "AI-generated practice idea · No supporting job excerpts used"}
+          </p>
+          <strong>{idea.title}</strong>
+          <ol>
+            {idea.steps.map((step, index) => (
+              <li key={index}>{step}</li>
+            ))}
+          </ol>
+          <p>
+            <strong>Check your work</strong> {idea.check}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 type TaskScope = {
   apiFetch: ApiFetch;
@@ -138,7 +230,10 @@ export default function LearningTasks({
   if (country) query.set("country", country);
   if (period) query.set("period", period);
   if (targetRole) query.set("target_role", targetRole);
-  const endpoint = `${apiBaseUrl}/market/batches/${encodeURIComponent(batchId)}/skills/${encodeURIComponent(skillId)}/learning-tasks${query.size ? `?${query}` : ""}`;
+  const skillPath = `${apiBaseUrl}/market/batches/${encodeURIComponent(batchId)}/skills/${encodeURIComponent(skillId)}`;
+  const filters = query.size ? `?${query}` : "";
+  const endpoint = `${skillPath}/learning-tasks${filters}`;
+  const practiceEndpoint = `${skillPath}/practice-idea${filters}`;
   const [response, setResponse] = useState<{
     endpoint: string;
     data: Result | null;
@@ -172,6 +267,8 @@ export default function LearningTasks({
   }, [apiFetch, endpoint, attempt]);
 
   const current = response?.endpoint === endpoint ? response : null;
+  const practiceAvailable = current?.data?.practice_ideas_available;
+  const taskState = current?.data?.state;
   return (
     <section
       className="career-learning-tasks"
@@ -206,9 +303,9 @@ export default function LearningTasks({
         </p>
       ) : current.data.state === "insufficient_evidence" ? (
         <p>
-          Checked all {current.data.matching_postings.toLocaleString()}{" "}
-          postings naming {skillName}. No specific task matched the evidence
-          threshold in this view.
+          Checked all {current.data.matching_postings.toLocaleString()} postings
+          naming {skillName}. No specific task matched the evidence threshold in
+          this view.
         </p>
       ) : (
         <>
@@ -255,11 +352,28 @@ export default function LearningTasks({
                       );
                     })}
                   </details>
+                  {practiceAvailable && (
+                    <PracticeIdea
+                      key={practiceEndpoint}
+                      apiFetch={apiFetch}
+                      endpoint={practiceEndpoint}
+                      taskId={item.id}
+                    />
+                  )}
                 </li>
               ))}
           </ul>
         </>
       )}
+      {practiceAvailable &&
+        (taskState === "insufficient_evidence" ||
+          taskState === "not_applicable") && (
+          <PracticeIdea
+            key={practiceEndpoint}
+            apiFetch={apiFetch}
+            endpoint={practiceEndpoint}
+          />
+        )}
     </section>
   );
 }
