@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 EMAIL_PATTERN = re.compile(
-    r"(?<![\w.+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?![\w.-])",
+    r"(?<![\w.+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?![\w-]|\.[\w-])",
     re.IGNORECASE,
 )
 
