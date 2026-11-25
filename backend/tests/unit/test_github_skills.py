@@ -62,26 +62,47 @@ async def test_invalid_lookup_inputs_do_not_reach_github(mock_github, source):
 
 
 async def test_username_discovery_lists_only_public_owned_nonfork_projects(mock_github):
-    calls = mock_github(
-        lambda _: httpx.Response(
+    def response(request):
+        if request.url.path == "/users/synthetic":
+            return httpx.Response(200, json={
+                "login": "Synthetic", "name": "Synthetic Developer", "public_repos": 248,
+                "avatar_url": "https://avatars.githubusercontent.com/u/123?v=4",
+            })
+        if request.url.params["page"] == "2":
+            return httpx.Response(200, json=[_repo("Synthetic/older-project", language="C++")])
+        return httpx.Response(
             200,
             json=[
-                _repo("Synthetic/first-project"),
+                _repo(
+                    "Synthetic/first-project", language="Python", pushed_at="2026-10-01T07:00:00Z"
+                ),
                 _repo("Synthetic/a-fork", fork=True),
                 _repo("Synthetic/a-template", is_template=True),
                 _repo("Synthetic/private-repo", private=True),
                 _repo("Another/another-project"),
             ],
+            headers={"Link": '<https://api.github.com/users/synthetic/repos?page=2>; rel="next"'},
         )
-    )
+
+    calls = mock_github(response)
     result = await github_skills.lookup_repositories(" @Synthetic ")
     again = await github_skills.lookup_repositories("synthetic")
     assert result == again
     assert [repo.full_name for repo in result.repositories] == ["Synthetic/first-project"]
+    assert result.repositories[0].primary_language == "Python"
+    assert result.repositories[0].pushed_at.isoformat() == "2026-10-01T07:00:00+00:00"
+    assert result.profile and result.profile.username == "Synthetic"
+    assert result.profile.public_repositories == 248
+    assert result.next_page == 2
     assert result.unavailable == []
-    assert len(calls) == 1
+    assert len(calls) == 2
     assert calls[0].url.path == "/users/synthetic/repos"
     assert calls[0].url.params["type"] == "owner"
+    older = await github_skills.lookup_repositories("synthetic", page=result.next_page)
+    assert [repo.full_name for repo in older.repositories] == ["Synthetic/older-project"]
+    assert older.profile is None
+    assert older.next_page is None
+    assert len(calls) == 3
 
 
 async def test_pasted_repositories_deduplicate_and_report_unavailable_links(mock_github):
@@ -183,7 +204,7 @@ def test_authenticated_scan_links_each_candidate_to_its_repositories(
         assert len(calls) == 3
         body = result.json()
         rows = {row["name"]: row for row in body["suggestions"]}
-        assert list(rows) == ["HTML", "Jupyter Notebook", "Python", "React"]
+        assert list(rows) == ["Python", "HTML", "Jupyter Notebook", "React"]
         assert rows["HTML"]["skill_id"] == "skill:html"
         assert len(rows["HTML"]["repositories"]) == 1
         assert rows["Python"]["skill_id"] == "skill:python"

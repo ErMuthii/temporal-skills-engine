@@ -457,6 +457,7 @@ async def nearest(batch_id: str, session: DatabaseSession, user_id: UserId) -> d
 
 class GitHubLookupInput(BaseModel):
     source: str = Field(min_length=1, max_length=MAX_SOURCE_LENGTH)
+    page: int = Field(default=1, ge=1)
 
 
 class GitHubScanInput(BaseModel):
@@ -470,7 +471,7 @@ async def github_repositories(body: GitHubLookupInput, response: Response) -> Re
     """Find public repositories the signed-in user can select for a skills import."""
     response.headers["Cache-Control"] = "private, no-store"
     try:
-        return await lookup_repositories(body.source)
+        return await lookup_repositories(body.source, body.page)
     except GitHubImportError as error:
         raise HTTPException(error.status, str(error)) from error
 

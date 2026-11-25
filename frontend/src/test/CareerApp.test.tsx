@@ -139,16 +139,24 @@ function mockApi(
         return { ok: true, json: async () => preferences };
       }
       if (url.endsWith("/market/github-repositories")) {
-        if (JSON.parse(String(init?.body)).source === "rate-limited") {
+        const lookup = JSON.parse(String(init?.body));
+        if (lookup.source === "rate-limited") {
           return { ok: false, status: 429, json: async () => ({ detail: "GitHub’s request limit was reached." }) };
         }
         return {
           ok: true,
           json: async () => ({
-            repositories: [
-              { full_name: "example/portfolio", url: "https://github.com/example/portfolio", fork: false },
+            repositories: lookup.page === 2 ? [
+              { full_name: "example/older-project", url: "https://github.com/example/older-project", fork: false, primary_language: "Python" },
+            ] : [
+              { full_name: "example/portfolio", url: "https://github.com/example/portfolio", fork: false, primary_language: "TypeScript", pushed_at: "2026-10-01T07:00:00Z" },
               { full_name: "example/tutorial", url: "https://github.com/example/tutorial", fork: true },
             ],
+            profile: lookup.source === "example" && !lookup.page ? {
+              username: "Example", display_name: "Example Dev", public_repositories: 248,
+              url: "https://github.com/Example", avatar_url: "https://avatars.githubusercontent.com/u/123?v=4",
+            } : null,
+            next_page: lookup.source === "example" && !lookup.page ? 2 : null,
             unavailable: [],
           }),
         };
@@ -513,8 +521,18 @@ test.each(["/", "/my-skills"])("GitHub skills are reviewed and saved from %s", a
   fireEvent.click(panel.getByRole("button", {
     name: page === "/" ? "Import from GitHub" : "Choose repositories",
   }));
+  const usernameInput = panel.getByRole("textbox", { name: "GitHub username" });
+  expect(usernameInput.tagName).toBe("INPUT");
+  expect(usernameInput).toHaveFocus();
+  expect(panel.queryByRole("textbox", { name: "Public repository links" })).not.toBeInTheDocument();
   const githubSource = page === "/" ? "example" : "https://github.com/example/portfolio";
-  fireEvent.change(panel.getByRole("textbox", { name: "GitHub username or repository links" }), {
+  if (page === "/my-skills") {
+    fireEvent.click(panel.getByRole("button", { name: "Use repository links" }));
+    expect(panel.getByRole("textbox", { name: "Public repository links" })).toHaveFocus();
+  }
+  fireEvent.change(panel.getByRole("textbox", {
+    name: page === "/" ? "GitHub username" : "Public repository links",
+  }), {
     target: { value: githubSource },
   });
   fireEvent.click(panel.getByRole("button", { name: "Find repositories" }));
@@ -528,7 +546,9 @@ test.each(["/", "/my-skills"])("GitHub skills are reviewed and saved from %s", a
   expect(panel.getByRole("checkbox", { name: "CSS" })).not.toBeChecked();
   expect(panel.queryByRole("checkbox", { name: "Python" })).not.toBeInTheDocument();
   expect(panel.queryByRole("checkbox", { name: "Jupyter Notebook" })).not.toBeInTheDocument();
-  expect(within(typescript.closest("li")!).getByRole("link", { name: "example/portfolio" }))
+  const evidence = within(typescript.closest("li")!);
+  fireEvent.click(evidence.getByText("Found in 1 selected repository"));
+  expect(evidence.getByRole("link", { name: "example/portfolio" }))
     .toHaveAttribute("href", "https://github.com/example/portfolio");
   expect(panel.getByRole("button", { name: "Add skills to my profile" })).toBeDisabled();
   expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
@@ -547,12 +567,45 @@ test.each(["/", "/my-skills"])("GitHub skills are reviewed and saved from %s", a
   });
 });
 
-test("a GitHub rate limit keeps the original source input available", async () => {
-  mockApi();
+test("GitHub profile search can find older projects without losing selections", async () => {
+  const fetcher = mockApi();
   renderPages();
   const panel = within(await screen.findByRole("region", { name: "Import from GitHub" }));
   fireEvent.click(panel.getByRole("button", { name: "Import from GitHub" }));
-  const input = panel.getByRole("textbox", { name: "GitHub username or repository links" });
+  fireEvent.change(panel.getByRole("textbox", { name: "GitHub username" }), {
+    target: { value: "example" },
+  });
+  fireEvent.click(panel.getByRole("button", { name: "Find repositories" }));
+  expect(await panel.findByRole("link", { name: "@Example" })).toHaveAttribute("href", "https://github.com/Example");
+  expect(panel.getByText("248 public repositories on GitHub")).toBeInTheDocument();
+  fireEvent.click(panel.getByRole("checkbox", { name: "example/portfolio" }));
+  expect(panel.getByText("1 of 5 selected")).toBeInTheDocument();
+  const search = panel.getByRole("searchbox", { name: "Search repositories" });
+  fireEvent.change(search, { target: { value: "older" } });
+  expect(panel.getByText("No matching repositories")).toBeInTheDocument();
+  fireEvent.click(panel.getByRole("button", { name: "Load more repositories" }));
+  fireEvent.click(await panel.findByRole("checkbox", { name: "example/older-project" }));
+  expect(panel.getByText("2 of 5 selected")).toBeInTheDocument();
+  fireEvent.change(search, { target: { value: "" } });
+  fireEvent.change(panel.getByRole("combobox", { name: "Primary language" }), { target: { value: "Python" } });
+  expect(panel.queryByRole("checkbox", { name: "example/portfolio" })).not.toBeInTheDocument();
+  expect(panel.getByRole("checkbox", { name: "example/older-project" })).toBeChecked();
+  fireEvent.click(panel.getByRole("button", { name: "Check selected repositories" }));
+  await panel.findByText("Review detected languages");
+  const scans = fetcher.mock.calls.filter(([url]) => url.endsWith("/github-skills"));
+  expect(JSON.parse(String(scans[0][1]?.body)).repositories).toEqual(["example/portfolio", "example/older-project"]);
+});
+
+test("a GitHub rate limit keeps the original source input available", async () => {
+  const fetcher = mockApi();
+  renderPages();
+  const panel = within(await screen.findByRole("region", { name: "Import from GitHub" }));
+  fireEvent.click(panel.getByRole("button", { name: "Import from GitHub" }));
+  const input = panel.getByRole("textbox", { name: "GitHub username" });
+  fireEvent.change(input, { target: { value: "https://github.com/user/project" } });
+  fireEvent.click(panel.getByRole("button", { name: "Find repositories" }));
+  expect(panel.getByRole("alert")).toHaveTextContent("Enter a GitHub username");
+  expect(fetcher.mock.calls.some(([url]) => url.endsWith("/github-repositories"))).toBe(false);
   fireEvent.change(input, { target: { value: "rate-limited" } });
   fireEvent.click(panel.getByRole("button", { name: "Find repositories" }));
   expect(await panel.findByRole("alert")).toHaveTextContent("GitHub’s request limit was reached.");
