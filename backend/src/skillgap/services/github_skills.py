@@ -4,6 +4,8 @@ import asyncio
 import re
 import time
 from collections import OrderedDict
+from dataclasses import dataclass
+from datetime import datetime
 from urllib.parse import urlsplit
 
 import httpx
@@ -32,11 +34,23 @@ class PublicRepository(BaseModel):
     full_name: str
     url: str
     fork: bool = False
+    primary_language: str | None = None
+    pushed_at: datetime | None = None
+
+
+class PublicProfile(BaseModel):
+    username: str
+    display_name: str | None
+    url: str
+    avatar_url: str | None
+    public_repositories: int
 
 
 class RepositoryLookup(BaseModel):
     repositories: list[PublicRepository]
     unavailable: list[str]
+    profile: PublicProfile | None = None
+    next_page: int | None = None
 
 
 class SuggestedLanguage(BaseModel):
@@ -95,10 +109,16 @@ def _parse_source(source: str) -> tuple[str | None, list[str]]:
     return None, _unique_repositories(references)
 
 
-_cache: OrderedDict[str, tuple[float, object]] = OrderedDict()
+@dataclass(frozen=True)
+class GitHubResponse:
+    payload: object
+    has_next_page: bool
 
 
-async def _get_json(client: httpx.AsyncClient, path: str) -> object:
+_cache: OrderedDict[str, tuple[float, GitHubResponse]] = OrderedDict()
+
+
+async def _get_json(client: httpx.AsyncClient, path: str) -> GitHubResponse:
     cached = _cache.get(path)
     if cached and cached[0] > time.monotonic():
         _cache.move_to_end(path)
@@ -132,11 +152,12 @@ async def _get_json(client: httpx.AsyncClient, path: str) -> object:
             "GitHub returned a response that could not be read.",
         ) from error
 
-    _cache[path] = (time.monotonic() + CACHE_TTL_SECONDS, payload)
+    result = GitHubResponse(payload, "next" in response.links)
+    _cache[path] = (time.monotonic() + CACHE_TTL_SECONDS, result)
     _cache.move_to_end(path)
     if len(_cache) > CACHE_MAX_ENTRIES:
         _cache.popitem(last=False)
-    return payload
+    return result
 
 
 def _client() -> httpx.AsyncClient:
@@ -158,15 +179,48 @@ def _repository(payload: object) -> PublicRepository | None:
     full_name = payload.get("full_name")
     if not isinstance(full_name, str) or not _valid_repository(full_name):
         return None
+    language = payload.get("language")
+    pushed_at = payload.get("pushed_at")
+    try:
+        pushed = datetime.fromisoformat(pushed_at) if isinstance(pushed_at, str) else None
+    except ValueError:
+        pushed = None
     return PublicRepository(
         full_name=full_name,
         url=f"https://github.com/{full_name}",
         fork=payload.get("fork") is True,
+        primary_language=(
+            language.strip() if isinstance(language, str) and language.strip() else None
+        ),
+        pushed_at=pushed,
+    )
+
+
+async def _lookup_profile(client: httpx.AsyncClient, username: str) -> PublicProfile:
+    payload = (await _get_json(client, f"/users/{username}")).payload
+    if not isinstance(payload, dict):
+        raise GitHubImportError(502, "GitHub returned profile data that could not be read.")
+    login = payload.get("login")
+    count = payload.get("public_repos")
+    if not isinstance(login, str) or login.casefold() != username or type(count) is not int:
+        raise GitHubImportError(502, "GitHub returned profile data that could not be read.")
+    name = payload.get("name")
+    avatar = payload.get("avatar_url")
+    return PublicProfile(
+        username=login,
+        display_name=name.strip() if isinstance(name, str) and name.strip() else None,
+        url=f"https://github.com/{login}",
+        avatar_url=(
+            avatar if isinstance(avatar, str) and avatar.startswith(
+                "https://avatars.githubusercontent.com/"
+            ) else None
+        ),
+        public_repositories=count,
     )
 
 
 async def _lookup_repository(client: httpx.AsyncClient, reference: str) -> PublicRepository:
-    payload = await _get_json(client, f"/repos/{reference.casefold()}")
+    payload = (await _get_json(client, f"/repos/{reference.casefold()}")).payload
     repository = _repository(payload)
     if not repository or repository.full_name.casefold() != reference.casefold():
         raise GitHubImportError(404, "One or more repositories are unavailable or private.")
@@ -174,7 +228,7 @@ async def _lookup_repository(client: httpx.AsyncClient, reference: str) -> Publi
 
 
 async def _fetch_languages(client: httpx.AsyncClient, reference: str) -> list[str]:
-    payload = await _get_json(client, f"/repos/{reference.casefold()}/languages")
+    payload = (await _get_json(client, f"/repos/{reference.casefold()}/languages")).payload
     if not isinstance(payload, dict):
         raise GitHubImportError(502, "GitHub returned language data that could not be read.")
     return [
@@ -204,14 +258,18 @@ def _partition_results[T](
     return found, unavailable
 
 
-async def lookup_repositories(source: str) -> RepositoryLookup:
+async def lookup_repositories(source: str, page: int = 1) -> RepositoryLookup:
     username, references = _parse_source(source)
+    if not username and page != 1:
+        raise GitHubImportError(422, "Only username searches have more repository pages.")
     async with _client() as client:
         if username:
-            data = await _get_json(
+            result = await _get_json(
                 client,
-                f"/users/{username}/repos?type=owner&sort=pushed&per_page={DISCOVERY_LIMIT}",
+                f"/users/{username}/repos?type=owner&sort=pushed&per_page={DISCOVERY_LIMIT}"
+                f"&page={page}",
             )
+            data = result.payload
             if not isinstance(data, list):
                 raise GitHubImportError(502, "GitHub returned a response that could not be read.")
             repositories = [
@@ -222,7 +280,12 @@ async def lookup_repositories(source: str) -> RepositoryLookup:
                 and repo.full_name.split("/")[0].casefold() == username
                 and not item.get("is_template")
             ]
-            return RepositoryLookup(repositories=repositories[:DISCOVERY_LIMIT], unavailable=[])
+            return RepositoryLookup(
+                repositories=repositories[:DISCOVERY_LIMIT],
+                unavailable=[],
+                profile=await _lookup_profile(client, username) if page == 1 else None,
+                next_page=page + 1 if result.has_next_page else None,
+            )
 
         results = await asyncio.gather(
             *(_lookup_repository(client, reference) for reference in references),
@@ -277,6 +340,8 @@ async def propose_github_skills(
             if repository not in suggestion.repositories:
                 suggestion.repositories.append(repository)
     return GitHubSkillProposal(
-        suggestions=sorted(suggestions.values(), key=lambda suggestion: suggestion.name.casefold()),
+        suggestions=sorted(
+            suggestions.values(), key=lambda row: (-len(row.repositories), row.name.casefold())
+        ),
         unavailable=unavailable,
     )

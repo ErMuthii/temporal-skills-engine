@@ -185,6 +185,21 @@
 .career-github-step legend {
   margin-bottom: 0.25rem;
 }
+.career-github-source-controls {
+  display: grid;
+  gap: 0.55rem 0.75rem;
+}
+.career-github-source-controls[data-username="true"] {
+  grid-template-columns: minmax(0, 21rem) auto;
+  justify-content: start;
+  align-items: end;
+}
+.career-github-source-controls [data-slot="field"] {
+  gap: 0.35rem;
+}
+.career-github-source-controls > button {
+  justify-self: start;
+}
 .career-github-source {
   min-width: 0;
   border: 1px solid var(--input);
@@ -199,10 +214,85 @@
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
+.career-github-profile {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--surface-sunken);
+  overflow-wrap: anywhere;
+}
+.career-github-profile img {
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.career-github-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.55rem;
+  color: var(--foreground);
+}
+.career-github-identity a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  min-height: 24px;
+  color: var(--primary-ink);
+  font-size: var(--type-small);
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+.career-github-identity svg {
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.career-github-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 0.85rem;
+  margin-top: 0.35rem;
+}
+.career-github-filters [data-slot="field"] {
+  flex: 1 1 10rem;
+  min-width: 0;
+  gap: 0.3rem;
+}
+.career-github-filters [data-slot="native-select-wrapper"] {
+  width: 100%;
+  min-width: 0;
+}
 .career-github-repositories {
-  max-height: 16rem;
+  max-height: 19rem;
   overflow: auto;
   padding-inline: 0.3rem;
+}
+.career-github-repositories label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  padding-inline: 0.2rem;
+}
+.career-github-repo-info {
+  display: grid;
+  gap: 0.15rem;
+}
+.career-github-repo-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.7rem;
+  font-size: var(--type-small);
+  color: var(--muted-foreground);
+}
+.career-github-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.65rem;
 }
 .career-github-list > li {
   min-width: 0;
@@ -237,12 +327,36 @@
   text-decoration: underline;
   text-underline-offset: 0.18em;
 }
+.career-github-support {
+  font-size: var(--type-small);
+}
+.career-github-support summary {
+  min-height: 24px;
+  width: fit-content;
+  align-content: center;
+  cursor: pointer;
+  color: var(--primary-ink);
+}
+.career-github-support .career-github-evidence {
+  margin: 0.2rem 0 0.2rem 0.75rem;
+}
 .career-github-empty {
   min-height: auto;
   padding: 0.75rem 0;
 }
 @media (max-width: 760px) {
-  .career-github-summary > button {
+  .career-github-summary > button,
+  .career-github-source-controls > button,
+  .career-github-source-controls input,
+  .career-github-pagination > button,
+  .career-github-support summary,
+  .career-github-filters input,
+  .career-github-filters select {
     min-height: 44px;
+  }
+}
+@media (max-width: 480px) {
+  .career-github-source-controls[data-username="true"] {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

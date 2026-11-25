@@ -1120,7 +1120,6 @@
   top: 4.5rem;
   max-height: calc(100vh - 5.5rem);
   overflow-y: auto;
-  overscroll-behavior: contain;
 }
 .career-selection-panel {
   animation: career-fade-in var(--duration-base) var(--ease-out);
@@ -2097,6 +2096,7 @@
   .career-landscape-layout .career-selection-panel {
     position: static;
     max-height: none;
+    overflow: visible;
   }
   .career-top-named {
     padding: 1rem 1rem 0;
